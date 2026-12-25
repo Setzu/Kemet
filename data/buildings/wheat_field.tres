@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"wheat_field"
+display_name = "Champ de blé"
+short_label = "Champ de blé"
+tooltip = "À poser près du Nil (berges fertiles). Cultive du blé (7,5 s) pour la boulangerie."
+category = 0
+placement_mode = 3
+required_deposit_id = &""
+water_proximity_range = 3
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 6
+}
+required_tech_id = &"stewardship"
+input_items = {}
+output_items = {
+&"wheat": 1
+}
+craft_time = 7.5
+max_input_storage = 0
+max_output_storage = 12
+worker_capacity = 2
+accepted_items = {}
+tier_requirements = Array[Dictionary]([])
+tier_names = PackedStringArray()
+visual_style = &"wheat_field"

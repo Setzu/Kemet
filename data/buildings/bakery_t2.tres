@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"bakery_t2"
+display_name = "Boulangerie & Brasserie II"
+short_label = "Boulangerie II"
+tooltip = "Atelier amélioré (Niv. 2) : transforme 2 Blé + 1 Eau en 1 Ration (5,5 s)."
+category = 1
+placement_mode = 0
+footprint = Vector2i(2, 2)
+buildable_directly = false
+building_tier = 2
+build_cost = {
+&"brick": 60,
+&"cut_stone": 30,
+&"bronze_ingot": 12
+}
+required_tech_id = &"advanced_workshops"
+input_items = {
+&"wheat": 2,
+&"water": 1
+}
+output_items = {
+&"ration": 1
+}
+craft_time = 5.5
+max_input_storage = 18
+max_output_storage = 18
+worker_capacity = 3
+visual_style = &"bakery"

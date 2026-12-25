@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"stewardship"
+era = 2
+display_name = "Intendance"
+description = "Débloque le Champ de blé, la Boulangerie (buff Pain & Bière +50 % vitesse) et l'amélioration Demeure d'artisans (+14 ouvriers)."
+cost = {
+&"papyrus_scroll": 90,
+&"brick": 180,
+&"cut_stone": 75
+}
+prerequisites = Array[StringName]([&"logistics"])
+unlocks_buildings = Array[StringName]([&"wheat_field", &"bakery"])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([])
+order_index = 5

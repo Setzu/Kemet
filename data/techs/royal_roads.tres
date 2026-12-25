@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"royal_roads"
+era = 3
+display_name = "Routes royales"
+description = "Débloque la Route royale (x2,3 vitesse), posable directement sur les routes en terre ou pavées."
+cost = {
+&"papyrus_scroll": 320,
+&"cut_stone": 280,
+&"copper_ingot": 110,
+&"bronze_ingot": 55
+}
+prerequisites = Array[StringName]([&"carts"])
+unlocks_buildings = Array[StringName]([])
+unlocks_roads = Array[StringName]([&"royal"])
+unlocks_monuments = Array[StringName]([])
+order_index = 12

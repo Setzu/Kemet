@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"logistics"
+era = 1
+display_name = "Logistique"
+description = "Débloque l'Entrepôt (100 unités / ressource) pour absorber et redistribuer vos flux."
+cost = {
+&"papyrus_scroll": 45,
+&"brick": 100,
+&"cut_stone": 30
+}
+prerequisites = Array[StringName]([&"masonry"])
+unlocks_buildings = Array[StringName]([&"warehouse"])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([])
+order_index = 2

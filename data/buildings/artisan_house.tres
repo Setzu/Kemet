@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_bdata"]
+
+[resource]
+script = ExtResource("1_bdata")
+id = &"artisan_house"
+display_name = "Demeure d'artisans"
+short_label = "Demeure"
+tooltip = "Habitation de prestige (Niv. 2) : loge +14 ouvriers lorsqu'elle est reliée à une route."
+category = 5
+placement_mode = 0
+required_deposit_id = &""
+footprint = Vector2i(2, 2)
+max_count = 0
+buildable_directly = false
+building_tier = 2
+build_cost = {
+&"brick": 20,
+&"cut_stone": 10
+}
+required_tech_id = &"stewardship"
+input_items = {}
+output_items = {}
+craft_time = 0.0
+max_input_storage = 0
+max_output_storage = 0
+worker_capacity = 0
+housing_capacity = 14
+visual_style = &"artisan_house"

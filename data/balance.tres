@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="GameBalance" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/game_balance.gd" id="1_balance"]
+
+[resource]
+script = ExtResource("1_balance")
+worker_base_speed = 56.0
+dirt_road_speed_multiplier = 1.0
+paved_road_speed_multiplier = 1.75
+royal_road_speed_multiplier = 2.3
+worker_carry_capacity = 1
+cart_carry_capacity = 4
+worker_load_duration = 0.75
+worker_unload_duration = 0.75
+cart_load_duration = 1.25
+cart_unload_duration = 1.25
+ration_speed_bonus = 0.5
+paved_road_cost = {
+&"cut_stone": 2
+}
+royal_road_cost = {
+&"cut_stone": 2,
+&"copper_ingot": 1
+}
+starting_global_stock = {
+&"brick": 65,
+&"cut_stone": 0,
+&"papyrus_scroll": 0,
+&"ration": 0,
+&"copper_ingot": 0,
+&"bronze_ingot": 0,
+&"gold_bar": 0
+}
+obelisk_survey_costs = Array[Dictionary]([{
+&"brick": 20,
+&"papyrus_scroll": 8
+}, {
+&"brick": 35,
+&"papyrus_scroll": 16,
+&"ration": 8
+}, {
+&"brick": 50,
+&"papyrus_scroll": 25,
+&"cut_stone": 25,
+&"ration": 15
+}, {
+&"brick": 60,
+&"papyrus_scroll": 35,
+&"cut_stone": 40,
+&"ration": 25
+}])

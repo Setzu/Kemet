@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"gold_mine"
+display_name = "Mine d'or"
+short_label = "Or"
+tooltip = "À poser à côté d'un filon d'or (éloigné du Nil). Extrait du minerai d'or (14 s)."
+category = 0
+placement_mode = 1
+required_deposit_id = &"gold_ore"
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 25,
+&"cut_stone": 20,
+&"bronze_ingot": 10
+}
+required_tech_id = &"goldsmithing"
+input_items = {}
+output_items = {
+&"gold_ore": 1
+}
+craft_time = 14.0
+max_input_storage = 0
+max_output_storage = 12
+worker_capacity = 2
+visual_style = &"gold_mine"

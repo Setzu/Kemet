@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"advanced_workshops"
+era = 3
+display_name = "Ateliers avancés"
+description = "Débloque l'amélioration sur place Niv. 2 (x1,8 cadence) pour les ateliers de base."
+cost = {
+&"papyrus_scroll": 300,
+&"cut_stone": 240,
+&"bronze_ingot": 60,
+&"ration": 100
+}
+prerequisites = Array[StringName]([&"bronze_alloy", &"conservation"])
+unlocks_buildings = Array[StringName]([])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([])
+unlocks_tier2_upgrades = true
+order_index = 11

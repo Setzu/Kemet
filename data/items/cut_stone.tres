@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/item_data.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"cut_stone"
+display_name = "Bloc taillé"
+display_name_plural = "Blocs taillés"
+primary_color = Color(0.92, 0.88, 0.76, 1)
+highlight_color = Color(1, 0.98, 0.92, 1)
+border_color = Color(0.49, 0.44, 0.34, 1)
+icon_shape = &"cut_stone_block"
+contributes_to_global_stock = true
+auto_archive_when_no_consumer = false
+buff_duration_sec = 0.0

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"masonry"
+era = 1
+display_name = "Maçonnerie"
+description = "Débloque l'Atelier de taille de pierre et les Routes pavées (x1,75 vitesse)."
+cost = {
+&"papyrus_scroll": 20,
+&"brick": 45
+}
+prerequisites = Array[StringName]([])
+unlocks_buildings = Array[StringName]([&"stone_mason"])
+unlocks_roads = Array[StringName]([&"paved"])
+unlocks_monuments = Array[StringName]([])
+order_index = 1

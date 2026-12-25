@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"mastaba"
+display_name = "Chantier du Mastaba"
+short_label = "Chantier (Mastaba)"
+tooltip = "Destination finale des briques, blocs taillés et rouleaux de papyrus (1 exemplaire maximum)."
+category = 2
+placement_mode = 0
+required_deposit_id = &""
+footprint = Vector2i(3, 3)
+max_count = 1
+build_cost = {}
+required_tech_id = &""
+input_items = {}
+output_items = {}
+craft_time = 0.0
+max_input_storage = 0
+max_output_storage = 0
+worker_capacity = 0
+accepted_items = {
+&"brick": 1,
+&"cut_stone": 1,
+&"papyrus_scroll": 1
+}
+tier_requirements = Array[Dictionary]([{
+&"brick": 60
+}, {
+&"brick": 150,
+&"cut_stone": 60
+}, {
+&"brick": 300,
+&"cut_stone": 150,
+&"papyrus_scroll": 50
+}])
+tier_names = PackedStringArray("Fondations", "Socle de briques", "Élévation calcaire", "Mastaba achevé")
+upgrade_to_id = &"step_pyramid"
+upgrade_required_tech_id = &"grand_monuments_1"
+visual_style = &"mastaba"

@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"scribe_workshop"
+display_name = "Atelier de scribe"
+short_label = "Atelier de scribe"
+tooltip = "Transforme 2 Roseaux + 1 Eau en 1 Rouleau de papyrus (16 s) pour la recherche et les monuments."
+category = 1
+placement_mode = 0
+required_deposit_id = &""
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 20
+}
+required_tech_id = &""
+input_items = {
+&"papyrus_reed": 2,
+&"water": 1
+}
+output_items = {
+&"papyrus_scroll": 1
+}
+craft_time = 16.0
+max_input_storage = 12
+max_output_storage = 12
+worker_capacity = 2
+upgrade_to_id = &"scribe_workshop_t2"
+upgrade_cost = {
+&"brick": 30,
+&"cut_stone": 15,
+&"bronze_ingot": 10
+}
+upgrade_required_tech_id = &"advanced_workshops"
+accepted_items = {}
+tier_requirements = Array[Dictionary]([])
+tier_names = PackedStringArray()
+visual_style = &"scribe_workshop"

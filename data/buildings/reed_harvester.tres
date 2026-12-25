@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"reed_harvester"
+display_name = "Récolte de roseaux"
+short_label = "Roseaux"
+tooltip = "À poser à côté d'une zone de roseaux du Nil. Récolte des tiges de papyrus (7 s)."
+category = 0
+placement_mode = 1
+required_deposit_id = &"papyrus_reed"
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 5
+}
+required_tech_id = &""
+input_items = {}
+output_items = {
+&"papyrus_reed": 1
+}
+craft_time = 7.0
+max_input_storage = 0
+max_output_storage = 12
+worker_capacity = 2
+accepted_items = {}
+tier_requirements = Array[Dictionary]([])
+tier_names = PackedStringArray()
+visual_style = &"reed_harvester"

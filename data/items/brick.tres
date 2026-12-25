@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/item_data.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"brick"
+display_name = "Brique"
+display_name_plural = "Briques"
+is_feminine = true
+primary_color = Color(0.8, 0.35, 0.2, 1)
+highlight_color = Color(0.93, 0.54, 0.35, 1)
+border_color = Color(0.45, 0.17, 0.09, 1)
+icon_shape = &"brick"
+contributes_to_global_stock = true
+auto_archive_when_no_consumer = false
+buff_duration_sec = 0.0

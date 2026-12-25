@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/item_data.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"papyrus_reed"
+display_name = "Roseaux"
+primary_color = Color(0.32, 0.62, 0.28, 1)
+highlight_color = Color(0.58, 0.84, 0.42, 1)
+border_color = Color(0.18, 0.36, 0.14, 1)
+icon_shape = &"reed_bundle"
+contributes_to_global_stock = false
+auto_archive_when_no_consumer = false
+buff_duration_sec = 0.0

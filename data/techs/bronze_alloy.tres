@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"bronze_alloy"
+era = 3
+display_name = "Alliage de bronze"
+description = "Débloque la Mine d'étain et la Fonderie de bronze (1 Cuivre + 1 Étain → 1 Lingot de bronze)."
+cost = {
+&"papyrus_scroll": 220,
+&"cut_stone": 180,
+&"copper_ingot": 80
+}
+prerequisites = Array[StringName]([&"copper_tools"])
+unlocks_buildings = Array[StringName]([&"tin_mine", &"bronze_foundry"])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([])
+reveals_deposit_hints = Array[StringName]([&"tin_ore"])
+order_index = 9

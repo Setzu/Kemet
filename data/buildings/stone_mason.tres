@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"stone_mason"
+display_name = "Atelier de taille de pierre"
+short_label = "Atelier de taille"
+tooltip = "Transforme 2 Calcaire en 1 Bloc taillé (12 s), puis l'envoie vers le chantier ou un entrepôt."
+category = 1
+placement_mode = 0
+required_deposit_id = &""
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 20
+}
+required_tech_id = &"masonry"
+input_items = {
+&"limestone": 2
+}
+output_items = {
+&"cut_stone": 1
+}
+craft_time = 12.0
+max_input_storage = 12
+max_output_storage = 12
+worker_capacity = 2
+upgrade_to_id = &"stone_mason_t2"
+upgrade_cost = {
+&"brick": 30,
+&"cut_stone": 20,
+&"bronze_ingot": 10
+}
+upgrade_required_tech_id = &"advanced_workshops"
+accepted_items = {}
+tier_requirements = Array[Dictionary]([])
+tier_names = PackedStringArray()
+visual_style = &"stone_mason"

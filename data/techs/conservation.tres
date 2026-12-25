@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"conservation"
+era = 1
+display_name = "Conservation"
+description = "Aménage les réserves internes : +50 % de capacité tampon dans tous les ateliers."
+cost = {
+&"papyrus_scroll": 65,
+&"brick": 140,
+&"cut_stone": 55
+}
+prerequisites = Array[StringName]([&"logistics"])
+unlocks_buildings = Array[StringName]([])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([])
+workshop_storage_multiplier_bonus = 0.5
+order_index = 4

@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"copper_smelter"
+display_name = "Fonderie de cuivre"
+short_label = "F. Cuivre"
+tooltip = "Transforme 2 Minerais de cuivre + 1 Eau en 1 Lingot de cuivre (12 s)."
+category = 1
+placement_mode = 0
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 24,
+&"cut_stone": 12
+}
+required_tech_id = &"copper_prospecting"
+input_items = {
+&"copper_ore": 2,
+&"water": 1
+}
+output_items = {
+&"copper_ingot": 1
+}
+craft_time = 12.0
+max_input_storage = 12
+max_output_storage = 12
+worker_capacity = 2
+visual_style = &"copper_smelter"

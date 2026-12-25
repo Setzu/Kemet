@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"tin_mine"
+display_name = "Mine d'étain"
+short_label = "Étain"
+tooltip = "À poser à côté d'un gisement d'étain. Extrait du minerai d'étain (10 s)."
+category = 0
+placement_mode = 1
+required_deposit_id = &"tin_ore"
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 16,
+&"cut_stone": 10,
+&"copper_ingot": 4
+}
+required_tech_id = &"bronze_alloy"
+input_items = {}
+output_items = {
+&"tin_ore": 1
+}
+craft_time = 10.0
+max_input_storage = 0
+max_output_storage = 12
+worker_capacity = 2
+visual_style = &"tin_mine"

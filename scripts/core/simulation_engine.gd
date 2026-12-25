@@ -1,0 +1,2454 @@
+class_name SimulationEngine
+extends RefCounted
+
+signal map_changed()
+signal building_placed(building: BuildingInstance)
+signal building_constructed(building: BuildingInstance)
+signal building_upgraded(building: BuildingInstance)
+signal building_removed(building_id: int, world_center: Vector2)
+signal road_changed(cell: Vector2i, placed: bool)
+signal monument_progress_changed(snapshot: Dictionary)
+signal monument_tier_reached(tier: int, tier_name_fr: String, world_center: Vector2)
+signal monument_upgraded(new_building: BuildingInstance)
+signal victory_achieved(summary: Dictionary)
+signal sector_discovered(sector: Vector2i, sector_name_fr: String, found_deposits: Array[StringName])
+signal decor_cleared(cell: Vector2i, kind: StringName, world_pos: Vector2)
+signal deposit_tile_depleted(cell: Vector2i, item_id: StringName, world_pos: Vector2)
+signal resource_delivered(item_id: StringName, world_pos: Vector2, target_category: int)
+signal economy_changed()
+signal tech_unlocked(tech_id: StringName, tech_name_fr: String)
+
+const LANE_OFFSET_PX: float = 7.5
+const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
+const DEFAULT_BOUNDS := Rect2i(0, 0, 70, 42)
+const WAREHOUSE_ROUTE_PENALTY: int = 55
+const PRIORITY_SCORE_STEP: int = 10000
+const MAX_BUILDERS_PER_SITE: int = 2
+const MIN_STARTER_BRICKS_RESERVE: int = 25
+
+var registry: DataRegistry
+var balance: GameBalance
+var world_gen_config: WorldGenConfig = WorldGenConfig.new()
+var world_gen: WorldGenerator = null
+var world_seed: int = 0
+var sector_manager: SectorManager
+var grid: WorldGrid
+var road_network: RoadNetwork
+var buildings: Dictionary = {} # int -> BuildingInstance
+var workers: Dictionary = {} # int -> WorkerAgent
+
+# Global construction, tech progress & kingdom economy state.
+var global_stock: Dictionary = {} # StringName -> int
+var lifetime_produced: Dictionary = {} # StringName -> int
+var unlocked_techs: Dictionary = {} # StringName -> bool
+var tech_progress: Dictionary = {} # StringName -> Dictionary { StringName -> int }
+var active_research_id: StringName = &""
+var ration_buff_timer: float = 0.0
+var active_monument_id: StringName = DataRegistry.BUILDING_MASTABA
+var victory_achieved_flag: bool = false
+
+var persisted_monument_delivered: Dictionary = {} # StringName -> int
+var persisted_monument_tier: int = 0
+var sim_time: float = 0.0
+var tick_count: int = 0
+
+var _next_building_id: int = 1
+var _next_worker_id: int = 1
+var _network_dirty: bool = true
+var _tick_accumulator: float = 0.0
+var _player_controller: Object = null
+
+
+func bind_player(p_player: Object) -> void:
+	_player_controller = p_player
+
+
+func _init(p_registry: DataRegistry = null) -> void:
+	registry = p_registry if p_registry != null else DataRegistry.load_default()
+	balance = registry.balance if registry.balance != null else GameBalance.new()
+	sector_manager = SectorManager.new()
+	grid = WorldGrid.new(sector_manager.get_map_bounds())
+	grid.sector_manager = sector_manager
+	road_network = RoadNetwork.new(grid)
+
+
+func setup_starting_map(seed_override: int = 0) -> void:
+	buildings.clear()
+	workers.clear()
+	unlocked_techs.clear()
+	tech_progress.clear()
+	lifetime_produced.clear()
+	active_research_id = &""
+	victory_achieved_flag = false
+	_next_building_id = 1
+	_next_worker_id = 1
+	persisted_monument_delivered.clear()
+	persisted_monument_tier = 0
+	active_monument_id = DataRegistry.BUILDING_MASTABA
+	ration_buff_timer = 0.0
+	sim_time = 0.0
+	tick_count = 0
+	_tick_accumulator = 0.0
+
+	global_stock.clear()
+	for k in balance.starting_global_stock:
+		global_stock[StringName(k)] = int(balance.starting_global_stock[k])
+
+	if world_gen_config == null:
+		world_gen_config = WorldGenConfig.new()
+	world_gen = WorldGenerator.new(seed_override, world_gen_config)
+	world_seed = world_gen.world_seed
+
+	sector_manager = SectorManager.new(world_gen_config.chunk_size, world_gen_config.world_chunks)
+	var map_bounds := world_gen_config.get_map_bounds()
+	grid = WorldGrid.new(map_bounds)
+	grid.sector_manager = sector_manager
+	road_network.bind_grid(grid)
+
+	# Lazily generate ONLY chunks around the starting area for instant startup!
+	world_gen.ensure_chunks_in_radius(world_gen.spawn_cell, world_gen_config.starting_reveal_radius + 10.0, grid)
+
+	# Permanently reveal the initial starting circle around spawn & Mastaba.
+	sector_manager.starting_sectors = [sector_manager.cell_to_sector(world_gen.spawn_cell)]
+	sector_manager.reveal_circle(world_gen.spawn_cell, world_gen_config.starting_reveal_radius)
+
+	# Pre-placed Mastaba on the validated open starter clearing.
+	place_building(DataRegistry.BUILDING_MASTABA, world_gen.mastaba_origin, false, false, true)
+
+	_mark_network_dirty()
+	_refresh_road_network()
+	_emit_monument_snapshot()
+	economy_changed.emit()
+	map_changed.emit()
+
+
+func reveal_around_world_pos(world_pos: Vector2, radius_tiles: float = -1.0) -> int:
+	if grid == null or sector_manager == null:
+		return 0
+	var rad := radius_tiles if radius_tiles > 0.0 else (world_gen_config.player_reveal_radius if world_gen_config != null else 6.5)
+	var center_cell := grid.world_to_cell(world_pos)
+	var chunks_added := 0
+	if world_gen != null:
+		chunks_added = world_gen.ensure_chunks_in_radius(center_cell, rad + 10.0, grid)
+	var newly_revealed := sector_manager.reveal_circle(center_cell, rad)
+	if newly_revealed > 0 or chunks_added > 0:
+		map_changed.emit()
+	return newly_revealed
+
+
+func get_starting_spawn_world_pos() -> Vector2:
+	if world_gen != null and grid != null:
+		return grid.cell_to_world_center(world_gen.spawn_cell)
+	var monument := get_monument_building()
+	if monument != null:
+		return monument.get_world_center() + Vector2(0.0, float(WorldGrid.TILE_SIZE) * 2.5)
+	return grid.get_world_pixel_rect().get_center()
+
+func _paint_deposit_cells(cells: Array, item_id: StringName) -> void:
+	var tile_reserve := balance.get_deposit_tile_reserve(item_id)
+	for c in cells:
+		var cell: Vector2i = c
+		if grid.is_in_bounds(cell) and not grid.is_water(cell):
+			grid.set_deposit(cell, item_id, tile_reserve, tile_reserve)
+
+
+func _nile_bank_x_for_row(y: int) -> int:
+	if (y >= 17 and y <= 24) or (y >= 3 and y <= 7) or (y >= 33 and y <= 37):
+		return 6
+	return 5
+
+
+func gather_deposit_tile(cell: Vector2i) -> StringName:
+	if not grid.is_in_bounds(cell):
+		return &""
+	if grid.is_water(cell):
+		return DataRegistry.ITEM_WATER
+	var item_id := grid.get_deposit(cell)
+	if item_id == &"":
+		return &""
+	var result := grid.consume_deposit_at(cell, 1)
+	if int(result.get("consumed", 0)) <= 0:
+		return &""
+	if bool(result.get("depleted", false)):
+		deposit_tile_depleted.emit(cell, item_id, grid.cell_to_world_center(cell))
+	map_changed.emit()
+	return item_id
+
+
+func transfer_manual_item_to_building(building_id: int, item_id: StringName, requested: int) -> int:
+	if requested <= 0 or item_id == &"" or not buildings.has(building_id):
+		return 0
+	var building: BuildingInstance = buildings[building_id]
+	if not building.accepts_delivery_item(item_id):
+		return 0
+	var accepted := mini(requested, building.get_free_input_space(item_id, get_workshop_storage_multiplier()))
+	if accepted <= 0:
+		return 0
+
+	if building.data.category == BuildingData.Category.MONUMENT:
+		accepted = _deliver_to_monument(building, item_id, accepted)
+	elif building.data.category == BuildingData.Category.EXPLORATION:
+		accepted = _deliver_to_obelisk(building, item_id, accepted)
+	else:
+		building.add_input(item_id, accepted)
+
+	if accepted <= 0:
+		return 0
+	building.delivery_flash_timer = 0.25
+	var item_data := registry.get_item(item_id)
+	if item_data != null and item_data.buff_duration_sec > 0.0:
+		ration_buff_timer = maxf(ration_buff_timer, item_data.buff_duration_sec)
+	resource_delivered.emit(item_id, building.get_world_center(), building.data.category)
+	economy_changed.emit()
+	return accepted
+
+
+func take_manual_item_from_building(building_id: int, item_id: StringName, requested: int) -> int:
+	if requested <= 0 or item_id == &"" or not buildings.has(building_id):
+		return 0
+	var building: BuildingInstance = buildings[building_id]
+	if building.is_under_construction:
+		return 0
+
+	var taken := 0
+	if building.data.category == BuildingData.Category.STORAGE:
+		taken = mini(requested, building.get_stored_count(item_id))
+		if taken > 0 and not building.take_stored(item_id, taken):
+			return 0
+	elif building.data.output_items.has(item_id):
+		taken = mini(requested, building.get_output_count(item_id))
+		if taken > 0 and not building.take_output(item_id, taken):
+			return 0
+
+	if taken > 0:
+		economy_changed.emit()
+	return taken
+
+
+# --- GLOBAL STOCK & ECONOMY ---
+
+func get_base_population() -> int:
+	return maxi(0, balance.starting_base_population)
+
+
+func get_housing_population() -> int:
+	var total := 0
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		if b.data.category == BuildingData.Category.HOUSING and b.road_connected and not b.is_paused and not b.is_under_construction:
+			total += maxi(0, b.data.housing_capacity)
+	return total
+
+
+func get_total_population() -> int:
+	return get_base_population() + get_housing_population()
+
+
+func get_active_worker_count() -> int:
+	return workers.size()
+
+
+func get_available_worker_count() -> int:
+	return maxi(0, get_total_population() - get_active_worker_count())
+
+
+func get_total_worker_demand() -> int:
+	var demand := 0
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		if not b.is_paused and b.data.worker_capacity > 0:
+			demand += b.data.worker_capacity
+	return demand
+
+
+func get_population_snapshot() -> Dictionary:
+	var base_pop := get_base_population()
+	var housing_pop := get_housing_population()
+	var total_pop := base_pop + housing_pop
+	var active := get_active_worker_count()
+	return {
+		"active": active,
+		"total": total_pop,
+		"available": maxi(0, total_pop - active),
+		"base": base_pop,
+		"housing": housing_pop,
+		"demand": get_total_worker_demand(),
+	}
+
+
+func get_warehouse_stock(item_id: StringName) -> int:
+	var total := 0
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		if b.data.category == BuildingData.Category.STORAGE and not b.is_under_construction:
+			total += b.get_stored_count(item_id)
+	return total
+
+
+func get_producer_output_stock(item_id: StringName) -> int:
+	var total := 0
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		if b.data.category != BuildingData.Category.STORAGE and not b.is_under_construction:
+			total += b.get_output_count(item_id)
+	return total
+
+
+func get_player_pocket_stock(item_id: StringName) -> int:
+	if _player_controller == null or not is_instance_valid(_player_controller):
+		return 0
+	if _player_controller.has_method("get_item_count"):
+		return int(_player_controller.call("get_item_count", item_id))
+	return 0
+
+
+func get_global_stock(item_id: StringName) -> int:
+	return (
+		int(global_stock.get(item_id, 0))
+		+ get_warehouse_stock(item_id)
+		+ get_producer_output_stock(item_id)
+		+ get_player_pocket_stock(item_id)
+	)
+
+
+func add_global_stock(item_id: StringName, amount: int) -> void:
+	if amount == 0:
+		return
+	if amount < 0:
+		consume_global_stock(item_id, -amount)
+		return
+	global_stock[item_id] = int(global_stock.get(item_id, 0)) + amount
+	economy_changed.emit()
+
+
+func consume_global_stock(item_id: StringName, amount: int) -> int:
+	if amount <= 0:
+		return 0
+	var rem := amount
+
+	# 1. Abstract Royal Treasury (starting stock, refunds, auto-archived items).
+	var cur_treasury := int(global_stock.get(item_id, 0))
+	var take_treasury := mini(rem, cur_treasury)
+	if take_treasury > 0:
+		global_stock[item_id] = cur_treasury - take_treasury
+		rem -= take_treasury
+
+	# 2. Warehouses (STORAGE buildings).
+	if rem > 0:
+		for b_id in buildings:
+			var b: BuildingInstance = buildings[b_id]
+			if b.data.category != BuildingData.Category.STORAGE or b.is_under_construction:
+				continue
+			var avail_wh := b.get_stored_count(item_id)
+			var take_wh := mini(rem, avail_wh)
+			if take_wh > 0 and b.take_stored(item_id, take_wh):
+				rem -= take_wh
+				if rem <= 0:
+					break
+
+	# 3. Workshop / Extractor output buffers (so full producers are immediately usable & unclogged).
+	if rem > 0:
+		for b_id in buildings:
+			var b: BuildingInstance = buildings[b_id]
+			if b.data.category == BuildingData.Category.STORAGE or b.is_under_construction:
+				continue
+			var avail_out := b.get_output_count(item_id)
+			var take_out := mini(rem, avail_out)
+			if take_out > 0 and b.take_output(item_id, take_out):
+				rem -= take_out
+				if rem <= 0:
+					break
+
+	# 4. Player pocket inventory.
+	if rem > 0 and _player_controller != null and is_instance_valid(_player_controller):
+		if _player_controller.has_method("consume_item_and_notify"):
+			var take_pocket := int(_player_controller.call("consume_item_and_notify", item_id, rem))
+			rem -= take_pocket
+
+	var consumed := amount - rem
+	if consumed > 0:
+		economy_changed.emit()
+	return consumed
+
+
+func can_afford(cost: Dictionary) -> bool:
+	for key in cost:
+		var item_id := StringName(key)
+		var qty := int(cost[key])
+		if get_global_stock(item_id) < qty:
+			return false
+	return true
+
+
+func spend_cost(cost: Dictionary) -> bool:
+	if not can_afford(cost):
+		return false
+	if cost.is_empty():
+		return true
+	for key in cost:
+		var item_id := StringName(key)
+		var qty := int(cost[key])
+		consume_global_stock(item_id, qty)
+	return true
+
+
+func refund_cost(cost: Dictionary) -> void:
+	if cost.is_empty():
+		return
+	for key in cost:
+		var item_id := StringName(key)
+		var qty := int(cost[key])
+		global_stock[item_id] = int(global_stock.get(item_id, 0)) + qty
+	economy_changed.emit()
+
+
+func format_cost_fr(cost: Dictionary) -> String:
+	if cost.is_empty():
+		return "Gratuit"
+	var parts: PackedStringArray = []
+	for key in cost:
+		var item_id := StringName(key)
+		var qty := int(cost[key])
+		parts.append("%d %s" % [qty, registry.get_item_display_name_for_qty(item_id, qty)])
+	return ", ".join(parts)
+
+
+func get_global_economy_snapshot() -> Dictionary:
+	var stats: Dictionary = {} # StringName -> { actual_per_min, nominal_per_min, producer_count, stock }
+	for item_id in registry.get_all_item_ids():
+		stats[item_id] = {
+			"actual_per_min": 0.0,
+			"nominal_per_min": 0.0,
+			"producer_count": 0,
+			"stock": get_global_stock(item_id),
+		}
+
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		if b.data.output_items.is_empty() or b.data.craft_time <= 0.0:
+			continue
+		var actual := b.get_throughput_per_minute(sim_time)
+		var speed_mult := get_building_production_speed_multiplier(b)
+		for key in b.data.output_items:
+			var item_id := StringName(key)
+			if not stats.has(item_id):
+				continue
+			var entry: Dictionary = stats[item_id]
+			entry["actual_per_min"] = float(entry["actual_per_min"]) + actual
+			entry["nominal_per_min"] = float(entry["nominal_per_min"]) + b.data.get_nominal_output_per_min(item_id, speed_mult)
+			entry["producer_count"] = int(entry["producer_count"]) + 1
+
+	return stats
+
+
+# --- TECH TREE & DATA-DRIVEN TECH BONUSES ---
+
+func is_tech_unlocked(tech_id: StringName) -> bool:
+	if tech_id == &"":
+		return true
+	return bool(unlocked_techs.get(tech_id, false))
+
+
+func get_unlocked_tech_count() -> int:
+	var count := 0
+	for tid in unlocked_techs:
+		if unlocked_techs[tid] and registry.get_tech(StringName(tid)) != null:
+			count += 1
+	return count
+
+
+func get_era_unlocked_count(era: int) -> int:
+	var count := 0
+	for tid in registry.get_tech_ids_for_era(era):
+		if is_tech_unlocked(tid):
+			count += 1
+	return count
+
+
+func is_building_unlocked(building_id: StringName) -> bool:
+	var b_data := registry.get_building(building_id)
+	if b_data == null:
+		return false
+	return is_tech_unlocked(b_data.required_tech_id)
+
+
+func is_road_unlocked(road_type: StringName) -> bool:
+	var req := registry.get_required_tech_for_road(road_type)
+	return is_tech_unlocked(req)
+
+
+func are_tech_prerequisites_met(tech_id: StringName) -> bool:
+	var tech := registry.get_tech(tech_id)
+	if tech == null:
+		return false
+	for pre_id in tech.prerequisites:
+		if not is_tech_unlocked(pre_id):
+			return false
+	return true
+
+
+func get_tech_contributed(tech_id: StringName, item_id: StringName) -> int:
+	if is_tech_unlocked(tech_id):
+		var tech := registry.get_tech(tech_id)
+		return int(tech.cost.get(item_id, 0)) if tech != null else 0
+	var prog: Dictionary = tech_progress.get(tech_id, {})
+	return int(prog.get(item_id, 0))
+
+
+func get_tech_remaining_cost(tech_id: StringName) -> Dictionary:
+	var tech := registry.get_tech(tech_id)
+	if tech == null or is_tech_unlocked(tech_id):
+		return {}
+	var rem: Dictionary = {}
+	for key in tech.cost:
+		var item_id := StringName(key)
+		var req := int(tech.cost[key])
+		var paid := get_tech_contributed(tech_id, item_id)
+		if paid < req:
+			rem[item_id] = req - paid
+	return rem
+
+
+func get_tech_progress_ratio(tech_id: StringName) -> float:
+	if is_tech_unlocked(tech_id):
+		return 1.0
+	var tech := registry.get_tech(tech_id)
+	if tech == null or tech.cost.is_empty():
+		return 0.0
+	var paid_total := 0
+	var req_total := 0
+	for key in tech.cost:
+		var item_id := StringName(key)
+		var req := int(tech.cost[key])
+		req_total += req
+		paid_total += mini(req, get_tech_contributed(tech_id, item_id))
+	return clampf(float(paid_total) / float(maxi(req_total, 1)), 0.0, 1.0)
+
+
+func _get_available_for_tech(item_id: StringName) -> int:
+	var avail := get_global_stock(item_id)
+	# Anti-softlock: protect enough bricks to build the starter Brick Workshop loop before one exists!
+	if item_id == DataRegistry.ITEM_BRICK:
+		var has_brick_ws := (get_building_count(DataRegistry.BUILDING_BRICK_WORKSHOP) + get_building_count(DataRegistry.BUILDING_BRICK_WORKSHOP_T2)) > 0
+		if not has_brick_ws:
+			return maxi(0, avail - MIN_STARTER_BRICKS_RESERVE)
+	return avail
+
+
+func can_contribute_to_tech(tech_id: StringName) -> Dictionary:
+	var tech := registry.get_tech(tech_id)
+	if tech == null:
+		return {"ok": false, "can_finish": false, "reason_fr": "Technologie inconnue"}
+	if is_tech_unlocked(tech_id):
+		return {"ok": false, "can_finish": false, "reason_fr": "Déjà débloquée"}
+	if not are_tech_prerequisites_met(tech_id):
+		for pre_id in tech.prerequisites:
+			if not is_tech_unlocked(pre_id):
+				return {"ok": false, "can_finish": false, "reason_fr": "Prérequis : %s" % registry.get_tech_display_name(pre_id)}
+
+	var rem := get_tech_remaining_cost(tech_id)
+	var can_finish := true
+	var has_any := false
+	var blocked_by_reserve := false
+	for key in rem:
+		var item_id := StringName(key)
+		var need := int(rem[key])
+		var avail := _get_available_for_tech(item_id)
+		if avail < need:
+			can_finish = false
+		if avail > 0:
+			has_any = true
+		elif get_global_stock(item_id) > 0:
+			blocked_by_reserve = true
+	if not has_any and not rem.is_empty():
+		if blocked_by_reserve:
+			return {"ok": false, "can_finish": false, "reason_fr": "Réserve protégée (%d Briques) pour votre premier Atelier de briques" % MIN_STARTER_BRICKS_RESERVE}
+		return {"ok": false, "can_finish": false, "reason_fr": "Ressources requises insuffisantes"}
+	return {"ok": true, "can_finish": can_finish, "reason_fr": ""}
+
+
+func can_research_tech(tech_id: StringName) -> Dictionary:
+	return can_contribute_to_tech(tech_id)
+
+
+func contribute_to_tech(tech_id: StringName) -> Dictionary:
+	var check := can_contribute_to_tech(tech_id)
+	if not check["ok"]:
+		return {"contributed": 0, "unlocked": false}
+
+	var tech := registry.get_tech(tech_id)
+	if not tech_progress.has(tech_id):
+		tech_progress[tech_id] = {}
+	var prog: Dictionary = tech_progress[tech_id]
+	var total_added := 0
+
+	for key in tech.cost:
+		var item_id := StringName(key)
+		var req := int(tech.cost[key])
+		var paid := int(prog.get(item_id, 0))
+		var need := maxi(0, req - paid)
+		if need <= 0:
+			continue
+		var avail := _get_available_for_tech(item_id)
+		var take := mini(need, avail)
+		if take > 0:
+			var actual_taken := consume_global_stock(item_id, take)
+			prog[item_id] = paid + actual_taken
+			total_added += actual_taken
+
+	var rem_after := get_tech_remaining_cost(tech_id)
+	var unlocked_now := rem_after.is_empty()
+	if unlocked_now:
+		unlocked_techs[tech_id] = true
+		tech_progress.erase(tech_id)
+		if active_research_id == tech_id:
+			active_research_id = &""
+		tech_unlocked.emit(tech_id, tech.display_name)
+		_emit_monument_snapshot()
+		map_changed.emit()
+
+	if total_added > 0 or unlocked_now:
+		economy_changed.emit()
+
+	return {"contributed": total_added, "unlocked": unlocked_now}
+
+
+func research_tech(tech_id: StringName) -> bool:
+	var res := contribute_to_tech(tech_id)
+	return bool(res["unlocked"])
+
+
+func set_active_research(tech_id: StringName) -> void:
+	if tech_id == &"" or is_tech_unlocked(tech_id) or not are_tech_prerequisites_met(tech_id):
+		active_research_id = &""
+	else:
+		active_research_id = tech_id
+		contribute_to_tech(tech_id)
+	economy_changed.emit()
+
+
+func get_affordable_tech_count() -> int:
+	var count := 0
+	for tid in registry.get_all_tech_ids():
+		var check := can_contribute_to_tech(tid)
+		if bool(check["can_finish"]):
+			count += 1
+	return count
+
+
+func get_tech_speed_bonus() -> float:
+	var bonus := 0.0
+	for tid in unlocked_techs:
+		if unlocked_techs[tid]:
+			var tech := registry.get_tech(StringName(tid))
+			if tech != null:
+				bonus += tech.global_worker_speed_bonus
+	return bonus
+
+
+func get_workshop_storage_multiplier() -> float:
+	var bonus := 0.0
+	for tid in unlocked_techs:
+		if unlocked_techs[tid]:
+			var tech := registry.get_tech(StringName(tid))
+			if tech != null:
+				bonus += tech.workshop_storage_multiplier_bonus
+	return 1.0 + bonus
+
+
+func get_extractor_speed_multiplier() -> float:
+	var bonus := 0.0
+	for tid in unlocked_techs:
+		if unlocked_techs[tid]:
+			var tech := registry.get_tech(StringName(tid))
+			if tech != null:
+				bonus += tech.extractor_speed_bonus
+	return 1.0 + bonus
+
+
+func get_processor_speed_multiplier() -> float:
+	var bonus := 0.0
+	for tid in unlocked_techs:
+		if unlocked_techs[tid]:
+			var tech := registry.get_tech(StringName(tid))
+			if tech != null:
+				bonus += tech.processor_speed_bonus
+	return 1.0 + bonus
+
+
+func get_building_production_speed_multiplier(b: BuildingInstance) -> float:
+	if b == null or b.data == null:
+		return 1.0
+	if b.data.category == BuildingData.Category.EXTRACTION:
+		return get_extractor_speed_multiplier()
+	if b.data.category == BuildingData.Category.PRODUCTION:
+		return get_processor_speed_multiplier()
+	return 1.0
+
+
+func get_load_time_multiplier() -> float:
+	var reduction := 0.0
+	for tid in unlocked_techs:
+		if unlocked_techs[tid]:
+			var tech := registry.get_tech(StringName(tid))
+			if tech != null:
+				reduction += tech.load_time_reduction
+	return maxf(0.25, 1.0 - reduction)
+
+
+func get_effective_ration_speed_bonus() -> float:
+	var bonus := balance.ration_speed_bonus
+	for tid in unlocked_techs:
+		if unlocked_techs[tid]:
+			var tech := registry.get_tech(StringName(tid))
+			if tech != null:
+				bonus += tech.ration_bonus_upgrade
+	return bonus
+
+
+func are_carts_unlocked() -> bool:
+	for tid in unlocked_techs:
+		if unlocked_techs[tid]:
+			var tech := registry.get_tech(StringName(tid))
+			if tech != null and tech.unlocks_carts:
+				return true
+	return false
+
+
+func are_tier2_upgrades_unlocked() -> bool:
+	for tid in unlocked_techs:
+		if unlocked_techs[tid]:
+			var tech := registry.get_tech(StringName(tid))
+			if tech != null and tech.unlocks_tier2_upgrades:
+				return true
+	return false
+
+
+func is_ration_buff_active() -> bool:
+	return ration_buff_timer > 0.0
+
+
+func get_worker_speed_multiplier_at(cell: Vector2i) -> float:
+	var rt := grid.get_road_type(cell)
+	var road_mult := balance.dirt_road_speed_multiplier
+	if rt == WorldGrid.ROAD_ROYAL:
+		road_mult = balance.royal_road_speed_multiplier
+	elif rt == WorldGrid.ROAD_PAVED:
+		road_mult = balance.paved_road_speed_multiplier
+	var tech_mult := 1.0 + get_tech_speed_bonus()
+	var ration_mult := (1.0 + get_effective_ration_speed_bonus()) if is_ration_buff_active() else 1.0
+	return road_mult * tech_mult * ration_mult
+
+
+# --- IN-PLACE WORKSHOP UPGRADE & CART TOGGLE ---
+
+func can_upgrade_building(building_id: int) -> Dictionary:
+	if not buildings.has(building_id):
+		return {"ok": false, "has_upgrade": false, "unlocked": false, "cant_afford": false, "reason_fr": "Bâtiment introuvable", "target_data": null, "cost": {}}
+	var b: BuildingInstance = buildings[building_id]
+	if b.is_under_construction or b.data.category == BuildingData.Category.MONUMENT or b.data.upgrade_to_id == &"":
+		return {"ok": false, "has_upgrade": false, "unlocked": false, "cant_afford": false, "reason_fr": "", "target_data": null, "cost": {}}
+	var target_data := registry.get_building(b.data.upgrade_to_id)
+	if target_data == null:
+		return {"ok": false, "has_upgrade": false, "unlocked": false, "cant_afford": false, "reason_fr": "", "target_data": null, "cost": {}}
+
+	var tech_ok := is_tech_unlocked(b.data.upgrade_required_tech_id)
+	if not tech_ok:
+		var tech_name := registry.get_tech_display_name(b.data.upgrade_required_tech_id)
+		return {
+			"ok": false,
+			"has_upgrade": true,
+			"unlocked": false,
+			"cant_afford": false,
+			"reason_fr": "Recherche requise : %s" % tech_name,
+			"target_data": target_data,
+			"cost": b.data.upgrade_cost,
+		}
+
+	if not can_afford(b.data.upgrade_cost):
+		return {
+			"ok": false,
+			"has_upgrade": true,
+			"unlocked": true,
+			"cant_afford": true,
+			"reason_fr": "Coût insuffisant : %s" % format_cost_fr(b.data.upgrade_cost),
+			"target_data": target_data,
+			"cost": b.data.upgrade_cost,
+		}
+
+	return {
+		"ok": true,
+		"has_upgrade": true,
+		"unlocked": true,
+		"cant_afford": false,
+		"reason_fr": "",
+		"target_data": target_data,
+		"cost": b.data.upgrade_cost,
+	}
+
+
+func upgrade_building(building_id: int) -> bool:
+	var check := can_upgrade_building(building_id)
+	if not bool(check["ok"]):
+		return false
+	var b: BuildingInstance = buildings[building_id]
+	var target_data: BuildingData = check["target_data"]
+	var cost: Dictionary = check["cost"]
+	if not spend_cost(cost):
+		return false
+	b.upgrade_in_place(target_data)
+	building_upgraded.emit(b)
+	economy_changed.emit()
+	map_changed.emit()
+	return true
+
+
+func set_building_use_carts(building_id: int, enabled: bool) -> bool:
+	if not buildings.has(building_id):
+		return false
+	if enabled and not are_carts_unlocked():
+		return false
+	var b: BuildingInstance = buildings[building_id]
+	if b.data.worker_capacity <= 0:
+		return false
+	b.use_carts = enabled
+	map_changed.emit()
+	return true
+
+
+func set_building_paused(building_id: int, paused: bool) -> bool:
+	if not buildings.has(building_id):
+		return false
+	var b: BuildingInstance = buildings[building_id]
+	if b.data.category == BuildingData.Category.MONUMENT and b.is_monument_complete():
+		return false
+	if b.data.category == BuildingData.Category.EXPLORATION and b.survey_completed:
+		return false
+	if b.is_paused == paused:
+		return false
+	b.is_paused = paused
+	if paused:
+		_cancel_in_transit_deliveries_to(b)
+		_cancel_loading_workers_from(b)
+		_recall_builders_for_site(b.id)
+	_update_building_statuses()
+	map_changed.emit()
+	return true
+
+
+func _cancel_loading_workers_from(home_b: BuildingInstance) -> void:
+	if home_b == null:
+		return
+	var storage_mult := get_workshop_storage_multiplier()
+	var to_erase: Array[int] = []
+	for w_id in workers:
+		var w: WorkerAgent = workers[w_id]
+		if not w.is_builder() and w.home_building_id == home_b.id and w.state == WorkerAgent.State.LOADING:
+			var qty := maxi(1, w.carried_amount)
+			var target_b: BuildingInstance = buildings.get(w.target_building_id, null)
+			if target_b != null:
+				target_b.release_reservation(w.carried_resource_id, qty)
+			home_b.refund_dispatched_item(w.carried_resource_id, qty, storage_mult)
+			to_erase.append(w_id)
+	for w_id in to_erase:
+		workers.erase(w_id)
+
+
+func set_building_priority(building_id: int, new_priority: int) -> bool:
+	if not buildings.has(building_id):
+		return false
+	var clamped := clampi(new_priority, BuildingInstance.Priority.LOW, BuildingInstance.Priority.HIGH)
+	var b: BuildingInstance = buildings[building_id]
+	if b.priority == clamped:
+		return false
+	b.priority = clamped
+	map_changed.emit()
+	return true
+
+
+# --- MONUMENT QUERIES, UPGRADE & VICTORY ---
+
+func get_building_count(building_id: StringName) -> int:
+	var count := 0
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		if b.data.id == building_id:
+			count += 1
+	return count
+
+
+func get_monument_building() -> BuildingInstance:
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		if b.data.category == BuildingData.Category.MONUMENT:
+			return b
+	return null
+
+
+func can_upgrade_monument() -> bool:
+	var monument := get_monument_building()
+	if monument == null or not monument.is_monument_complete():
+		return false
+	if monument.data.upgrade_to_id == &"":
+		return false
+	if not is_tech_unlocked(monument.data.upgrade_required_tech_id):
+		return false
+	return registry.get_building(monument.data.upgrade_to_id) != null
+
+
+func upgrade_monument() -> BuildingInstance:
+	if not can_upgrade_monument():
+		return null
+	var old_monument := get_monument_building()
+	var next_id := old_monument.data.upgrade_to_id
+	var origin := old_monument.origin
+
+	remove_building(old_monument.id, false)
+	persisted_monument_delivered.clear()
+	persisted_monument_tier = 0
+	active_monument_id = next_id
+
+	var new_monument := place_building(next_id, origin, true, false)
+	if new_monument != null:
+		new_monument.tier_up_timer = 1.6
+		monument_upgraded.emit(new_monument)
+		_emit_monument_snapshot()
+	return new_monument
+
+
+func get_victory_summary() -> Dictionary:
+	var monument := get_monument_building()
+	var b_data := monument.data if monument != null else registry.get_monument_data(active_monument_id)
+	return {
+		"playtime_sec": sim_time,
+		"unlocked_tech_count": get_unlocked_tech_count(),
+		"total_tech_count": registry.get_all_tech_ids().size(),
+		"lifetime_produced": lifetime_produced.duplicate(),
+		"building_count": buildings.size(),
+		"monument_name_fr": b_data.display_name if b_data != null else "Grande Pyramide",
+	}
+
+
+func get_monument_snapshot() -> Dictionary:
+	var monument := get_monument_building()
+	var b_data := monument.data if monument != null else registry.get_monument_data(active_monument_id)
+	var delivered: Dictionary = monument.delivered_items.duplicate() if monument != null else persisted_monument_delivered.duplicate()
+	var tier := monument.tier if monument != null else persisted_monument_tier
+	var max_tier := b_data.tier_requirements.size() if b_data != null else 3
+	var current_reqs: Dictionary = {}
+	if b_data != null and not b_data.tier_requirements.is_empty():
+		current_reqs = b_data.tier_requirements[mini(tier, b_data.tier_requirements.size() - 1)].duplicate()
+	var tier_name := ""
+	if b_data != null and not b_data.tier_names.is_empty():
+		tier_name = b_data.tier_names[clampi(tier, 0, b_data.tier_names.size() - 1)]
+
+	var is_complete := tier >= max_tier and max_tier > 0
+	var ratio := 1.0
+	if not is_complete:
+		var achieved := 0
+		var needed := 0
+		for key in current_reqs:
+			var item_id := StringName(key)
+			var req_qty := int(current_reqs[key])
+			needed += req_qty
+			achieved += mini(int(delivered.get(item_id, 0)), req_qty)
+		ratio = clampf(float(achieved) / float(maxi(needed, 1)), 0.0, 1.0)
+
+	var total_del := 0
+	for key in delivered:
+		total_del += int(delivered[key])
+
+	var next_monument_name := ""
+	var next_monument_tech_name := ""
+	if b_data != null and b_data.upgrade_to_id != &"":
+		var next_data := registry.get_building(b_data.upgrade_to_id)
+		if next_data != null:
+			next_monument_name = next_data.display_name
+		if b_data.upgrade_required_tech_id != &"":
+			next_monument_tech_name = registry.get_tech_display_name(b_data.upgrade_required_tech_id)
+
+	return {
+		"monument_id": b_data.id if b_data != null else active_monument_id,
+		"monument_name_fr": b_data.display_name if b_data != null else "Chantier du Mastaba",
+		"delivered_items": delivered,
+		"current_requirements": current_reqs,
+		"tier": tier,
+		"max_tier": max_tier,
+		"tier_name_fr": tier_name,
+		"is_placed": monument != null,
+		"is_complete": is_complete,
+		"is_victory_monument": b_data.is_victory_monument if b_data != null else false,
+		"victory_achieved": victory_achieved_flag,
+		"can_upgrade": can_upgrade_monument(),
+		"next_monument_name_fr": next_monument_name,
+		"next_monument_tech_name_fr": next_monument_tech_name,
+		"progress_ratio": ratio,
+		"total_delivered": total_del,
+	}
+
+
+func get_building_inspection_snapshot(building_id: int) -> Dictionary:
+	if not buildings.has(building_id):
+		return {}
+	var b: BuildingInstance = buildings[building_id]
+	var target_sec := b.survey_target_sector
+	var survey_names: Array[String] = []
+	if sector_manager != null:
+		var targets := b.survey_target_sectors
+		if targets.is_empty() and target_sec != Vector2i(-1, -1):
+			targets = [target_sec]
+		for sc in targets:
+			if sc != Vector2i(-1, -1):
+				survey_names.append(sector_manager.get_sector_name_fr(sc))
+	var survey_name := ", ".join(survey_names) if not survey_names.is_empty() else (sector_manager.get_sector_name_fr(target_sec) if (sector_manager != null and target_sec != Vector2i(-1, -1)) else "")
+	var survey_ring := sector_manager.get_sector_ring(target_sec) if (sector_manager != null and target_sec != Vector2i(-1, -1)) else 0
+	var deposit_totals: Dictionary = {"remaining": -1, "max_total": -1, "tile_count": 0}
+	if b.data.placement_mode == BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT and b.data.required_deposit_id != &"":
+		deposit_totals = grid.get_connected_deposit_totals(b.occupied_cells, b.data.required_deposit_id)
+	var is_done_monument := (b.data.category == BuildingData.Category.MONUMENT and b.is_monument_complete())
+	var is_done_obelisk := (b.data.category == BuildingData.Category.EXPLORATION and b.survey_completed)
+	var incoming_cnt := 0 if (is_done_monument or is_done_obelisk) else _count_workers_heading_to(building_id)
+	var rate_per_min := 0.0 if (is_done_monument or is_done_obelisk) else b.get_throughput_per_minute(sim_time)
+	return {
+		"id": b.id,
+		"building": b,
+		"active_workers": _count_workers_for_home(building_id),
+		"worker_capacity": b.data.worker_capacity,
+		"incoming_workers": incoming_cnt,
+		"throughput_per_min": rate_per_min,
+		"storage_multiplier": get_workshop_storage_multiplier(),
+		"production_speed_multiplier": get_building_production_speed_multiplier(b),
+		"load_time_multiplier": get_load_time_multiplier(),
+		"ration_buff_active": is_ration_buff_active(),
+		"ration_buff_remaining": ration_buff_timer,
+		"effective_ration_bonus": get_effective_ration_speed_bonus(),
+		"tech_speed_bonus": get_tech_speed_bonus(),
+		"carts_unlocked": are_carts_unlocked(),
+		"use_carts": b.use_carts,
+		"is_paused": b.is_paused,
+		"priority": b.priority,
+		"cart_capacity": balance.cart_carry_capacity,
+		"upgrade_check": can_upgrade_building(building_id),
+		"survey_target_name_fr": survey_name,
+		"survey_target_names_fr": survey_names,
+		"survey_ring": survey_ring,
+		"survey_progress_ratio": b.get_survey_progress_ratio(),
+		"survey_completed": b.survey_completed,
+		"deposit_remaining": int(deposit_totals["remaining"]),
+		"deposit_max": int(deposit_totals["max_total"]),
+		"deposit_tiles": int(deposit_totals["tile_count"]),
+		"housing_provided": b.data.housing_capacity if (b.data.category == BuildingData.Category.HOUSING and b.road_connected and not b.is_paused and not b.is_under_construction) else 0,
+		"population_snapshot": get_population_snapshot(),
+		"is_under_construction": b.is_under_construction,
+		"construction_progress": b.construction_progress,
+		"construction_funded": b.is_construction_funded(),
+		"construction_cost": b.construction_cost.duplicate(),
+		"construction_paid": b.construction_paid.duplicate(),
+		"construction_funding_ratio": b.get_construction_funding_ratio(),
+		"assigned_builders": _count_builders_for_site(b.id),
+		"max_builders": MAX_BUILDERS_PER_SITE,
+	}
+
+
+# --- EXPLORATION COMPASS HINTS (DATA-DRIVEN FROM UNLOCKED TECHS) ---
+
+func get_active_compass_hints() -> Array[Dictionary]:
+	var hints: Array[Dictionary] = []
+	if sector_manager == null:
+		return hints
+
+	var hinted_items: Array[StringName] = []
+	for tid in unlocked_techs:
+		if not unlocked_techs[tid]:
+			continue
+		var tech := registry.get_tech(StringName(tid))
+		if tech == null:
+			continue
+		for dep_id in tech.reveals_deposit_hints:
+			if not hinted_items.has(dep_id):
+				hinted_items.append(dep_id)
+
+	if hinted_items.is_empty():
+		return hints
+
+	var discovered := sector_manager.get_discovered_sectors()
+	var hidden := sector_manager.get_undiscovered_sectors()
+	if discovered.is_empty() or hidden.is_empty():
+		return hints
+
+	for item_id in hinted_items:
+		# Find all hidden sectors containing this deposit.
+		var best_hidden := Vector2i(-1, -1)
+		var best_from := Vector2i(-1, -1)
+		var best_dist_sq := 999999
+		for h_sec in hidden:
+			var deps := sector_manager.get_sector_deposits(grid, h_sec)
+			if not deps.has(item_id):
+				continue
+			for d_sec in discovered:
+				var dx := h_sec.x - d_sec.x
+				var dy := h_sec.y - d_sec.y
+				var dsq := dx * dx + dy * dy
+				if dsq < best_dist_sq:
+					best_dist_sq = dsq
+					best_hidden = h_sec
+					best_from = d_sec
+
+		if best_hidden == Vector2i(-1, -1):
+			continue
+
+		var from_rect := sector_manager.get_sector_world_rect(best_from)
+		var target_rect := sector_manager.get_sector_world_rect(best_hidden)
+		var dir_vec := (target_rect.get_center() - from_rect.get_center()).normalized()
+		# Place compass marker cleanly just inside the fog edge facing the discovered sector!
+		var step_sec := Vector2i(
+			best_from.x + signi(best_hidden.x - best_from.x),
+			best_from.y + signi(best_hidden.y - best_from.y)
+		)
+		if not sector_manager.is_valid_sector(step_sec) or sector_manager.is_sector_discovered(step_sec):
+			# Step cardinally toward target.
+			var cand_x := Vector2i(best_from.x + signi(best_hidden.x - best_from.x), best_from.y)
+			var cand_y := Vector2i(best_from.x, best_from.y + signi(best_hidden.y - best_from.y))
+			if sector_manager.is_valid_sector(cand_x) and not sector_manager.is_sector_discovered(cand_x):
+				step_sec = cand_x
+			elif sector_manager.is_valid_sector(cand_y) and not sector_manager.is_sector_discovered(cand_y):
+				step_sec = cand_y
+			else:
+				step_sec = best_hidden
+
+		var edge_rect := sector_manager.get_sector_world_rect(step_sec)
+		var border_pt := from_rect.get_center().lerp(edge_rect.get_center(), 0.62)
+		border_pt.x = clampf(border_pt.x, edge_rect.position.x + 76.0, edge_rect.end.x - 76.0)
+		border_pt.y = clampf(border_pt.y, edge_rect.position.y + 76.0, edge_rect.end.y - 76.0)
+
+		var dir_fr := _format_compass_dir_fr(best_hidden - best_from)
+		var short_ore := _short_ore_label_fr(item_id)
+		hints.append({
+			"item_id": item_id,
+			"target_sector": best_hidden,
+			"edge_sector": step_sec,
+			"border_world_pos": border_pt,
+			"direction": dir_vec,
+			"direction_fr": dir_fr,
+			"label_fr": "%s détecté (%s)" % [short_ore, dir_fr],
+		})
+
+	return hints
+
+
+func _format_compass_dir_fr(delta: Vector2i) -> String:
+	var ns := "Nord" if delta.y < 0 else ("Sud" if delta.y > 0 else "")
+	var ew := "Est" if delta.x > 0 else ("Ouest" if delta.x < 0 else "")
+	if not ns.is_empty() and not ew.is_empty():
+		return "%s-%s" % [ns, ew]
+	if not ns.is_empty():
+		return ns
+	if not ew.is_empty():
+		return ew
+	return "Proche"
+
+
+func _short_ore_label_fr(item_id: StringName) -> String:
+	match item_id:
+		DataRegistry.ITEM_COPPER_ORE:
+			return "Cuivre"
+		DataRegistry.ITEM_TIN_ORE:
+			return "Étain"
+		DataRegistry.ITEM_GOLD_ORE:
+			return "Or"
+	return registry.get_item_display_name(item_id)
+
+
+# --- PLACEMENT & ERASURE WITH BUILD COSTS & 100% REFUNDS ---
+
+func can_place_road(cell: Vector2i, road_type: StringName = WorldGrid.ROAD_DIRT) -> Dictionary:
+	if not is_road_unlocked(road_type):
+		var req_tech := registry.get_required_tech_for_road(road_type)
+		return {"ok": false, "reason_fr": "Recherche requise : %s" % registry.get_tech_display_name(req_tech), "is_upgrade": false, "cant_afford": false}
+
+	var grid_check := grid.can_place_road(cell, road_type)
+	if not grid_check["ok"]:
+		grid_check["cant_afford"] = false
+		return grid_check
+
+	var existing_road: StringName = grid_check.get("existing_road", &"")
+	var cost := registry.get_road_upgrade_cost(existing_road, road_type)
+	if not can_afford(cost):
+		return {"ok": false, "reason_fr": "Coût insuffisant : %s" % format_cost_fr(cost), "is_upgrade": grid_check["is_upgrade"], "cant_afford": true}
+
+	grid_check["cant_afford"] = false
+	grid_check["effective_cost"] = cost
+	return grid_check
+
+
+func place_road(cell: Vector2i, road_type: StringName = WorldGrid.ROAD_DIRT, charge_cost: bool = true) -> bool:
+	var check := can_place_road(cell, road_type) if charge_cost else grid.can_place_road(cell, road_type)
+	if not check["ok"]:
+		return false
+	if charge_cost:
+		var existing_road: StringName = check.get("existing_road", &"")
+		var cost := registry.get_road_upgrade_cost(existing_road, road_type)
+		if not spend_cost(cost):
+			return false
+	grid.set_road(cell, road_type)
+	_mark_network_dirty()
+	road_changed.emit(cell, true)
+	map_changed.emit()
+	return true
+
+
+func can_place_building(building_id: StringName, origin: Vector2i, check_economy: bool = true) -> Dictionary:
+	var b_data := registry.get_building(building_id)
+	if b_data == null:
+		return {"ok": false, "reason_fr": "Bâtiment inconnu", "cant_afford": false}
+	if check_economy and not is_building_unlocked(building_id):
+		return {"ok": false, "reason_fr": "Recherche requise : %s" % registry.get_tech_display_name(b_data.required_tech_id), "cant_afford": false}
+
+	var dep_name := ""
+	if b_data.required_deposit_id != &"":
+		dep_name = registry.get_item_display_name(b_data.required_deposit_id)
+	var grid_check := grid.can_place_building(b_data, origin, get_building_count(building_id), dep_name)
+	if not grid_check["ok"]:
+		grid_check["cant_afford"] = false
+		return grid_check
+
+	if check_economy and not can_afford(b_data.build_cost):
+		# Foundations can always be laid even without full materials; construction finishes once funded!
+		if b_data.requires_worker_construction():
+			grid_check["cant_afford"] = true
+			grid_check["missing_cost"] = _compute_missing_cost(b_data.build_cost)
+			return grid_check
+		return {"ok": false, "reason_fr": "Coût insuffisant : %s" % format_cost_fr(b_data.build_cost), "cant_afford": true}
+
+	grid_check["cant_afford"] = false
+	grid_check["missing_cost"] = {}
+	return grid_check
+
+
+func _compute_missing_cost(cost: Dictionary) -> Dictionary:
+	var missing: Dictionary = {}
+	for key in cost:
+		var item_id := StringName(key)
+		var req := int(cost[key])
+		var have := get_global_stock(item_id)
+		if have < req:
+			missing[item_id] = req - have
+	return missing
+
+
+func place_building(building_id: StringName, origin: Vector2i, animate_pop: bool = true, charge_cost: bool = true, instant_build: bool = false) -> BuildingInstance:
+	var check := can_place_building(building_id, origin, charge_cost)
+	if not check["ok"]:
+		return null
+
+	var b_data := registry.get_building(building_id)
+	var use_construction := (not instant_build) and b_data.requires_worker_construction()
+	if not use_construction and charge_cost and not spend_cost(b_data.build_cost):
+		return null
+
+	var b := BuildingInstance.new(_next_building_id, b_data, origin, sim_time)
+	_next_building_id += 1
+	if not animate_pop:
+		b.pop_anim_timer = 0.0
+
+	if use_construction:
+		b.is_under_construction = true
+		b.construction_progress = 0.0
+		b.construction_time = maxf(1.5, b_data.build_time)
+		b.construction_cost = b_data.build_cost.duplicate()
+		b.construction_paid = {}
+		if charge_cost:
+			_fund_construction_site(b)
+		else:
+			b.construction_paid = b_data.build_cost.duplicate()
+	else:
+		b.is_under_construction = false
+		b.construction_progress = 1.0
+		b.construction_cost = b_data.build_cost.duplicate()
+		b.construction_paid = b_data.build_cost.duplicate()
+
+	if b_data.category == BuildingData.Category.MONUMENT:
+		b.delivered_items = persisted_monument_delivered.duplicate()
+		b.tier = persisted_monument_tier
+		active_monument_id = b_data.id
+	elif b_data.category == BuildingData.Category.EXPLORATION:
+		var targets := sector_manager.find_obelisk_target_sectors(
+			b.occupied_cells,
+			balance.obelisk_cardinal_reveal_radius,
+			balance.obelisk_diagonal_reveal_radius
+		)
+		var target_sec: Vector2i = targets[0] if not targets.is_empty() else (check.get("target_sector", Vector2i(-1, -1)) as Vector2i)
+		if target_sec != Vector2i(-1, -1) and not targets.has(target_sec):
+			targets.insert(0, target_sec)
+		b.survey_target_sectors = targets
+		b.survey_target_sector = target_sec
+		if not targets.is_empty():
+			var ring := sector_manager.get_sector_ring(target_sec)
+			b.survey_requirements = balance.get_obelisk_survey_cost(ring)
+			b.survey_completed = false
+		else:
+			b.survey_requirements = {}
+			b.survey_completed = true
+
+	buildings[b.id] = b
+	grid.occupy_building(b.id, b.occupied_cells)
+	_mark_network_dirty()
+
+	building_placed.emit(b)
+	if b_data.category == BuildingData.Category.MONUMENT:
+		_emit_monument_snapshot()
+	map_changed.emit()
+	return b
+
+
+func can_clear_decor(cell: Vector2i) -> Dictionary:
+	if not grid.is_in_bounds(cell):
+		return {"ok": false, "reason_fr": "Hors de la zone de jeu", "kind": &""}
+	if sector_manager != null and not sector_manager.is_cell_discovered(cell):
+		return {"ok": false, "reason_fr": "Secteur voilé", "kind": &""}
+	if not grid.has_decor(cell):
+		return {"ok": false, "reason_fr": "Aucun obstacle à défricher", "kind": &""}
+	return {"ok": true, "reason_fr": "", "kind": grid.get_decor_kind(cell)}
+
+
+func clear_decor_at(cell: Vector2i) -> bool:
+	var check := can_clear_decor(cell)
+	if not bool(check["ok"]):
+		return false
+	var removed := grid.remove_decor(cell)
+	if removed.is_empty():
+		return false
+	var kind := StringName(removed.get("kind", &""))
+	decor_cleared.emit(cell, kind, grid.cell_to_world_center(cell))
+	map_changed.emit()
+	return true
+
+
+func erase_at_cell(cell: Vector2i, refund: bool = true) -> bool:
+	if not grid.is_in_bounds(cell):
+		return false
+
+	if grid.has_road(cell):
+		var prev_type := grid.get_road_type(cell)
+		grid.clear_road(cell)
+		if refund:
+			refund_cost(registry.get_road_build_cost(prev_type))
+		_mark_network_dirty()
+		road_changed.emit(cell, false)
+		map_changed.emit()
+		return true
+
+	var b_id := grid.get_building_id_at(cell)
+	if b_id != -1:
+		return remove_building(b_id, refund)
+
+	return false
+
+
+func remove_building(building_id: int, refund: bool = true) -> bool:
+	if not buildings.has(building_id):
+		return false
+
+	var b: BuildingInstance = buildings[building_id]
+	var center := b.get_world_center()
+	var was_monument := b.data.category == BuildingData.Category.MONUMENT
+	if was_monument:
+		persisted_monument_delivered = b.delivered_items.duplicate()
+		persisted_monument_tier = b.tier
+
+	if refund:
+		var refund_dict: Dictionary = b.construction_paid if b.is_under_construction else b.data.build_cost
+		if not refund_dict.is_empty():
+			refund_cost(refund_dict)
+
+	var storage_mult := get_workshop_storage_multiplier()
+	var to_remove: Array[int] = []
+	for w_id in workers:
+		var w: WorkerAgent = workers[w_id]
+		if w.is_builder():
+			if w.target_building_id == building_id or w.home_building_id == building_id:
+				to_remove.append(w_id)
+			continue
+		var carried_qty := maxi(1, w.carried_amount)
+		if w.home_building_id == building_id:
+			if w.is_carrying_to_target() and buildings.has(w.target_building_id):
+				var target_b: BuildingInstance = buildings[w.target_building_id]
+				target_b.release_reservation(w.carried_resource_id, carried_qty)
+			to_remove.append(w_id)
+		elif w.target_building_id == building_id:
+			if w.is_carrying_to_target():
+				if buildings.has(w.home_building_id):
+					var home_b: BuildingInstance = buildings[w.home_building_id]
+					home_b.refund_dispatched_item(w.carried_resource_id, carried_qty, storage_mult)
+				to_remove.append(w_id)
+	for w_id in to_remove:
+		workers.erase(w_id)
+
+	grid.release_building(b.occupied_cells)
+	buildings.erase(building_id)
+	_mark_network_dirty()
+
+	building_removed.emit(building_id, center)
+	if was_monument:
+		_emit_monument_snapshot()
+	map_changed.emit()
+	return true
+
+
+# --- CENTRALIZED FIXED-TICK SIMULATION ---
+
+func tick(delta: float) -> void:
+	var remaining := clampf(delta, 0.0, 0.5)
+	if remaining <= 0.0:
+		return
+
+	while remaining > 0.00001:
+		var sub := minf(remaining, SIM_TICK_DT)
+		remaining -= sub
+		sim_time += sub
+
+		if _network_dirty:
+			_refresh_road_network()
+
+		_tick_visual_timers(sub)
+
+		_tick_accumulator += sub
+		while _tick_accumulator >= SIM_TICK_DT - 0.00001:
+			_tick_accumulator = maxf(0.0, _tick_accumulator - SIM_TICK_DT)
+			_run_simulation_tick(SIM_TICK_DT)
+
+		_tick_workers(sub)
+
+
+func _mark_network_dirty() -> void:
+	_network_dirty = true
+	road_network.invalidate()
+
+
+func _refresh_road_network() -> void:
+	_network_dirty = false
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		b.road_connected = road_network.is_building_connected(b)
+	_validate_active_workers()
+
+
+func _run_simulation_tick(step_dt: float) -> void:
+	tick_count += 1
+	if _network_dirty:
+		_refresh_road_network()
+
+	_step_ration_buff(step_dt)
+
+	var ordered_ids: Array[int] = []
+	for b_id in buildings:
+		ordered_ids.append(int(b_id))
+	ordered_ids.sort_custom(func(a: int, b_i: int) -> bool:
+		var ba: BuildingInstance = buildings[a]
+		var bb: BuildingInstance = buildings[b_i]
+		if ba.priority != bb.priority:
+			return ba.priority > bb.priority
+		return a < b_i
+	)
+
+	# Phase 1a: Fund HIGH & NORMAL foundations before auto-research so newly laid buildings aren't starved!
+	for b_id in ordered_ids:
+		var b: BuildingInstance = buildings[b_id]
+		if b.is_under_construction and not b.is_paused and b.priority >= BuildingInstance.Priority.NORMAL:
+			if not b.is_construction_funded():
+				_fund_construction_site(b)
+
+	# Auto-research runs after HIGH/NORMAL foundations and before LOW foundations.
+	if active_research_id != &"":
+		contribute_to_tech(active_research_id)
+
+	# Phase 1b: Fund remaining LOW foundations & dispatch builders in strict priority order!
+	for b_id in ordered_ids:
+		var b: BuildingInstance = buildings[b_id]
+		if b.is_under_construction and not b.is_paused:
+			if not b.is_construction_funded():
+				_fund_construction_site(b)
+			if b.is_construction_funded():
+				_try_dispatch_builders(b)
+
+	# Phase 2: Step active buildings & dispatch haulers in strict priority order.
+	for b_id in ordered_ids:
+		var b: BuildingInstance = buildings[b_id]
+		if b.is_paused or b.is_under_construction:
+			continue
+		_step_building_production(b, step_dt)
+		if b.data.worker_capacity > 0 and b.road_connected:
+			_try_dispatch_workers(b)
+
+	_update_building_statuses()
+
+
+func _step_ration_buff(step_dt: float) -> void:
+	var was_active := ration_buff_timer > 0.0
+	if ration_buff_timer > 0.0:
+		ration_buff_timer = maxf(0.0, ration_buff_timer - step_dt)
+
+	if ration_buff_timer <= 0.25:
+		for item_id in registry.get_all_item_ids():
+			var item_data := registry.get_item(item_id)
+			if item_data != null and item_data.buff_duration_sec > 0.0 and get_global_stock(item_id) >= 1:
+				add_global_stock(item_id, -1)
+				ration_buff_timer += item_data.buff_duration_sec
+				economy_changed.emit()
+				break
+
+	var is_active := ration_buff_timer > 0.0
+	if was_active != is_active:
+		economy_changed.emit()
+
+
+func _tick_visual_timers(delta: float) -> void:
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		if b.pop_anim_timer > 0.0:
+			b.pop_anim_timer = maxf(0.0, b.pop_anim_timer - delta)
+		if b.tier_up_timer > 0.0:
+			b.tier_up_timer = maxf(0.0, b.tier_up_timer - delta)
+		if b.delivery_flash_timer > 0.0:
+			b.delivery_flash_timer = maxf(0.0, b.delivery_flash_timer - delta)
+		if b.is_working and not b.is_paused:
+			var speed_mult := 6.5 if not b.data.input_items.is_empty() else 5.0
+			b.work_anim_phase += delta * speed_mult
+
+
+func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
+	if b.is_paused:
+		return
+	if b.data.category == BuildingData.Category.MONUMENT or b.data.category == BuildingData.Category.STORAGE or b.data.category == BuildingData.Category.EXPLORATION or b.data.category == BuildingData.Category.HOUSING:
+		return
+	if b.data.output_items.is_empty() or b.data.craft_time <= 0.0:
+		return
+
+	var eff_dt := step_dt * get_building_production_speed_multiplier(b)
+
+	if b.data.input_items.is_empty():
+		if not _has_extractable_deposit(b):
+			b.is_working = false
+			b.work_timer = 0.0
+			b.work_progress = 0.0
+			return
+		if not _can_building_store_outputs(b):
+			b.is_working = false
+			b.work_progress = 0.0
+			return
+
+		b.is_working = true
+		b.work_timer += eff_dt
+		b.work_progress = clampf(b.work_timer / b.data.craft_time, 0.0, 1.0)
+		if b.work_timer >= b.data.craft_time:
+			b.work_timer -= b.data.craft_time
+			_complete_production_outputs(b)
+			b.work_progress = clampf(b.work_timer / b.data.craft_time, 0.0, 1.0)
+		return
+
+	if b.is_working:
+		if b.work_timer < b.data.craft_time:
+			b.work_timer = minf(b.data.craft_time, b.work_timer + eff_dt)
+			b.work_progress = clampf(b.work_timer / b.data.craft_time, 0.0, 1.0)
+		if b.work_timer >= b.data.craft_time and _can_building_store_outputs(b):
+			_complete_production_outputs(b)
+			b.is_working = false
+			b.work_timer = 0.0
+			b.work_progress = 0.0
+
+	if not b.is_working:
+		if b.has_all_required_inputs() and _can_building_store_outputs(b):
+			b.consume_required_inputs()
+			b.is_working = true
+			b.work_timer = 0.0
+			b.work_progress = 0.0
+
+
+func _can_building_store_outputs(b: BuildingInstance) -> bool:
+	var cap := b.get_effective_max_output_storage(get_workshop_storage_multiplier())
+	for key in b.data.output_items:
+		var item_id := StringName(key)
+		var qty := int(b.data.output_items[key])
+		var item_data := registry.get_item(item_id)
+		if item_data != null and item_data.auto_archive_when_no_consumer and not _has_any_reachable_consumer_for_item(b, item_id):
+			continue
+		if b.get_output_count(item_id) + qty > cap:
+			return false
+	return true
+
+
+func _complete_production_outputs(b: BuildingInstance) -> void:
+	var storage_mult := get_workshop_storage_multiplier()
+	var produced_total := 0
+	var stock_changed := false
+	for key in b.data.output_items:
+		var item_id := StringName(key)
+		var qty := int(b.data.output_items[key])
+		var item_data := registry.get_item(item_id)
+		produced_total += qty
+		lifetime_produced[item_id] = int(lifetime_produced.get(item_id, 0)) + qty
+
+		var auto_archive := item_data != null and item_data.auto_archive_when_no_consumer and not _has_any_reachable_consumer_for_item(b, item_id)
+		if auto_archive:
+			if item_data != null and item_data.contributes_to_global_stock:
+				add_global_stock(item_id, qty)
+		else:
+			b.add_output(item_id, qty, storage_mult)
+			stock_changed = true
+
+	if stock_changed:
+		economy_changed.emit()
+
+	if produced_total > 0:
+		b.record_throughput_event(sim_time, produced_total)
+		_consume_deposit_for_extractor(b, produced_total)
+
+
+func _has_extractable_deposit(b: BuildingInstance) -> bool:
+	if b.data.placement_mode != BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT or b.data.required_deposit_id == &"":
+		return true
+	return not grid.get_connected_deposit_cells(b.occupied_cells, b.data.required_deposit_id).is_empty()
+
+
+func _consume_deposit_for_extractor(b: BuildingInstance, qty: int) -> void:
+	if qty <= 0 or b.data.placement_mode != BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT or b.data.required_deposit_id == &"":
+		return
+	var dep_id := b.data.required_deposit_id
+	var remaining_to_take := qty
+	var any_depleted := false
+	var b_center := b.get_world_center()
+
+	while remaining_to_take > 0:
+		var connected := grid.get_connected_deposit_cells(b.occupied_cells, dep_id)
+		if connected.is_empty():
+			break
+
+		# Drain already-shrinking tiles first (lowest remaining > 0); otherwise drain outermost tile so patch shrinks inward!
+		var chosen := connected[0]
+		var chosen_partial := grid.get_deposit_amount(chosen) < grid.get_deposit_max_amount(chosen)
+		var chosen_amt := grid.get_deposit_amount(chosen)
+		var chosen_dist_sq := b_center.distance_squared_to(grid.cell_to_world_center(chosen))
+
+		for i in range(1, connected.size()):
+			var cand := connected[i]
+			var cand_amt := grid.get_deposit_amount(cand)
+			var cand_partial := cand_amt < grid.get_deposit_max_amount(cand)
+			var cand_dist_sq := b_center.distance_squared_to(grid.cell_to_world_center(cand))
+			var better := false
+			if cand_partial != chosen_partial:
+				better = cand_partial
+			elif cand_partial:
+				better = cand_amt < chosen_amt or (cand_amt == chosen_amt and cand_dist_sq > chosen_dist_sq)
+			else:
+				better = cand_dist_sq > chosen_dist_sq
+			if better:
+				chosen = cand
+				chosen_partial = cand_partial
+				chosen_amt = cand_amt
+				chosen_dist_sq = cand_dist_sq
+
+		var res := grid.consume_deposit_at(chosen, remaining_to_take)
+		var consumed := int(res["consumed"])
+		if consumed <= 0:
+			break
+		remaining_to_take -= consumed
+		if bool(res["depleted"]):
+			any_depleted = true
+			deposit_tile_depleted.emit(chosen, dep_id, grid.cell_to_world_center(chosen))
+
+	if any_depleted:
+		map_changed.emit()
+
+
+func _get_load_duration(is_cart: bool) -> float:
+	var base := balance.cart_load_duration if is_cart else balance.worker_load_duration
+	return base * get_load_time_multiplier()
+
+
+func _get_unload_duration(is_cart: bool) -> float:
+	var base := balance.cart_unload_duration if is_cart else balance.worker_unload_duration
+	return base * get_load_time_multiplier()
+
+
+func _compute_dispatch_amount(home_b: BuildingInstance, target_b: BuildingInstance, item_id: StringName, is_cart: bool) -> int:
+	var carry_cap := balance.cart_carry_capacity if is_cart else balance.worker_carry_capacity
+	var avail := home_b.get_stored_count(item_id) if home_b.data.category == BuildingData.Category.STORAGE else home_b.get_output_count(item_id)
+	var free_space := target_b.get_free_input_space(item_id, get_workshop_storage_multiplier())
+	return mini(carry_cap, mini(avail, free_space))
+
+
+func _try_dispatch_workers(home_b: BuildingInstance) -> void:
+	var active_count := _count_workers_for_home(home_b.id)
+	var is_cart := home_b.use_carts and are_carts_unlocked()
+	var t_type := WorkerAgent.TransportType.CART if is_cart else WorkerAgent.TransportType.WORKER
+	var carry_cap := balance.cart_carry_capacity if is_cart else balance.worker_carry_capacity
+
+	while active_count < home_b.data.worker_capacity and get_active_worker_count() < get_total_population():
+		var match_result := _pick_next_dispatch_job(home_b)
+		if match_result.is_empty():
+			break
+
+		var item_id: StringName = match_result["item_id"]
+		var target_b: BuildingInstance = match_result["target"]
+		var road_path: Array[Vector2i] = match_result["path"]
+
+		var amount := _compute_dispatch_amount(home_b, target_b, item_id, is_cart)
+		if amount < 1:
+			break
+
+		var took := false
+		if home_b.data.category == BuildingData.Category.STORAGE:
+			took = home_b.take_stored(item_id, amount)
+			if took:
+				home_b.record_throughput_event(sim_time, amount)
+		else:
+			took = home_b.take_output(item_id, amount)
+		if not took:
+			break
+		economy_changed.emit()
+
+		target_b.reserve_input(item_id, amount)
+		var worker := WorkerAgent.new(
+			_next_worker_id,
+			home_b.id,
+			target_b.id,
+			item_id,
+			balance.worker_base_speed,
+			t_type,
+			carry_cap,
+			amount
+		)
+		_next_worker_id += 1
+		var waypoints := road_network.build_lane_waypoints(home_b, target_b, road_path, LANE_OFFSET_PX)
+		worker.set_route(road_path, waypoints, true)
+		worker.start_loading(_get_load_duration(is_cart))
+		workers[worker.id] = worker
+		active_count += 1
+
+
+func _pick_next_dispatch_job(home_b: BuildingInstance) -> Dictionary:
+	var candidate_items: Array[StringName] = []
+	if home_b.data.category == BuildingData.Category.STORAGE:
+		candidate_items = home_b.get_stored_item_ids()
+	else:
+		candidate_items = home_b.data.get_output_item_ids()
+
+	var item_count := candidate_items.size()
+	if item_count == 0:
+		return {}
+
+	var start_idx := home_b.dispatch_cursor % item_count
+	var best_match: Dictionary = {}
+	var best_prio: int = -1
+	var best_idx: int = -1
+	for offset in range(item_count):
+		var idx := (start_idx + offset) % item_count
+		var item_id := candidate_items[idx]
+		var available := home_b.get_stored_count(item_id) if home_b.data.category == BuildingData.Category.STORAGE else home_b.get_output_count(item_id)
+		if available < 1:
+			continue
+		var target_match := _find_best_delivery_target(home_b, item_id)
+		if target_match.is_empty():
+			continue
+		var tgt: BuildingInstance = target_match["target"]
+		if tgt.priority > best_prio:
+			best_prio = tgt.priority
+			best_match = target_match
+			best_match["item_id"] = item_id
+			best_idx = idx
+			if best_prio == BuildingInstance.Priority.HIGH:
+				break
+	if not best_match.is_empty():
+		home_b.dispatch_cursor = (best_idx + 1) % maxi(item_count, 1)
+	return best_match
+
+
+func _tick_workers(delta: float) -> void:
+	var completed_workers: Array[int] = []
+	for w_id in workers:
+		var w: WorkerAgent = workers[w_id]
+		if w.is_builder():
+			if _tick_builder_worker(w, delta):
+				completed_workers.append(w_id)
+			continue
+		var current_cell := grid.world_to_cell(w.world_pos)
+		var speed_mult := get_worker_speed_multiplier_at(current_cell)
+		var phase_done := w.advance(delta, speed_mult)
+		if not phase_done:
+			continue
+
+		match w.state:
+			WorkerAgent.State.LOADING:
+				w.state = WorkerAgent.State.TO_TARGET
+			WorkerAgent.State.TO_TARGET:
+				w.start_unloading(_get_unload_duration(w.is_cart()))
+			WorkerAgent.State.UNLOADING:
+				_handle_worker_delivery(w)
+			WorkerAgent.State.RETURNING:
+				if not _try_worker_immediate_redispatch(w):
+					completed_workers.append(w_id)
+
+	for w_id in completed_workers:
+		workers.erase(w_id)
+
+
+func _count_builders_for_site(site_id: int) -> int:
+	var count := 0
+	for w_id in workers:
+		var w: WorkerAgent = workers[w_id]
+		if w.is_builder() and w.target_building_id == site_id and (w.state == WorkerAgent.State.TO_TARGET or w.state == WorkerAgent.State.BUILDING):
+			count += 1
+	return count
+
+
+func _find_builder_origin(site: BuildingInstance) -> BuildingInstance:
+	var site_c := site.get_world_center()
+	var best: BuildingInstance = null
+	var best_d := INF
+	for b_id in buildings:
+		var cand: BuildingInstance = buildings[b_id]
+		if cand.id == site.id or cand.is_under_construction or cand.is_paused:
+			continue
+		var is_hub := (cand.data.category == BuildingData.Category.MONUMENT or cand.data.category == BuildingData.Category.HOUSING or cand.data.category == BuildingData.Category.STORAGE)
+		if not is_hub:
+			continue
+		var d := site_c.distance_squared_to(cand.get_world_center())
+		if d < best_d:
+			best_d = d
+			best = cand
+	if best != null:
+		return best
+	# Fallback to any built building so builders never stall even if Monument is being relocated!
+	for b_id in buildings:
+		var cand: BuildingInstance = buildings[b_id]
+		if cand.id != site.id and not cand.is_under_construction:
+			return cand
+	return null
+
+
+func _fund_construction_site(site: BuildingInstance) -> int:
+	if site == null or not site.is_under_construction or site.construction_cost.is_empty():
+		return 0
+	var total_taken := 0
+	for key in site.construction_cost:
+		var item_id := StringName(key)
+		var req := int(site.construction_cost[key])
+		var paid := int(site.construction_paid.get(item_id, 0))
+		var need := maxi(0, req - paid)
+		if need <= 0:
+			continue
+		var avail := get_global_stock(item_id)
+		var take := mini(need, avail)
+		if take > 0:
+			var actual_taken := consume_global_stock(item_id, take)
+			site.construction_paid[item_id] = paid + actual_taken
+			total_taken += actual_taken
+	return total_taken
+
+
+func _try_dispatch_builders(site: BuildingInstance) -> void:
+	if not site.is_construction_funded():
+		return
+	var assigned := _count_builders_for_site(site.id)
+	while assigned < MAX_BUILDERS_PER_SITE and get_active_worker_count() < get_total_population():
+		var origin_b := _find_builder_origin(site)
+		var origin_id := origin_b.id if origin_b != null else -1
+		var origin_pos := origin_b.get_world_center() if origin_b != null else Vector2(22.0 * WorldGrid.TILE_SIZE, 20.0 * WorldGrid.TILE_SIZE)
+
+		var builder := WorkerAgent.new(
+			_next_worker_id,
+			origin_id,
+			site.id,
+			&"",
+			balance.worker_base_speed,
+			WorkerAgent.TransportType.BUILDER,
+			1,
+			0
+		)
+		_next_worker_id += 1
+		builder.state = WorkerAgent.State.TO_TARGET
+
+		var road_path: Array[Vector2i] = []
+		if origin_b != null and origin_b.road_connected and site.road_connected:
+			road_path = road_network.find_path(origin_b, site)
+
+		if not road_path.is_empty():
+			var waypoints := road_network.build_lane_waypoints(origin_b, site, road_path, LANE_OFFSET_PX)
+			builder.set_route(road_path, waypoints, true)
+		else:
+			# Direct off-road path across open desert sand so unlinked blueprints are ALWAYS buildable!
+			var site_rect := site.get_world_rect()
+			var slot_off := Vector2(-site_rect.size.x * 0.42, site_rect.size.y * 0.36) if (assigned % 2 == 0) else Vector2(site_rect.size.x * 0.42, -site_rect.size.y * 0.36)
+			var dest_pt := site_rect.get_center() + slot_off
+			builder.set_route([] as Array[Vector2i], [origin_pos, dest_pt] as Array[Vector2], true)
+
+		workers[builder.id] = builder
+		assigned += 1
+
+
+func _tick_builder_worker(w: WorkerAgent, delta: float) -> bool:
+	var target_b: BuildingInstance = buildings.get(w.target_building_id, null)
+	if w.state == WorkerAgent.State.BUILDING:
+		if target_b == null or not target_b.is_under_construction or target_b.is_paused or not target_b.is_construction_funded():
+			_send_builder_home(w)
+			return false
+		w.advance(delta, 1.0)
+		var work_rate := (1.0 + get_effective_ration_speed_bonus()) if is_ration_buff_active() else 1.0
+		target_b.construction_progress = minf(1.0, target_b.construction_progress + (delta * work_rate) / maxf(0.5, target_b.construction_time))
+		if target_b.construction_progress >= 1.0:
+			_complete_building_construction(target_b)
+		return false
+
+	var current_cell := grid.world_to_cell(w.world_pos)
+	var speed_mult := get_worker_speed_multiplier_at(current_cell)
+	var phase_done := w.advance(delta, speed_mult)
+	if not phase_done:
+		return false
+
+	if w.state == WorkerAgent.State.TO_TARGET:
+		if target_b != null and target_b.is_under_construction and not target_b.is_paused:
+			w.state = WorkerAgent.State.BUILDING
+			var to_center := target_b.get_world_center() - w.world_pos
+			if to_center.length_squared() > 0.01:
+				w.facing = to_center.normalized()
+			return false
+		_send_builder_home(w)
+		return false
+
+	# State.RETURNING completed -> return to idle population pool.
+	return true
+
+
+func _complete_building_construction(site: BuildingInstance) -> void:
+	if not site.is_under_construction:
+		return
+	site.is_under_construction = false
+	site.construction_progress = 1.0
+	site.pop_anim_timer = 0.34
+	site.tier_up_timer = 0.75
+	_recall_builders_for_site(site.id)
+	_mark_network_dirty()
+	_update_building_statuses()
+	building_constructed.emit(site)
+	map_changed.emit()
+
+
+func _recall_builders_for_site(site_id: int) -> void:
+	for w_id in workers:
+		var w: WorkerAgent = workers[w_id]
+		if w.is_builder() and w.target_building_id == site_id and w.state != WorkerAgent.State.RETURNING:
+			_send_builder_home(w)
+
+
+func _send_builder_home(w: WorkerAgent) -> void:
+	w.state = WorkerAgent.State.RETURNING
+	var home_b: BuildingInstance = buildings.get(w.home_building_id, null)
+	if home_b == null:
+		home_b = get_monument_building()
+	var home_pt := home_b.get_world_center() if home_b != null else Vector2(22.0 * WorldGrid.TILE_SIZE, 20.0 * WorldGrid.TILE_SIZE)
+	w.set_route([] as Array[Vector2i], [w.world_pos, home_pt] as Array[Vector2], false)
+	w.waypoint_index = 1
+
+
+func _handle_worker_delivery(w: WorkerAgent) -> void:
+	var target_b: BuildingInstance = buildings.get(w.target_building_id, null)
+	var home_b: BuildingInstance = buildings.get(w.home_building_id, null)
+	var qty := maxi(1, w.carried_amount)
+
+	if target_b != null:
+		target_b.release_reservation(w.carried_resource_id, qty)
+		var delivered_item := registry.get_item(w.carried_resource_id)
+		if target_b.is_paused:
+			_refund_surplus_delivery(w.carried_resource_id, qty, home_b)
+		elif target_b.data.category == BuildingData.Category.MONUMENT:
+			if target_b.is_monument_complete():
+				_refund_surplus_delivery(w.carried_resource_id, qty, home_b)
+			else:
+				target_b.delivery_flash_timer = 0.25
+				if delivered_item != null and delivered_item.buff_duration_sec > 0.0:
+					ration_buff_timer = maxf(ration_buff_timer, delivered_item.buff_duration_sec)
+					economy_changed.emit()
+				var accepted := _deliver_to_monument(target_b, w.carried_resource_id, qty, home_b)
+				if accepted > 0:
+					resource_delivered.emit(w.carried_resource_id, w.world_pos, target_b.data.category)
+		elif target_b.data.category == BuildingData.Category.EXPLORATION:
+			if target_b.survey_completed:
+				_refund_surplus_delivery(w.carried_resource_id, qty, home_b)
+			else:
+				target_b.delivery_flash_timer = 0.25
+				var accepted_ob := _deliver_to_obelisk(target_b, w.carried_resource_id, qty, home_b)
+				if accepted_ob > 0:
+					resource_delivered.emit(w.carried_resource_id, w.world_pos, target_b.data.category)
+		else:
+			target_b.delivery_flash_timer = 0.25
+			if delivered_item != null and delivered_item.buff_duration_sec > 0.0:
+				ration_buff_timer = maxf(ration_buff_timer, delivered_item.buff_duration_sec)
+				economy_changed.emit()
+			target_b.add_input(w.carried_resource_id, qty)
+			if target_b.data.category == BuildingData.Category.STORAGE:
+				economy_changed.emit()
+			resource_delivered.emit(w.carried_resource_id, w.world_pos, target_b.data.category)
+
+	w.carried_resource_id = &""
+	w.carried_amount = 0
+	w.state = WorkerAgent.State.RETURNING
+
+	if home_b != null and target_b != null:
+		var return_path := road_network.find_path(target_b, home_b)
+		if not return_path.is_empty():
+			var return_waypoints := road_network.build_lane_waypoints(target_b, home_b, return_path, LANE_OFFSET_PX)
+			w.set_route(return_path, return_waypoints, true)
+			return
+
+	w.waypoints.clear()
+	w.waypoint_index = 0
+
+
+func _try_worker_immediate_redispatch(w: WorkerAgent) -> bool:
+	var home_b: BuildingInstance = buildings.get(w.home_building_id, null)
+	if home_b == null or home_b.is_paused or not home_b.road_connected:
+		return false
+	if get_active_worker_count() > get_total_population():
+		return false
+	# When population is at capacity, release this worker back to the pool if a construction site
+	# or a higher-priority building is waiting for a worker!
+	if get_active_worker_count() >= get_total_population() and _has_higher_priority_worker_need(home_b):
+		return false
+
+	var match_result := _pick_next_dispatch_job(home_b)
+	if match_result.is_empty():
+		return false
+
+	var item_id: StringName = match_result["item_id"]
+	var target_b: BuildingInstance = match_result["target"]
+	var road_path: Array[Vector2i] = match_result["path"]
+
+	var is_cart := home_b.use_carts and are_carts_unlocked()
+	var amount := _compute_dispatch_amount(home_b, target_b, item_id, is_cart)
+	if amount < 1:
+		return false
+
+	var took := false
+	if home_b.data.category == BuildingData.Category.STORAGE:
+		took = home_b.take_stored(item_id, amount)
+		if took:
+			home_b.record_throughput_event(sim_time, amount)
+	else:
+		took = home_b.take_output(item_id, amount)
+	if not took:
+		return false
+	economy_changed.emit()
+
+	target_b.reserve_input(item_id, amount)
+	w.target_building_id = target_b.id
+	w.carried_resource_id = item_id
+	w.transport_type = WorkerAgent.TransportType.CART if is_cart else WorkerAgent.TransportType.WORKER
+	w.carry_capacity = balance.cart_carry_capacity if is_cart else balance.worker_carry_capacity
+	w.carried_amount = amount
+	w.speed = balance.worker_base_speed
+	var waypoints := road_network.build_lane_waypoints(home_b, target_b, road_path, LANE_OFFSET_PX)
+	w.set_route(road_path, waypoints, true)
+	w.start_loading(_get_load_duration(is_cart))
+	return true
+
+
+func _has_higher_priority_worker_need(current_home: BuildingInstance) -> bool:
+	for b_id in buildings:
+		var cand: BuildingInstance = buildings[b_id]
+		if cand.id == current_home.id or cand.is_paused:
+			continue
+		if cand.is_under_construction and cand.is_construction_funded() and _count_builders_for_site(cand.id) < MAX_BUILDERS_PER_SITE:
+			return true
+		if not cand.is_under_construction and cand.priority > current_home.priority and cand.road_connected and cand.data.worker_capacity > 0:
+			if _count_workers_for_home(cand.id) < cand.data.worker_capacity and not _pick_next_dispatch_job(cand).is_empty():
+				return true
+	return false
+
+
+func _deliver_to_obelisk(obelisk: BuildingInstance, item_id: StringName, qty: int = 1, source_b: BuildingInstance = null) -> int:
+	if qty <= 0:
+		return 0
+	if obelisk.survey_completed or not obelisk.survey_requirements.has(item_id):
+		_refund_surplus_delivery(item_id, qty, source_b)
+		return 0
+	var req_qty := int(obelisk.survey_requirements[item_id])
+	var cur_qty := obelisk.get_delivered_count(item_id)
+	var accepted := mini(qty, maxi(0, req_qty - cur_qty))
+	var surplus := qty - accepted
+	if accepted > 0:
+		obelisk.delivered_items[item_id] = cur_qty + accepted
+		obelisk.record_throughput_event(sim_time, accepted)
+		if obelisk.is_survey_satisfied():
+			_complete_obelisk_survey(obelisk)
+	if surplus > 0:
+		_refund_surplus_delivery(item_id, surplus, source_b)
+	return accepted
+
+
+func _complete_obelisk_survey(obelisk: BuildingInstance) -> void:
+	obelisk.survey_completed = true
+	obelisk.throughput_events.clear()
+	obelisk.tier_up_timer = 1.8
+	obelisk.pop_anim_timer = 0.34
+	_cancel_in_transit_deliveries_to(obelisk)
+
+	var ob_center := obelisk.get_world_center()
+	var ob_cell := grid.world_to_cell(ob_center)
+	var rad := world_gen_config.obelisk_reveal_radius if world_gen_config != null else 24.0
+	var newly := reveal_around_world_pos(ob_center, rad)
+	var sc := sector_manager.cell_to_sector(ob_cell)
+	var found_deps := sector_manager.get_deposits_in_radius(grid, ob_cell, rad)
+	if newly > 0 or not found_deps.is_empty():
+		sector_discovered.emit(sc, "Reconnaissance d'Obélisque", found_deps)
+	map_changed.emit()
+
+
+func _deliver_to_monument(monument: BuildingInstance, item_id: StringName, qty: int = 1, source_b: BuildingInstance = null) -> int:
+	if qty <= 0:
+		return 0
+	if monument.is_monument_complete():
+		_refund_surplus_delivery(item_id, qty, source_b)
+		return 0
+
+	var reqs := monument.get_current_tier_requirements()
+	if not reqs.has(item_id):
+		_refund_surplus_delivery(item_id, qty, source_b)
+		return 0
+
+	var req_qty := int(reqs[item_id])
+	var cur_qty := monument.get_delivered_count(item_id)
+	var accepted := mini(qty, maxi(0, req_qty - cur_qty))
+	var surplus := qty - accepted
+
+	if accepted > 0:
+		monument.delivered_items[item_id] = cur_qty + accepted
+		monument.record_throughput_event(sim_time, accepted)
+		persisted_monument_delivered = monument.delivered_items.duplicate()
+
+		while monument.is_current_tier_satisfied():
+			monument.tier += 1
+			persisted_monument_tier = monument.tier
+			monument.tier_up_timer = 1.6
+			monument.pop_anim_timer = 0.32
+			monument_tier_reached.emit(monument.tier, monument.get_tier_name(), monument.get_world_center())
+
+		if monument.is_monument_complete():
+			monument.clamp_delivered_to_requirements()
+			persisted_monument_delivered = monument.delivered_items.duplicate()
+			monument.throughput_events.clear()
+			_cancel_in_transit_deliveries_to(monument)
+			if monument.data.is_victory_monument and not victory_achieved_flag:
+				victory_achieved_flag = true
+				victory_achieved.emit(get_victory_summary())
+
+		_emit_monument_snapshot()
+
+	if surplus > 0:
+		_refund_surplus_delivery(item_id, surplus, source_b)
+
+	return accepted
+
+
+func _cancel_in_transit_deliveries_to(target_b: BuildingInstance) -> void:
+	if target_b == null:
+		return
+	for w_id in workers:
+		var w: WorkerAgent = workers[w_id]
+		if w.target_building_id != target_b.id or not w.is_carrying_to_target():
+			continue
+		var carried_qty := maxi(1, w.carried_amount)
+		var item_id := w.carried_resource_id
+		target_b.release_reservation(item_id, carried_qty)
+
+		var home_b: BuildingInstance = buildings.get(w.home_building_id, null)
+		_refund_surplus_delivery(item_id, carried_qty, home_b)
+
+		w.carried_resource_id = &""
+		w.carried_amount = 0
+		w.state = WorkerAgent.State.RETURNING
+		if home_b != null:
+			var back_path := road_network.find_path(target_b, home_b)
+			if not back_path.is_empty():
+				var back_waypoints := road_network.build_lane_waypoints(target_b, home_b, back_path, LANE_OFFSET_PX)
+				w.set_route(back_path, back_waypoints, false)
+				w.waypoint_index = _find_nearest_waypoint_index(w.world_pos, back_waypoints)
+			else:
+				w.waypoints.clear()
+				w.waypoint_index = 0
+		else:
+			w.waypoints.clear()
+			w.waypoint_index = 0
+	target_b.incoming_reserved.clear()
+
+
+func _refund_surplus_delivery(item_id: StringName, amount: int, source_b: BuildingInstance = null) -> void:
+	if item_id == &"" or amount <= 0:
+		return
+	var remaining := amount
+	var storage_mult := get_workshop_storage_multiplier()
+
+	# 1. Return to originating warehouse first if it has space.
+	if source_b != null and source_b.data.category == BuildingData.Category.STORAGE:
+		var free_home := maxi(0, source_b.data.max_input_storage - source_b.get_input_count(item_id))
+		var put_home := mini(remaining, free_home)
+		if put_home > 0:
+			source_b.add_input(item_id, put_home)
+			remaining -= put_home
+
+	# 2. Otherwise redirect to any warehouse with available capacity.
+	if remaining > 0:
+		for b_id in buildings:
+			var cand: BuildingInstance = buildings[b_id]
+			if cand.data.category != BuildingData.Category.STORAGE:
+				continue
+			var free_wh := maxi(0, cand.data.max_input_storage - cand.get_input_count(item_id))
+			var put_wh := mini(remaining, free_wh)
+			if put_wh > 0:
+				cand.add_input(item_id, put_wh)
+				remaining -= put_wh
+				if remaining <= 0:
+					break
+
+	# 3. Otherwise refund to originating workshop output buffer or global stock so nothing is lost.
+	if remaining > 0 and source_b != null and source_b.data.category != BuildingData.Category.STORAGE:
+		var cap := source_b.get_effective_max_output_storage(storage_mult)
+		var free_out := maxi(0, cap - source_b.get_output_count(item_id))
+		var put_out := mini(remaining, free_out)
+		if put_out > 0:
+			source_b.add_output(item_id, put_out, storage_mult)
+			remaining -= put_out
+
+	if remaining > 0:
+		var item_data := registry.get_item(item_id)
+		if item_data != null and item_data.contributes_to_global_stock:
+			add_global_stock(item_id, remaining)
+
+
+func _emit_monument_snapshot() -> void:
+	monument_progress_changed.emit(get_monument_snapshot())
+
+
+func _validate_active_workers() -> void:
+	var storage_mult := get_workshop_storage_multiplier()
+	var to_remove: Array[int] = []
+	for w_id in workers:
+		var w: WorkerAgent = workers[w_id]
+		if w.is_builder():
+			if w.state != WorkerAgent.State.RETURNING and not buildings.has(w.target_building_id):
+				_send_builder_home(w)
+			continue
+		var carried_qty := maxi(1, w.carried_amount)
+		var home_b: BuildingInstance = buildings.get(w.home_building_id, null)
+		var target_b: BuildingInstance = buildings.get(w.target_building_id, null)
+		if home_b == null:
+			if w.is_carrying_to_target() and target_b != null:
+				target_b.release_reservation(w.carried_resource_id, carried_qty)
+			to_remove.append(w_id)
+			continue
+
+		if w.is_carrying_to_target() and target_b == null:
+			home_b.refund_dispatched_item(w.carried_resource_id, carried_qty, storage_mult)
+			to_remove.append(w_id)
+			continue
+
+		if road_network.is_path_intact(w.road_cells):
+			continue
+
+		if w.is_carrying_to_target() and target_b != null:
+			var new_path := road_network.find_path(home_b, target_b)
+			if not new_path.is_empty():
+				var new_waypoints := road_network.build_lane_waypoints(home_b, target_b, new_path, LANE_OFFSET_PX)
+				w.set_route(new_path, new_waypoints, false)
+				w.waypoint_index = _find_nearest_waypoint_index(w.world_pos, new_waypoints)
+			else:
+				target_b.release_reservation(w.carried_resource_id, carried_qty)
+				home_b.refund_dispatched_item(w.carried_resource_id, carried_qty, storage_mult)
+				to_remove.append(w_id)
+		else:
+			if target_b != null:
+				var back_path := road_network.find_path(target_b, home_b)
+				if not back_path.is_empty():
+					var back_waypoints := road_network.build_lane_waypoints(target_b, home_b, back_path, LANE_OFFSET_PX)
+					w.set_route(back_path, back_waypoints, false)
+					w.waypoint_index = _find_nearest_waypoint_index(w.world_pos, back_waypoints)
+				else:
+					to_remove.append(w_id)
+			else:
+				to_remove.append(w_id)
+
+	for w_id in to_remove:
+		workers.erase(w_id)
+
+
+func _update_building_statuses() -> void:
+	var storage_mult := get_workshop_storage_multiplier()
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		b.missing_input_items.clear()
+
+		if b.is_paused:
+			b.has_reachable_target = false
+			b.status_flag = BuildingInstance.StatusFlag.PAUSED
+			continue
+
+		if b.is_under_construction:
+			b.has_reachable_target = false
+			b.status_flag = BuildingInstance.StatusFlag.UNDER_CONSTRUCTION if b.is_construction_funded() else BuildingInstance.StatusFlag.AWAITING_MATERIALS
+			continue
+
+		if b.data.category == BuildingData.Category.EXPLORATION:
+			b.has_reachable_target = true
+			if b.survey_completed:
+				b.status_flag = BuildingInstance.StatusFlag.NONE
+			else:
+				b.status_flag = BuildingInstance.StatusFlag.NO_ROAD if not b.road_connected else BuildingInstance.StatusFlag.NONE
+			continue
+
+		if b.data.placement_mode == BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT and not _has_extractable_deposit(b):
+			b.has_reachable_target = _has_any_reachable_consumer(b) if b.road_connected else false
+			b.status_flag = BuildingInstance.StatusFlag.DEPLETED
+			continue
+
+		if not b.road_connected:
+			b.has_reachable_target = false
+			b.status_flag = BuildingInstance.StatusFlag.NO_ROAD
+			continue
+
+		if b.data.category == BuildingData.Category.MONUMENT or b.data.category == BuildingData.Category.STORAGE or b.data.category == BuildingData.Category.HOUSING:
+			b.has_reachable_target = true
+			b.status_flag = BuildingInstance.StatusFlag.NONE
+			continue
+
+		b.has_reachable_target = _has_any_reachable_consumer(b)
+		var outputs_auto_archive := _all_outputs_auto_archive(b)
+
+		if b.is_any_output_full(storage_mult) and not outputs_auto_archive:
+			b.status_flag = BuildingInstance.StatusFlag.OUTPUT_FULL if (b.has_reachable_target or not b.data.input_items.is_empty()) else BuildingInstance.StatusFlag.NO_ROUTE_TARGET
+		elif not b.data.input_items.is_empty() and not b.is_working:
+			var missing := b.compute_missing_inputs()
+			if not missing.is_empty():
+				b.missing_input_items = missing
+				b.status_flag = BuildingInstance.StatusFlag.MISSING_INPUTS
+			elif not b.has_reachable_target and b.has_any_output_ready() and not outputs_auto_archive:
+				b.status_flag = BuildingInstance.StatusFlag.NO_ROUTE_TARGET
+			else:
+				b.status_flag = BuildingInstance.StatusFlag.NONE
+		elif not b.has_reachable_target and not outputs_auto_archive and (b.data.input_items.is_empty() or b.has_any_output_ready()):
+			b.status_flag = BuildingInstance.StatusFlag.NO_ROUTE_TARGET
+		else:
+			b.status_flag = BuildingInstance.StatusFlag.NONE
+
+
+func _all_outputs_auto_archive(b: BuildingInstance) -> bool:
+	var out_ids := b.data.get_output_item_ids()
+	if out_ids.is_empty():
+		return false
+	for item_id in out_ids:
+		var item_data := registry.get_item(item_id)
+		if item_data == null or not item_data.auto_archive_when_no_consumer:
+			return false
+	return true
+
+
+func _count_workers_for_home(home_id: int) -> int:
+	var count := 0
+	for w_id in workers:
+		var w: WorkerAgent = workers[w_id]
+		if w.home_building_id == home_id:
+			count += 1
+	return count
+
+
+func _count_workers_heading_to(target_id: int) -> int:
+	var count := 0
+	for w_id in workers:
+		var w: WorkerAgent = workers[w_id]
+		if w.target_building_id == target_id and w.is_carrying_to_target():
+			count += 1
+	return count
+
+
+func _has_any_reachable_consumer(source_b: BuildingInstance) -> bool:
+	for item_id in source_b.data.get_output_item_ids():
+		if _has_any_reachable_consumer_for_item(source_b, item_id):
+			return true
+	return false
+
+
+func _has_any_reachable_consumer_for_item(source_b: BuildingInstance, item_id: StringName) -> bool:
+	var source_is_storage := source_b.data.category == BuildingData.Category.STORAGE
+	for b_id in buildings:
+		if b_id == source_b.id:
+			continue
+		var candidate: BuildingInstance = buildings[b_id]
+		if not candidate.road_connected:
+			continue
+		if source_is_storage and candidate.data.category == BuildingData.Category.STORAGE:
+			continue
+		if not candidate.accepts_delivery_item(item_id):
+			continue
+		if not road_network.find_path(source_b, candidate).is_empty():
+			return true
+	return false
+
+
+func _find_best_delivery_target(source_b: BuildingInstance, item_id: StringName) -> Dictionary:
+	var source_is_storage := source_b.data.category == BuildingData.Category.STORAGE
+	var storage_mult := get_workshop_storage_multiplier()
+	var best_target: BuildingInstance = null
+	var best_path: Array[Vector2i] = []
+	var best_score: int = 9999999
+
+	for b_id in buildings:
+		if b_id == source_b.id:
+			continue
+		var candidate: BuildingInstance = buildings[b_id]
+		if not candidate.road_connected:
+			continue
+		if source_is_storage and candidate.data.category == BuildingData.Category.STORAGE:
+			continue
+		if candidate.get_free_input_space(item_id, storage_mult) <= 0:
+			continue
+
+		var path := road_network.find_path(source_b, candidate)
+		if path.is_empty():
+			continue
+
+		var travel_cost := road_network.get_path_cost(source_b, candidate)
+		var priority_penalty := (BuildingInstance.Priority.HIGH - candidate.priority) * PRIORITY_SCORE_STEP
+		var score := priority_penalty + travel_cost
+		if candidate.data.category == BuildingData.Category.STORAGE:
+			score += WAREHOUSE_ROUTE_PENALTY
+		else:
+			var load := candidate.get_input_count(item_id) + candidate.get_reserved_count(item_id)
+			score += load * 26
+
+		if score < best_score:
+			best_score = score
+			best_target = candidate
+			best_path = path
+
+	if best_target == null:
+		return {}
+	return {"target": best_target, "path": best_path}
+
+
+func _find_nearest_waypoint_index(pos: Vector2, waypoints: Array[Vector2]) -> int:
+	if waypoints.is_empty():
+		return 0
+	var best_idx := 0
+	var best_dist := INF
+	for i in range(waypoints.size()):
+		var d := pos.distance_squared_to(waypoints[i])
+		if d < best_dist:
+			best_dist = d
+			best_idx = i
+	return mini(best_idx + 1, waypoints.size() - 1)
+
+
+func notify_state_reloaded() -> void:
+	_mark_network_dirty()
+	_refresh_road_network()
+	_emit_monument_snapshot()
+	economy_changed.emit()
+	map_changed.emit()

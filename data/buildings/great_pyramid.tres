@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"great_pyramid"
+display_name = "La Grande Pyramide"
+short_label = "Grande Pyramide"
+tooltip = "Monument suprême d'Égypte couronné d'un pyramidion d'or. Achève votre dynastie impériale."
+category = 2
+placement_mode = 0
+footprint = Vector2i(3, 3)
+max_count = 1
+buildable_directly = false
+required_tech_id = &"great_pyramid_tech"
+accepted_items = {
+&"brick": 1,
+&"cut_stone": 1,
+&"papyrus_scroll": 1,
+&"ration": 1,
+&"bronze_ingot": 1,
+&"gold_bar": 1
+}
+tier_requirements = Array[Dictionary]([{
+&"brick": 1200,
+&"cut_stone": 800,
+&"bronze_ingot": 150,
+&"papyrus_scroll": 250
+}, {
+&"brick": 2000,
+&"cut_stone": 1500,
+&"bronze_ingot": 350,
+&"gold_bar": 80,
+&"ration": 300
+}, {
+&"brick": 3000,
+&"cut_stone": 2400,
+&"bronze_ingot": 600,
+&"gold_bar": 200,
+&"papyrus_scroll": 600,
+&"ration": 500
+}])
+tier_names = PackedStringArray("Plateau de Gizeh", "Assises colossales", "Revêtement calcaire", "Grande Pyramide achevée")
+is_victory_monument = true
+visual_style = &"great_pyramid"

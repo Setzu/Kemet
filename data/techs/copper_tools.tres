@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"copper_tools"
+era = 2
+display_name = "Outils en cuivre"
+description = "Pics et burins en cuivre : +25 % de vitesse de production sur tous les extracteurs et carrières."
+cost = {
+&"papyrus_scroll": 140,
+&"cut_stone": 120,
+&"copper_ingot": 45
+}
+prerequisites = Array[StringName]([&"copper_prospecting"])
+unlocks_buildings = Array[StringName]([])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([])
+extractor_speed_bonus = 0.25
+order_index = 7

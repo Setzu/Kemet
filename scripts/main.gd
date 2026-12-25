@@ -1,0 +1,1009 @@
+class_name Main
+extends Node2D
+
+const MAIN_MENU_SCENE_PATH: String = "res://scenes/ui/main_menu.tscn"
+
+var simulation: SimulationEngine
+
+@onready var world_renderer: WorldRenderer = $WorldRenderer
+@onready var player: PlayerController = $Player
+@onready var camera_controller: CameraController = $Player/CameraController
+@onready var hud: HudController = $HudController
+@onready var minimap: Minimap = $HudController/Minimap
+
+var sim_speed_scale: float = 1.0
+var _last_nonzero_speed: float = 1.0
+var has_unsaved_changes: bool = false
+
+var _pause_menu_open: bool = false
+var _victory_screen_open: bool = false
+var _economy_refresh_timer: float = 0.0
+var _alerts_refresh_timer: float = 0.0
+var _alert_cycle_indices: Dictionary = {} # int -> int
+var _pending_reveal_names: Array[String] = []
+var _pending_reveal_deps: Array[StringName] = []
+var _reveal_toast_queued: bool = false
+var _active_tool: StringName = HudController.TOOL_SELECT
+var _selected_building_id: int = -1
+var _is_left_dragging: bool = false
+var _is_right_dragging: bool = false
+var _right_down_in_select: bool = false
+var _right_dragged_pan: bool = false
+var _right_press_screen_pos: Vector2 = Vector2.ZERO
+var _right_last_screen_pos: Vector2 = Vector2.ZERO
+var _last_drag_cell: Vector2i = Vector2i(-1, -1)
+
+
+func _ready() -> void:
+	simulation = SimulationEngine.new()
+	simulation.monument_progress_changed.connect(_on_monument_progress_changed)
+	simulation.monument_tier_reached.connect(_on_monument_tier_reached)
+	simulation.monument_upgraded.connect(_on_monument_upgraded)
+	simulation.victory_achieved.connect(_on_victory_achieved)
+	simulation.sector_discovered.connect(_on_sector_discovered)
+	simulation.building_placed.connect(_on_building_mutated)
+	simulation.building_constructed.connect(_on_building_constructed)
+	simulation.building_upgraded.connect(_on_building_upgraded)
+	simulation.building_removed.connect(_on_building_removed)
+	simulation.road_changed.connect(_on_road_mutated)
+	simulation.economy_changed.connect(_on_economy_changed)
+	simulation.tech_unlocked.connect(_on_tech_unlocked)
+	simulation.map_changed.connect(_on_map_changed)
+
+	world_renderer.bind_simulation(simulation)
+	player.bind_simulation(simulation)
+	simulation.bind_player(player)
+	player.pocket_inventory_changed.connect(_on_player_inventory_changed)
+	player.feedback_fr.connect(_on_player_feedback)
+	camera_controller.middle_clicked.connect(_on_middle_clicked_pipette)
+	minimap.bind(simulation, camera_controller)
+	minimap.camera_focus_requested.connect(_on_minimap_focus_requested)
+	hud.register_minimap(minimap)
+
+	hud.tool_selected.connect(_on_tool_selected)
+	hud.inspector_closed.connect(_on_inspector_closed)
+	hud.speed_selected.connect(set_simulation_speed)
+	hud.camera_recenter_requested.connect(_on_camera_recenter_requested)
+	hud.research_requested.connect(_on_research_requested)
+	hud.active_research_toggled.connect(_on_active_research_toggled)
+	hud.monument_upgrade_requested.connect(_on_monument_upgrade_requested)
+	hud.monument_focus_requested.connect(focus_on_monument)
+	hud.alert_focus_requested.connect(focus_next_alert_building)
+	hud.building_upgrade_requested.connect(_on_building_upgrade_requested)
+	hud.building_cart_toggled.connect(_on_building_cart_toggled)
+	hud.building_pause_toggled.connect(_on_building_pause_toggled)
+	hud.building_priority_changed.connect(_on_building_priority_changed)
+	hud.building_duplicate_requested.connect(_on_building_duplicate_requested)
+	hud.building_delete_requested.connect(_on_building_delete_requested)
+	hud.building_delete_confirmed.connect(_on_building_delete_confirmed)
+	hud.victory_continue_requested.connect(_on_victory_continue_requested)
+	hud.pause_menu_requested.connect(open_pause_menu)
+	hud.pause_resume_requested.connect(close_pause_menu)
+	hud.save_requested.connect(_on_save_requested)
+	hud.load_requested.connect(_on_load_requested)
+	hud.new_game_requested.connect(_on_new_game_requested)
+	hud.main_menu_requested.connect(_on_main_menu_requested)
+	hud.quit_requested.connect(_on_quit_requested)
+
+	var sm := get_node_or_null("/root/SettingsManager")
+	var start_seed := int(sm.pending_world_seed) if (sm != null and "pending_world_seed" in sm) else 0
+	if sm != null and "pending_world_seed" in sm:
+		sm.pending_world_seed = 0
+	simulation.setup_starting_map(start_seed)
+	hud.configure_from_simulation(simulation)
+
+	# Handle "Continuer / Charger" handoff cleanly from MainMenu via SettingsManager.
+	if sm != null and bool(sm.pending_load_save):
+		sm.pending_load_save = false
+		var load_res := SaveManager.load_simulation(simulation)
+		if load_res["ok"]:
+			hud.sync_known_unlocked_tools()
+			hud.refresh_economy_and_locks()
+			hud.show_toast("Partie chargée !", 2.4)
+		else:
+			hud.show_toast(str(load_res["message_fr"]), 2.8)
+	else:
+		hud.show_toast("Monde généré (Graine : %d)" % simulation.world_seed, 3.0)
+
+	has_unsaved_changes = false
+
+	player.spawn_near(_get_starting_player_spawn_position())
+	simulation.reveal_around_world_pos(player.global_position)
+	hud.update_player_inventory(player.pocket_inventory, player.pocket_capacity)
+	var focus_world := _get_initial_camera_focus()
+	camera_controller.configure_bounds(simulation.grid.get_world_pixel_rect(), focus_world, 0.86)
+	_sync_hud_monument()
+	_set_tool(HudController.TOOL_SELECT)
+
+
+var _last_player_reveal_cell: Vector2i = Vector2i(-999, -999)
+
+
+func _get_starting_player_spawn_position() -> Vector2:
+	return simulation.get_starting_spawn_world_pos()
+
+
+func _get_initial_camera_focus() -> Vector2:
+	return player.global_position
+
+
+func _process(delta: float) -> void:
+	player.set_controls_enabled(
+		sim_speed_scale > 0.0
+		and not _pause_menu_open
+		and not _victory_screen_open
+		and not hud.is_pause_menu_open()
+		and not hud.is_research_open()
+		and not hud.is_economy_open()
+		and not hud.is_help_open()
+		and not hud.is_delete_confirm_open()
+	)
+	var effective_scale := 0.0 if (_pause_menu_open or _victory_screen_open) else sim_speed_scale
+	var sim_dt := delta * effective_scale
+	if sim_dt > 0.0:
+		simulation.tick(sim_dt)
+	if _is_left_dragging and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_is_left_dragging = false
+		_last_drag_cell = Vector2i(-1, -1)
+	if (
+		_is_left_dragging
+		and (_active_tool == &"" or _active_tool == HudController.TOOL_SELECT)
+		and player.controls_enabled
+		and not hud.is_pointer_over_ui(get_viewport().get_mouse_position())
+	):
+		player.try_continue_gathering_at_cell(_get_mouse_grid_cell())
+	_update_hover_preview()
+	_sync_inspector()
+	if hud.is_economy_open():
+		_economy_refresh_timer += delta
+		if _economy_refresh_timer >= 0.45:
+			_economy_refresh_timer = 0.0
+			hud.refresh_economy_panel()
+	_alerts_refresh_timer += delta
+	if _alerts_refresh_timer >= 0.35:
+		_alerts_refresh_timer = 0.0
+		hud.refresh_alerts()
+	world_renderer.player_world_pos = player.global_position
+	var p_cell := simulation.grid.world_to_cell(player.global_position)
+	if p_cell != _last_player_reveal_cell:
+		_last_player_reveal_cell = p_cell
+		simulation.reveal_around_world_pos(player.global_position)
+	if minimap != null and minimap.has_method("set_player_world_pos"):
+		minimap.set_player_world_pos(player.global_position)
+	world_renderer.update_visuals(sim_dt)
+
+
+func open_pause_menu() -> void:
+	if _pause_menu_open:
+		return
+	_pause_menu_open = true
+	_is_left_dragging = false
+	_is_right_dragging = false
+	hud.open_pause_menu(has_unsaved_changes)
+
+
+func close_pause_menu() -> void:
+	if not _pause_menu_open:
+		return
+	_pause_menu_open = false
+	hud.close_pause_menu()
+
+
+func set_simulation_speed(scale_val: float) -> void:
+	sim_speed_scale = clampf(scale_val, 0.0, 3.0)
+	if sim_speed_scale > 0.0:
+		_last_nonzero_speed = sim_speed_scale
+	hud.set_speed_indicator(sim_speed_scale)
+
+
+func toggle_pause() -> void:
+	if sim_speed_scale > 0.0:
+		set_simulation_speed(0.0)
+	else:
+		set_simulation_speed(_last_nonzero_speed)
+
+
+func apply_pipette_at_cell(cell: Vector2i) -> bool:
+	if not simulation.grid.is_in_bounds(cell):
+		return false
+
+	var b_id := simulation.grid.get_building_id_at(cell)
+	if b_id != -1 and simulation.buildings.has(b_id):
+		var b: BuildingInstance = simulation.buildings[b_id]
+		if b.data.category == BuildingData.Category.MONUMENT:
+			select_building(b_id)
+			return true
+		var pipette_id := _resolve_buildable_pipette_id(b.data)
+		var pipette_data := simulation.registry.get_building(pipette_id)
+		if pipette_data == null or not simulation.is_building_unlocked(pipette_id):
+			var req_tech := pipette_data.required_tech_id if pipette_data != null else b.data.required_tech_id
+			hud.show_toast("Verrouillé — Recherche requise : %s" % simulation.registry.get_tech_display_name(req_tech), 2.5)
+			return false
+		_set_tool(pipette_id)
+		hud.show_toast("Pipette : %s" % pipette_data.display_name, 1.8)
+		return true
+
+	if simulation.grid.has_road(cell):
+		var rtype := simulation.grid.get_road_type(cell)
+		if rtype == WorldGrid.ROAD_ROYAL:
+			if not simulation.is_road_unlocked(WorldGrid.ROAD_ROYAL):
+				hud.show_toast("Verrouillé — Recherche requise : Routes royales", 2.5)
+				return false
+			_set_tool(HudController.TOOL_ROYAL_ROAD)
+			hud.show_toast("Pipette : Route royale", 1.8)
+			return true
+		if rtype == WorldGrid.ROAD_PAVED:
+			if not simulation.is_road_unlocked(WorldGrid.ROAD_PAVED):
+				hud.show_toast("Verrouillé — Recherche requise : Maçonnerie", 2.5)
+				return false
+			_set_tool(HudController.TOOL_PAVED_ROAD)
+			hud.show_toast("Pipette : Route pavée", 1.8)
+			return true
+		_set_tool(HudController.TOOL_ROAD)
+		hud.show_toast("Pipette : Route en terre", 1.8)
+		return true
+
+	return false
+
+
+func _resolve_buildable_pipette_id(b_data: BuildingData) -> StringName:
+	if b_data.buildable_directly:
+		return b_data.id
+	for cand_id in simulation.registry.get_all_building_ids():
+		var cand := simulation.registry.get_building(cand_id)
+		if cand != null and cand.buildable_directly and cand.upgrade_to_id == b_data.id:
+			return cand.id
+	return b_data.id
+
+
+func handle_escape_key() -> void:
+	if _victory_screen_open:
+		_on_victory_continue_requested()
+		return
+	if _pause_menu_open:
+		hud.handle_pause_menu_escape()
+		return
+	if hud.is_delete_confirm_open():
+		hud.hide_delete_confirmation()
+		return
+	if hud.is_help_open():
+		hud.set_help_open(false)
+		return
+	if hud.is_research_open():
+		hud.set_research_open(false)
+		return
+	if hud.is_economy_open():
+		hud.set_economy_open(false)
+		return
+	if _active_tool != HudController.TOOL_SELECT:
+		_set_tool(HudController.TOOL_SELECT)
+		return
+	if _selected_building_id != -1:
+		select_building(-1)
+		return
+	open_pause_menu()
+
+
+func focus_on_monument() -> void:
+	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
+		return
+	var mon := simulation.get_monument_building()
+	if mon != null:
+		camera_controller.smooth_focus_on(mon.get_world_center())
+		select_building(mon.id)
+
+
+func focus_next_alert_building(status_flag: int) -> bool:
+	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
+		return false
+	var matching_ids: Array[int] = []
+	for b_id in simulation.buildings:
+		var b: BuildingInstance = simulation.buildings[b_id]
+		if status_flag == BuildingInstance.StatusFlag.OUTPUT_FULL:
+			if b.status_flag == BuildingInstance.StatusFlag.OUTPUT_FULL or b.status_flag == BuildingInstance.StatusFlag.NO_ROUTE_TARGET:
+				matching_ids.append(b.id)
+		elif b.status_flag == status_flag:
+			matching_ids.append(b.id)
+	if matching_ids.is_empty():
+		return false
+	matching_ids.sort()
+	var idx := int(_alert_cycle_indices.get(status_flag, 0)) % matching_ids.size()
+	var target_id := matching_ids[idx]
+	_alert_cycle_indices[status_flag] = (idx + 1) % matching_ids.size()
+	var b: BuildingInstance = simulation.buildings[target_id]
+	_set_tool(HudController.TOOL_SELECT)
+	select_building(target_id)
+	camera_controller.smooth_focus_on(b.get_world_center())
+	return true
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var ke := event as InputEventKey
+		if ke.keycode == KEY_ESCAPE:
+			handle_escape_key()
+			return
+		if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
+			return
+		if ke.keycode == KEY_SPACE:
+			toggle_pause()
+			return
+		if ke.keycode == KEY_F1:
+			hud.set_help_open(not hud.is_help_open())
+			return
+		if ke.keycode == KEY_R:
+			hud.set_research_open(not hud.is_research_open())
+			return
+		if ke.keycode == KEY_E:
+			if _try_player_interaction():
+				return
+			hud.set_economy_open(not hud.is_economy_open())
+			return
+		if ke.keycode == KEY_H or ke.keycode == KEY_HOME:
+			focus_on_monument()
+			return
+		if ke.keycode == KEY_P:
+			apply_pipette_at_cell(_get_mouse_grid_cell())
+			return
+		if ke.keycode == KEY_C:
+			_set_tool(HudController.TOOL_CLEAR)
+			return
+		if ke.keycode == KEY_TAB:
+			hud.cycle_dock_category()
+			return
+		if ke.keycode == KEY_N:
+			minimap.toggle_collapsed()
+			return
+		if ke.keycode == KEY_M:
+			var monument_data := simulation.registry.get_monument_data(simulation.active_monument_id)
+			if monument_data != null and simulation.get_monument_building() == null:
+				_set_tool(monument_data.id)
+			return
+		if ke.keycode == KEY_0 or ke.keycode == KEY_X or ke.keycode == KEY_DELETE:
+			_set_tool(HudController.TOOL_ERASE)
+			return
+		var idx := ke.keycode - KEY_1
+		if idx >= 0 and idx < 9 and idx < hud.ordered_tool_ids.size():
+			var candidate_tool := hud.ordered_tool_ids[idx]
+			if _is_tool_unlocked(candidate_tool):
+				_set_tool(candidate_tool)
+			return
+
+	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
+		return
+
+	if event is InputEventMouseButton:
+		var mb_wheel := event as InputEventMouseButton
+		if mb_wheel.button_index == MOUSE_BUTTON_WHEEL_UP or mb_wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if hud.is_pointer_over_ui(mb_wheel.position) or hud.is_research_open() or hud.is_help_open():
+				return
+
+	if camera_controller.handle_unhandled_input(event):
+		return
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		var cell := _get_mouse_grid_cell()
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				if mb.alt_pressed:
+					apply_pipette_at_cell(cell)
+					return
+				_is_left_dragging = true
+				_last_drag_cell = cell
+				_apply_primary_tool_at(cell)
+			else:
+				_is_left_dragging = false
+				_last_drag_cell = Vector2i(-1, -1)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed:
+				if _active_tool != HudController.TOOL_SELECT and _active_tool != HudController.TOOL_ERASE:
+					# Smart right-click: cancel active build/road tool first instead of deleting!
+					_set_tool(HudController.TOOL_SELECT)
+					return
+				if _active_tool == HudController.TOOL_ERASE:
+					if simulation.grid.has_road(cell):
+						_is_right_dragging = true
+						_last_drag_cell = cell
+						simulation.erase_at_cell(cell)
+					else:
+						_request_erase_at_cell(cell, true)
+				else:
+					_right_down_in_select = true
+					_right_dragged_pan = false
+					_right_press_screen_pos = mb.position
+					_right_last_screen_pos = mb.position
+			else:
+				if _right_down_in_select:
+					var was_short_click := not _right_dragged_pan
+					_right_down_in_select = false
+					_right_dragged_pan = false
+					if was_short_click:
+						_request_erase_at_cell(cell, true)
+				_is_right_dragging = false
+				_last_drag_cell = Vector2i(-1, -1)
+
+	elif event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		var cell := _get_mouse_grid_cell()
+		# A button release can be swallowed by a HUD panel (toolbar, minimap); never keep painting afterwards.
+		if _is_left_dragging and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_is_left_dragging = false
+		if _is_right_dragging and not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			_is_right_dragging = false
+		if _right_down_in_select and not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			_right_down_in_select = false
+			_right_dragged_pan = false
+
+		if _right_down_in_select:
+			if not _right_dragged_pan and mm.position.distance_to(_right_press_screen_pos) > 8.0:
+				_right_dragged_pan = true
+			if _right_dragged_pan:
+				var delta_screen := mm.position - _right_last_screen_pos
+				_right_last_screen_pos = mm.position
+				camera_controller.pan_by_screen_delta(delta_screen)
+			return
+
+		if _is_left_dragging and cell != _last_drag_cell:
+			if _active_tool == HudController.TOOL_ROAD:
+				_paint_line_cells(_last_drag_cell, cell, WorldGrid.ROAD_DIRT)
+			elif _active_tool == HudController.TOOL_PAVED_ROAD:
+				_paint_line_cells(_last_drag_cell, cell, WorldGrid.ROAD_PAVED)
+			elif _active_tool == HudController.TOOL_ROYAL_ROAD:
+				_paint_line_cells(_last_drag_cell, cell, WorldGrid.ROAD_ROYAL)
+			elif _active_tool == HudController.TOOL_CLEAR:
+				_paint_line_cells(_last_drag_cell, cell, &"clear")
+			elif _active_tool == HudController.TOOL_ERASE:
+				_paint_line_cells(_last_drag_cell, cell, &"")
+			_last_drag_cell = cell
+		elif _is_right_dragging and cell != _last_drag_cell:
+			_paint_line_cells(_last_drag_cell, cell, &"")
+			_last_drag_cell = cell
+
+
+func _is_tool_unlocked(tool_id: StringName) -> bool:
+	if tool_id == HudController.TOOL_SELECT or tool_id == HudController.TOOL_ROAD or tool_id == HudController.TOOL_CLEAR or tool_id == HudController.TOOL_ERASE:
+		return true
+	if tool_id == HudController.TOOL_PAVED_ROAD:
+		return simulation.is_road_unlocked(WorldGrid.ROAD_PAVED)
+	if tool_id == HudController.TOOL_ROYAL_ROAD:
+		return simulation.is_road_unlocked(WorldGrid.ROAD_ROYAL)
+	return simulation.is_building_unlocked(tool_id)
+
+
+func _on_middle_clicked_pipette(_screen_pos: Vector2) -> void:
+	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
+		return
+	apply_pipette_at_cell(_get_mouse_grid_cell())
+
+
+func _on_minimap_focus_requested(world_pos: Vector2) -> void:
+	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
+		return
+	camera_controller.center_on(world_pos)
+
+
+func _on_camera_recenter_requested() -> void:
+	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
+		return
+	camera_controller.center_on(player.global_position)
+
+
+func select_building(building_id: int) -> void:
+	if building_id != -1 and not simulation.buildings.has(building_id):
+		building_id = -1
+	_selected_building_id = building_id
+	world_renderer.selected_building_id = building_id
+	_sync_inspector()
+
+
+func _on_tool_selected(tool_id: StringName) -> void:
+	_active_tool = tool_id
+	if tool_id != HudController.TOOL_SELECT:
+		select_building(-1)
+	_update_hover_preview()
+
+
+func _on_inspector_closed() -> void:
+	_selected_building_id = -1
+	world_renderer.selected_building_id = -1
+
+
+func _on_research_requested(tech_id: StringName) -> void:
+	var res := simulation.contribute_to_tech(tech_id)
+	if int(res["contributed"]) > 0 and not bool(res["unlocked"]):
+		has_unsaved_changes = true
+		hud.show_toast("Ressources versées dans la recherche !", 2.0)
+	hud.refresh_research_panel()
+
+
+func _on_active_research_toggled(tech_id: StringName) -> void:
+	simulation.set_active_research(tech_id)
+	hud.refresh_research_panel()
+
+
+func _on_tech_unlocked(tech_id: StringName, tech_name_fr: String) -> void:
+	has_unsaved_changes = true
+	var tech := simulation.registry.get_tech(tech_id)
+	var extra := ""
+	if tech != null and not tech.reveals_deposit_hints.is_empty():
+		extra = " (Indices de prospection sur le brouillard)"
+	hud.show_toast("Recherche débloquée : %s !%s" % [tech_name_fr, extra], 3.8)
+	hud.refresh_economy_and_locks()
+
+
+func _on_sector_discovered(_sector: Vector2i, sector_name_fr: String, found_deposits: Array[StringName]) -> void:
+	has_unsaved_changes = true
+	if not _pending_reveal_names.has(sector_name_fr):
+		_pending_reveal_names.append(sector_name_fr)
+	for dep_id in found_deposits:
+		if not _pending_reveal_deps.has(dep_id):
+			_pending_reveal_deps.append(dep_id)
+	if not _reveal_toast_queued:
+		_reveal_toast_queued = true
+		call_deferred("_flush_sector_reveal_toast")
+
+
+func _flush_sector_reveal_toast() -> void:
+	_reveal_toast_queued = false
+	if _pending_reveal_names.is_empty():
+		return
+	var sec_list := ", ".join(_pending_reveal_names)
+	var prefix := "Nouveau secteur découvert" if _pending_reveal_names.size() == 1 else ("%d nouveaux secteurs découverts" % _pending_reveal_names.size())
+	if _pending_reveal_deps.is_empty():
+		hud.show_toast("%s : %s !" % [prefix, sec_list], 4.6)
+	else:
+		var names: PackedStringArray = []
+		for dep_id in _pending_reveal_deps:
+			names.append(simulation.registry.get_item_display_name(dep_id))
+		hud.show_toast("%s : %s (%s) !" % [prefix, sec_list, ", ".join(names)], 5.2)
+	_pending_reveal_names.clear()
+	_pending_reveal_deps.clear()
+
+
+func _on_monument_upgrade_requested() -> void:
+	simulation.upgrade_monument()
+
+
+func _on_monument_upgraded(new_building: BuildingInstance) -> void:
+	has_unsaved_changes = true
+	hud.show_toast("Chantier lancé : %s !" % new_building.data.display_name, 4.0)
+	_sync_hud_monument()
+
+
+func _on_building_upgrade_requested(building_id: int) -> void:
+	if simulation.upgrade_building(building_id):
+		_sync_inspector()
+
+
+func _on_building_upgraded(building: BuildingInstance) -> void:
+	player.ensure_not_overlapping_building()
+	has_unsaved_changes = true
+	hud.show_toast("Amélioré : %s !" % building.data.display_name, 2.8)
+	_sync_inspector()
+
+
+func _on_building_constructed(building: BuildingInstance) -> void:
+	player.ensure_not_overlapping_building()
+	has_unsaved_changes = true
+	hud.refresh_economy_and_locks()
+	_sync_inspector()
+	if building.data.category == BuildingData.Category.HOUSING and building.road_connected:
+		hud.show_toast("%s construite (+%d ouvriers) !" % [building.data.display_name, building.data.housing_capacity], 2.4)
+
+
+func _on_building_cart_toggled(building_id: int, enabled: bool) -> void:
+	if simulation.set_building_use_carts(building_id, enabled):
+		has_unsaved_changes = true
+		hud.show_toast("Charrettes activées !" if enabled else "Retour aux ouvriers à pied.", 2.2)
+		_sync_inspector()
+
+
+func _on_building_pause_toggled(building_id: int, paused: bool) -> void:
+	if simulation.set_building_paused(building_id, paused):
+		has_unsaved_changes = true
+		var b: BuildingInstance = simulation.buildings[building_id]
+		hud.show_toast("%s mis en pause." % b.data.display_name if paused else "%s repris." % b.data.display_name, 2.2)
+		hud.refresh_alerts()
+		_sync_inspector()
+
+
+func _on_building_priority_changed(building_id: int, priority: int) -> void:
+	if simulation.set_building_priority(building_id, priority):
+		has_unsaved_changes = true
+		var b: BuildingInstance = simulation.buildings[building_id]
+		hud.show_toast("Priorité de %s : %s" % [b.data.display_name, BuildingInstance.get_priority_label_fr(priority)], 2.2)
+		_sync_inspector()
+
+
+func _on_building_duplicate_requested(building_id: int) -> void:
+	if not simulation.buildings.has(building_id):
+		return
+	var b: BuildingInstance = simulation.buildings[building_id]
+	var pipette_id := _resolve_buildable_pipette_id(b.data)
+	if simulation.is_building_unlocked(pipette_id):
+		_set_tool(pipette_id)
+		hud.show_toast("Duplication : %s" % simulation.registry.get_building(pipette_id).display_name, 1.8)
+
+
+func _on_building_delete_requested(building_id: int) -> void:
+	_open_delete_confirmation(building_id)
+
+
+func _on_building_delete_confirmed(building_id: int) -> void:
+	hud.hide_delete_confirmation()
+	if not simulation.buildings.has(building_id):
+		return
+	var b: BuildingInstance = simulation.buildings[building_id]
+	var name_fr := b.data.display_name
+	if simulation.remove_building(building_id, true):
+		hud.show_toast("%s supprimé (remboursé à 100 %%)" % name_fr, 2.2)
+
+
+func _open_delete_confirmation(building_id: int) -> void:
+	if not simulation.buildings.has(building_id):
+		return
+	_is_left_dragging = false
+	_is_right_dragging = false
+	_right_down_in_select = false
+	_right_dragged_pan = false
+	var b: BuildingInstance = simulation.buildings[building_id]
+	var detail_fr := ""
+	var refund_dict: Dictionary = b.construction_paid if b.is_under_construction else b.data.build_cost
+	if b.data.category == BuildingData.Category.MONUMENT:
+		detail_fr = "L'avancement actuel du monument sera conservé."
+	elif not refund_dict.is_empty():
+		detail_fr = "Remboursement à 100 %% : %s." % simulation.format_cost_fr(refund_dict)
+	else:
+		detail_fr = "Aucun coût de construction à rembourser."
+	hud.show_delete_confirmation(b, detail_fr)
+
+
+func _request_erase_at_cell(cell: Vector2i, allow_building_confirm: bool = true) -> void:
+	if not simulation.grid.is_in_bounds(cell):
+		return
+	if simulation.grid.has_road(cell):
+		simulation.erase_at_cell(cell)
+		return
+	if allow_building_confirm:
+		var b_id := simulation.grid.get_building_id_at(cell)
+		if b_id != -1 and simulation.buildings.has(b_id):
+			_open_delete_confirmation(b_id)
+
+
+func _on_victory_achieved(summary: Dictionary) -> void:
+	_victory_screen_open = true
+	_is_left_dragging = false
+	_is_right_dragging = false
+	hud.show_victory_screen(summary)
+
+
+func _on_victory_continue_requested() -> void:
+	_victory_screen_open = false
+	hud.hide_victory_screen()
+	hud.show_toast("Mode libre actif — votre empire perdure !", 3.2)
+
+
+func _on_save_requested() -> void:
+	var res := SaveManager.save_simulation(simulation)
+	if res["ok"]:
+		has_unsaved_changes = false
+	hud.show_pause_feedback(str(res["message_fr"]), bool(res["ok"]))
+	hud.show_toast(str(res["message_fr"]), 2.6)
+
+
+func _on_load_requested() -> void:
+	var res := SaveManager.load_simulation(simulation)
+	if res["ok"]:
+		player.reset_for_world_change(_get_starting_player_spawn_position())
+		has_unsaved_changes = false
+		select_building(-1)
+		hud.sync_known_unlocked_tools()
+		hud.refresh_economy_and_locks()
+		camera_controller.configure_bounds(simulation.grid.get_world_pixel_rect(), _get_initial_camera_focus(), 0.86)
+		minimap.refresh_all()
+		_sync_hud_monument()
+		close_pause_menu()
+		hud.show_toast(str(res["message_fr"]), 2.6)
+	else:
+		hud.show_pause_feedback(str(res["message_fr"]), false)
+
+
+func _on_new_game_requested() -> void:
+	select_building(-1)
+	hud.set_research_open(false)
+	hud.hide_victory_screen()
+	_victory_screen_open = false
+	close_pause_menu()
+	set_simulation_speed(1.0)
+	simulation.setup_starting_map()
+	player.reset_for_world_change(_get_starting_player_spawn_position())
+	has_unsaved_changes = false
+	hud.sync_known_unlocked_tools()
+	hud.refresh_economy_and_locks()
+	camera_controller.configure_bounds(simulation.grid.get_world_pixel_rect(), _get_initial_camera_focus(), 0.86)
+	minimap.refresh_all()
+	_sync_hud_monument()
+	_set_tool(HudController.TOOL_SELECT)
+	hud.show_toast("Nouvelle partie lancée !", 2.4)
+
+
+func _on_main_menu_requested() -> void:
+	close_pause_menu()
+	get_tree().change_scene_to_file(MAIN_MENU_SCENE_PATH)
+
+
+func _on_quit_requested() -> void:
+	get_tree().quit()
+
+
+func _on_building_mutated(_building: BuildingInstance) -> void:
+	player.ensure_not_overlapping_building()
+	has_unsaved_changes = true
+
+
+func _on_road_mutated(_cell: Vector2i, _placed: bool) -> void:
+	has_unsaved_changes = true
+
+
+func _on_building_removed(building_id: int, _world_center: Vector2) -> void:
+	has_unsaved_changes = true
+	if _selected_building_id == building_id:
+		select_building(-1)
+
+
+func _on_economy_changed() -> void:
+	hud.refresh_economy_and_locks()
+
+
+func _set_tool(tool_id: StringName) -> void:
+	_active_tool = tool_id
+	hud.set_active_tool(tool_id)
+	if tool_id != HudController.TOOL_SELECT:
+		select_building(-1)
+	_update_hover_preview()
+
+
+func _on_monument_progress_changed(_snapshot: Dictionary) -> void:
+	_sync_hud_monument()
+
+
+func _on_monument_tier_reached(tier: int, tier_name_fr: String, _world_center: Vector2) -> void:
+	has_unsaved_changes = true
+	var sm := get_node_or_null("/root/SettingsManager")
+	if sm != null and bool(sm.autosave_enabled):
+		var save_res := SaveManager.save_simulation(simulation)
+		if save_res["ok"]:
+			has_unsaved_changes = false
+			hud.show_toast("Palier %d atteint — %s ! (Sauvegarde auto)" % [tier, tier_name_fr], 4.2)
+			return
+	hud.show_tier_milestone(tier, tier_name_fr)
+
+
+func _on_map_changed() -> void:
+	_sync_hud_monument()
+	hud.refresh_economy_and_locks()
+
+
+func _sync_hud_monument() -> void:
+	var snap := simulation.get_monument_snapshot()
+	hud.update_monument_progress(snap, simulation.registry)
+
+
+func _sync_inspector() -> void:
+	if _selected_building_id == -1:
+		hud.update_inspection_panel({}, simulation.registry)
+		return
+	var snap := simulation.get_building_inspection_snapshot(_selected_building_id)
+	if snap.is_empty():
+		select_building(-1)
+		return
+	hud.update_inspection_panel(snap, simulation.registry)
+
+
+func _get_mouse_grid_cell() -> Vector2i:
+	var world_pos := get_global_mouse_position()
+	return simulation.grid.world_to_cell(world_pos)
+
+
+func _apply_primary_tool_at(cell: Vector2i) -> void:
+	if hud.is_research_open() or hud.is_help_open() or _pause_menu_open or _victory_screen_open:
+		return
+	if _active_tool == &"" or _active_tool == HudController.TOOL_SELECT:
+		if player.can_interact_with_cell(cell) and player.interact_with_cell(cell):
+			return
+		var b_id := simulation.grid.get_building_id_at(cell)
+		select_building(b_id)
+		return
+	if _active_tool == HudController.TOOL_ROAD:
+		simulation.place_road(cell, WorldGrid.ROAD_DIRT)
+		return
+	if _active_tool == HudController.TOOL_PAVED_ROAD:
+		simulation.place_road(cell, WorldGrid.ROAD_PAVED)
+		return
+	if _active_tool == HudController.TOOL_ROYAL_ROAD:
+		simulation.place_road(cell, WorldGrid.ROAD_ROYAL)
+		return
+	if _active_tool == HudController.TOOL_CLEAR:
+		if simulation.clear_decor_at(cell):
+			has_unsaved_changes = true
+		return
+	if _active_tool == HudController.TOOL_ERASE:
+		_request_erase_at_cell(cell, true)
+		return
+
+	var building_data := simulation.registry.get_building(_active_tool)
+	if building_data != null and player.is_building_placement_overlapping_player(cell, building_data):
+		hud.show_toast("Joueur dans la zone.", 1.8)
+		return
+	if building_data != null and not player.is_building_placement_in_reach(cell, building_data):
+		hud.show_toast("Emplacement hors de portée du personnage.", 1.8)
+		return
+	var placed := simulation.place_building(_active_tool, cell, true)
+	if placed != null and placed.data.max_count == 1:
+		_set_tool(HudController.TOOL_SELECT)
+
+
+func _paint_line_cells(from_cell: Vector2i, to_cell: Vector2i, road_type: StringName) -> void:
+	var current := from_cell
+	var max_steps := absi(to_cell.x - from_cell.x) + absi(to_cell.y - from_cell.y)
+	for _i in range(max_steps + 1):
+		if road_type == &"":
+			# Drag-erase removes roads smoothly without silently deleting buildings.
+			if simulation.grid.has_road(current):
+				simulation.erase_at_cell(current)
+		elif road_type == &"clear":
+			if simulation.clear_decor_at(current):
+				has_unsaved_changes = true
+		else:
+			simulation.place_road(current, road_type)
+		if current == to_cell:
+			break
+		var dx := to_cell.x - current.x
+		var dy := to_cell.y - current.y
+		if absi(dx) >= absi(dy):
+			current.x += signi(dx)
+		else:
+			current.y += signi(dy)
+
+
+func _update_hover_preview() -> void:
+	var mouse_pos := get_viewport().get_mouse_position()
+	if _pause_menu_open or _victory_screen_open or hud.is_pointer_over_ui(mouse_pos):
+		world_renderer.preview_cell = Vector2i(-1, -1)
+		world_renderer.preview_valid = false
+		world_renderer.preview_reason_fr = ""
+		world_renderer.preview_cost_fr = ""
+		world_renderer.interaction_highlight_rect = Rect2()
+		world_renderer.interaction_highlight_progress = 0.0
+		return
+
+	var cell := _get_mouse_grid_cell()
+	_update_player_interaction_highlight(cell)
+	world_renderer.preview_tool = _active_tool
+	world_renderer.preview_cell = cell
+	world_renderer.preview_cost_fr = ""
+
+	if _active_tool == &"" or _active_tool == HudController.TOOL_SELECT or not simulation.grid.is_in_bounds(cell):
+		world_renderer.preview_valid = false
+		world_renderer.preview_reason_fr = ""
+		return
+
+	if _active_tool == HudController.TOOL_CLEAR:
+		var clr_check := simulation.can_clear_decor(cell)
+		world_renderer.preview_valid = bool(clr_check["ok"])
+		world_renderer.preview_reason_fr = str(clr_check["reason_fr"])
+		if bool(clr_check["ok"]):
+			world_renderer.preview_cost_fr = "Défricher : %s" % WorldGrid.get_decor_display_name_fr(clr_check["kind"])
+		return
+
+	if _active_tool == HudController.TOOL_ERASE:
+		world_renderer.preview_valid = true
+		world_renderer.preview_reason_fr = ""
+		var b_id := simulation.grid.get_building_id_at(cell)
+		if b_id != -1 and simulation.buildings.has(b_id):
+			var b: BuildingInstance = simulation.buildings[b_id]
+			var refund_d: Dictionary = b.construction_paid if b.is_under_construction else b.data.build_cost
+			if not refund_d.is_empty():
+				world_renderer.preview_cost_fr = "Remboursement : +%s" % simulation.format_cost_fr(refund_d)
+		elif simulation.grid.has_road(cell):
+			var r_cost := simulation.registry.get_road_build_cost(simulation.grid.get_road_type(cell))
+			if not r_cost.is_empty():
+				world_renderer.preview_cost_fr = "Remboursement : +%s" % simulation.format_cost_fr(r_cost)
+		return
+
+	if _active_tool == HudController.TOOL_ROAD:
+		var check := simulation.can_place_road(cell, WorldGrid.ROAD_DIRT)
+		world_renderer.preview_valid = check["ok"]
+		world_renderer.preview_reason_fr = check["reason_fr"]
+		if check["ok"]:
+			world_renderer.preview_cost_fr = "Gratuit"
+		return
+
+	if _active_tool == HudController.TOOL_PAVED_ROAD:
+		var p_check := simulation.can_place_road(cell, WorldGrid.ROAD_PAVED)
+		world_renderer.preview_valid = p_check["ok"]
+		world_renderer.preview_reason_fr = p_check["reason_fr"]
+		if p_check["ok"]:
+			var p_cost: Dictionary = p_check.get("effective_cost", simulation.registry.get_road_build_cost(WorldGrid.ROAD_PAVED))
+			world_renderer.preview_cost_fr = "Coût : %s" % simulation.format_cost_fr(p_cost)
+		return
+
+	if _active_tool == HudController.TOOL_ROYAL_ROAD:
+		var r_check := simulation.can_place_road(cell, WorldGrid.ROAD_ROYAL)
+		world_renderer.preview_valid = r_check["ok"]
+		world_renderer.preview_reason_fr = r_check["reason_fr"]
+		if r_check["ok"]:
+			var r_cost: Dictionary = r_check.get("effective_cost", simulation.registry.get_road_build_cost(WorldGrid.ROAD_ROYAL))
+			world_renderer.preview_cost_fr = "Coût : %s" % simulation.format_cost_fr(r_cost)
+		return
+
+	var b_check := simulation.can_place_building(_active_tool, cell)
+	var building_data := simulation.registry.get_building(_active_tool)
+	if building_data != null and player.is_building_placement_overlapping_player(cell, building_data):
+		world_renderer.preview_valid = false
+		world_renderer.preview_reason_fr = "Joueur dans la zone"
+		return
+	if building_data != null and not player.is_building_placement_in_reach(cell, building_data):
+		world_renderer.preview_valid = false
+		world_renderer.preview_reason_fr = "Hors de portée du personnage"
+		return
+	world_renderer.preview_valid = b_check["ok"]
+	world_renderer.preview_reason_fr = b_check["reason_fr"]
+	if b_check["ok"]:
+		var b_data := simulation.registry.get_building(_active_tool)
+		if b_data != null:
+			if bool(b_check.get("cant_afford", false)):
+				var miss_d: Dictionary = b_check.get("missing_cost", {})
+				world_renderer.preview_cost_fr = "Fondations — Manque : %s" % simulation.format_cost_fr(miss_d)
+			else:
+				world_renderer.preview_cost_fr = "Coût : %s" % simulation.format_cost_fr(b_data.build_cost)
+
+
+func _update_player_interaction_highlight(cell: Vector2i) -> void:
+	world_renderer.interaction_highlight_rect = Rect2()
+	world_renderer.interaction_highlight_progress = 0.0
+	if _active_tool != HudController.TOOL_SELECT or hud.is_pointer_over_ui(get_viewport().get_mouse_position()):
+		return
+	if player.can_interact_with_cell(cell):
+		world_renderer.interaction_highlight_rect = player.get_interaction_rect(cell)
+		if player.gather_cell == cell:
+			world_renderer.interaction_highlight_progress = player.gather_progress
+
+
+func _try_player_interaction() -> bool:
+	if not player.controls_enabled or hud.is_research_open() or hud.is_help_open() or hud.is_delete_confirm_open():
+		return false
+	var mouse_cell := _get_mouse_grid_cell()
+	if player.can_interact_with_cell(mouse_cell) and player.interact_with_cell(mouse_cell):
+		return true
+	var nearest_cell := _find_nearest_interactable_cell()
+	return nearest_cell != PlayerController.INVALID_CELL and player.interact_with_cell(nearest_cell)
+
+
+func _find_nearest_interactable_cell() -> Vector2i:
+	var center_cell := simulation.grid.world_to_cell(player.global_position)
+	var cell_radius := int(ceil(player.interaction_radius / float(WorldGrid.TILE_SIZE))) + 1
+	var closest_cell := PlayerController.INVALID_CELL
+	var closest_distance := INF
+	for y in range(center_cell.y - cell_radius, center_cell.y + cell_radius + 1):
+		for x in range(center_cell.x - cell_radius, center_cell.x + cell_radius + 1):
+			var cell := Vector2i(x, y)
+			if not player.can_interact_with_cell(cell):
+				continue
+			var rect := player.get_interaction_rect(cell)
+			var distance := player.get_closest_point_on_rect(rect, player.global_position).distance_squared_to(player.global_position)
+			if distance < closest_distance:
+				closest_distance = distance
+				closest_cell = cell
+	return closest_cell
+
+
+func _on_player_inventory_changed(inventory: Dictionary, capacity: int) -> void:
+	has_unsaved_changes = true
+	hud.update_player_inventory(inventory, capacity)
+	hud.refresh_economy_and_locks()
+
+
+func _on_player_feedback(message_fr: String) -> void:
+	hud.show_toast(message_fr, 2.0)

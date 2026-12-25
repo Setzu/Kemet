@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"warehouse"
+display_name = "Entrepôt"
+short_label = "Entrepôt"
+tooltip = "Stocke jusqu'à 100 unités par ressource et redistribue vers les ateliers et le chantier reliés."
+category = 3
+placement_mode = 0
+required_deposit_id = &""
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 30,
+&"cut_stone": 20
+}
+required_tech_id = &"logistics"
+input_items = {}
+output_items = {}
+craft_time = 0.0
+max_input_storage = 100
+max_output_storage = 100
+worker_capacity = 3
+accepted_items = {}
+tier_requirements = Array[Dictionary]([])
+tier_names = PackedStringArray()
+visual_style = &"warehouse"

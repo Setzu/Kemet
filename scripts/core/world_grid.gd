@@ -1,0 +1,393 @@
+class_name WorldGrid
+extends RefCounted
+
+const TILE_SIZE: int = 64
+
+const TERRAIN_SAND: StringName = &"sand"
+const TERRAIN_WATER: StringName = &"water"
+
+const ROAD_DIRT: StringName = &"dirt"
+const ROAD_PAVED: StringName = &"paved"
+const ROAD_ROYAL: StringName = &"royal"
+
+const SPEED_MULT_DIRT: float = 1.0
+const SPEED_MULT_PAVED: float = 1.75
+const SPEED_MULT_ROYAL: float = 2.30
+
+const BIT_NORTH: int = 1
+const BIT_EAST: int = 2
+const BIT_SOUTH: int = 4
+const BIT_WEST: int = 8
+
+const CARDINAL_DIRS: Array[Vector2i] = [
+	Vector2i(0, -1),
+	Vector2i(1, 0),
+	Vector2i(0, 1),
+	Vector2i(-1, 0),
+]
+
+const DIR_BITS: Array[int] = [
+	BIT_NORTH,
+	BIT_EAST,
+	BIT_SOUTH,
+	BIT_WEST,
+]
+
+# Soft playable region — simulation data lives strictly in sparse Vector2i dictionaries
+# and can expand dynamically without reallocating grid nodes or arrays.
+var playable_bounds: Rect2i = Rect2i(0, 0, 70, 42)
+var use_bounds: bool = true
+var sector_manager: SectorManager = null
+
+var terrain_tiles: Dictionary = {} # Vector2i -> StringName
+var deposits: Dictionary = {} # Vector2i -> StringName
+var deposit_amounts: Dictionary = {} # Vector2i -> int (remaining extractable units)
+var deposit_max_amounts: Dictionary = {} # Vector2i -> int (initial capacity for visual ratio)
+var decor: Dictionary = {} # Vector2i -> Dictionary
+var roads: Dictionary = {} # Vector2i -> StringName (&"dirt", &"paved", or &"royal")
+var building_cells: Dictionary = {} # Vector2i -> int
+
+
+func _init(p_bounds: Rect2i = Rect2i(0, 0, 70, 42)) -> void:
+	playable_bounds = p_bounds
+
+
+func expand_bounds(extra_rect: Rect2i) -> void:
+	playable_bounds = playable_bounds.merge(extra_rect)
+
+
+func is_in_bounds(cell: Vector2i) -> bool:
+	if not use_bounds:
+		return true
+	return playable_bounds.has_point(cell)
+
+
+func get_world_pixel_rect() -> Rect2:
+	var ts := float(TILE_SIZE)
+	return Rect2(
+		Vector2(playable_bounds.position.x * ts, playable_bounds.position.y * ts),
+		Vector2(playable_bounds.size.x * ts, playable_bounds.size.y * ts)
+	)
+
+
+func cell_to_world_origin(cell: Vector2i) -> Vector2:
+	return Vector2(cell.x * TILE_SIZE, cell.y * TILE_SIZE)
+
+
+func cell_to_world_center(cell: Vector2i) -> Vector2:
+	return Vector2((cell.x + 0.5) * TILE_SIZE, (cell.y + 0.5) * TILE_SIZE)
+
+
+func world_to_cell(world_pos: Vector2) -> Vector2i:
+	return Vector2i(int(floor(world_pos.x / float(TILE_SIZE))), int(floor(world_pos.y / float(TILE_SIZE))))
+
+
+func set_terrain(cell: Vector2i, terrain_id: StringName) -> void:
+	if terrain_id == TERRAIN_SAND or terrain_id == &"":
+		terrain_tiles.erase(cell)
+	else:
+		terrain_tiles[cell] = terrain_id
+
+
+func get_terrain(cell: Vector2i) -> StringName:
+	return terrain_tiles.get(cell, TERRAIN_SAND)
+
+
+func is_water(cell: Vector2i) -> bool:
+	return get_terrain(cell) == TERRAIN_WATER
+
+
+func set_deposit(cell: Vector2i, item_id: StringName, amount: int = -1, max_amount: int = -1) -> void:
+	if item_id == &"":
+		deposits.erase(cell)
+		deposit_amounts.erase(cell)
+		deposit_max_amounts.erase(cell)
+	else:
+		deposits[cell] = item_id
+		if amount >= 0:
+			deposit_amounts[cell] = amount
+			deposit_max_amounts[cell] = maxi(amount, max_amount if max_amount > 0 else amount)
+		elif not deposit_amounts.has(cell):
+			var fallback := max_amount if max_amount > 0 else 200
+			deposit_amounts[cell] = fallback
+			deposit_max_amounts[cell] = fallback
+
+
+func get_deposit(cell: Vector2i) -> StringName:
+	return deposits.get(cell, &"")
+
+
+func get_deposit_amount(cell: Vector2i) -> int:
+	if not deposits.has(cell):
+		return 0
+	return maxi(0, int(deposit_amounts.get(cell, 0)))
+
+
+func get_deposit_max_amount(cell: Vector2i) -> int:
+	if not deposits.has(cell):
+		return 0
+	return maxi(1, int(deposit_max_amounts.get(cell, maxi(1, get_deposit_amount(cell)))))
+
+
+func get_deposit_ratio(cell: Vector2i) -> float:
+	if not deposits.has(cell):
+		return 0.0
+	var max_amt := get_deposit_max_amount(cell)
+	return clampf(float(get_deposit_amount(cell)) / float(max_amt), 0.0, 1.0)
+
+
+func consume_deposit_at(cell: Vector2i, qty: int) -> Dictionary:
+	if not deposits.has(cell) or qty <= 0:
+		return {"consumed": 0, "depleted": false}
+	var cur := get_deposit_amount(cell)
+	var taken := mini(cur, qty)
+	var remaining := cur - taken
+	if remaining <= 0:
+		deposits.erase(cell)
+		deposit_amounts.erase(cell)
+		deposit_max_amounts.erase(cell)
+		return {"consumed": taken, "depleted": true}
+	deposit_amounts[cell] = remaining
+	return {"consumed": taken, "depleted": false}
+
+
+func get_connected_deposit_cells(start_cells: Array[Vector2i], item_id: StringName) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	if item_id == &"":
+		return result
+	var visited: Dictionary = {}
+	var queue: Array[Vector2i] = []
+	for cell in start_cells:
+		for dir in CARDINAL_DIRS:
+			var nb := cell + dir
+			if not visited.has(nb) and get_deposit(nb) == item_id:
+				visited[nb] = true
+				queue.append(nb)
+	var head := 0
+	while head < queue.size():
+		var cur := queue[head]
+		head += 1
+		result.append(cur)
+		for dir in CARDINAL_DIRS:
+			var nb := cur + dir
+			if not visited.has(nb) and get_deposit(nb) == item_id:
+				visited[nb] = true
+				queue.append(nb)
+	return result
+
+
+func get_connected_deposit_totals(start_cells: Array[Vector2i], item_id: StringName) -> Dictionary:
+	var cells := get_connected_deposit_cells(start_cells, item_id)
+	var rem := 0
+	var max_tot := 0
+	for c in cells:
+		rem += get_deposit_amount(c)
+		max_tot += get_deposit_max_amount(c)
+	return {
+		"remaining": rem,
+		"max_total": max_tot,
+		"tile_count": cells.size(),
+	}
+
+
+func set_decor(cell: Vector2i, kind: StringName, variant: int = 0, scale: float = 1.0, offset: Vector2 = Vector2.ZERO) -> void:
+	decor[cell] = {
+		"kind": kind,
+		"variant": variant,
+		"scale": scale,
+		"offset": offset,
+	}
+
+
+func has_decor(cell: Vector2i) -> bool:
+	return decor.has(cell)
+
+
+func get_decor_kind(cell: Vector2i) -> StringName:
+	if not decor.has(cell):
+		return &""
+	return StringName(decor[cell].get("kind", &""))
+
+
+func remove_decor(cell: Vector2i) -> Dictionary:
+	if not decor.has(cell):
+		return {}
+	var removed: Dictionary = decor[cell]
+	decor.erase(cell)
+	return removed
+
+
+static func get_decor_display_name_fr(kind: StringName) -> String:
+	match kind:
+		&"palm":
+			return "Palmier"
+		&"rock":
+			return "Rocher"
+		&"ruins":
+			return "Débris antiques"
+		&"scrub":
+			return "Broussailles"
+		&"bones":
+			return "Ossements et bois mort"
+		&"dune_boulder":
+			return "Éboulis de grès"
+	return "Obstacle naturel"
+
+
+func has_road(cell: Vector2i) -> bool:
+	return roads.has(cell)
+
+
+func get_road_type(cell: Vector2i) -> StringName:
+	return roads.get(cell, &"")
+
+
+func get_road_speed_multiplier(cell: Vector2i) -> float:
+	var rt := get_road_type(cell)
+	if rt == ROAD_ROYAL:
+		return SPEED_MULT_ROYAL
+	if rt == ROAD_PAVED:
+		return SPEED_MULT_PAVED
+	return SPEED_MULT_DIRT
+
+
+func set_road(cell: Vector2i, road_type: StringName) -> void:
+	if road_type == &"":
+		roads.erase(cell)
+	else:
+		roads[cell] = road_type
+
+
+func clear_road(cell: Vector2i) -> void:
+	roads.erase(cell)
+
+
+func has_building(cell: Vector2i) -> bool:
+	return building_cells.has(cell)
+
+
+func get_building_id_at(cell: Vector2i) -> int:
+	return building_cells.get(cell, -1)
+
+
+func occupy_building(building_id: int, cells: Array[Vector2i]) -> void:
+	for cell in cells:
+		building_cells[cell] = building_id
+
+
+func release_building(cells: Array[Vector2i]) -> void:
+	for cell in cells:
+		building_cells.erase(cell)
+
+
+func can_place_road(cell: Vector2i, road_type: StringName = ROAD_DIRT) -> Dictionary:
+	if not is_in_bounds(cell):
+		return {"ok": false, "reason_fr": "Hors de la zone de jeu", "is_upgrade": false, "existing_road": &""}
+	if sector_manager != null and not sector_manager.is_cell_discovered(cell):
+		return {"ok": false, "reason_fr": "Secteur voilé — explorez avec un Obélisque", "is_upgrade": false, "existing_road": &""}
+	if is_water(cell):
+		return {"ok": false, "reason_fr": "Impossible de tracer une route sur le Nil", "is_upgrade": false, "existing_road": &""}
+	if get_deposit(cell) != &"":
+		return {"ok": false, "reason_fr": "Impossible de tracer une route sur un gisement", "is_upgrade": false, "existing_road": &""}
+	if has_building(cell):
+		return {"ok": false, "reason_fr": "Case occupée par un bâtiment", "is_upgrade": false, "existing_road": &""}
+	if has_decor(cell):
+		return {"ok": false, "reason_fr": "Obstacle (%s) — utilisez Défricher [C]" % get_decor_display_name_fr(get_decor_kind(cell)), "is_upgrade": false, "existing_road": &""}
+	if has_road(cell):
+		var existing := get_road_type(cell)
+		if road_type == ROAD_ROYAL and (existing == ROAD_DIRT or existing == ROAD_PAVED):
+			return {"ok": true, "reason_fr": "", "is_upgrade": true, "existing_road": existing}
+		if road_type == ROAD_PAVED and existing == ROAD_DIRT:
+			return {"ok": true, "reason_fr": "", "is_upgrade": true, "existing_road": existing}
+		if existing == ROAD_ROYAL:
+			return {"ok": false, "reason_fr": "Route royale déjà présente", "is_upgrade": false, "existing_road": existing}
+		if existing == ROAD_PAVED:
+			return {"ok": false, "reason_fr": "Route pavée déjà présente", "is_upgrade": false, "existing_road": existing}
+		return {"ok": false, "reason_fr": "Route déjà présente", "is_upgrade": false, "existing_road": existing}
+	return {"ok": true, "reason_fr": "", "is_upgrade": false, "existing_road": &""}
+
+
+func can_place_building(data: BuildingData, origin: Vector2i, existing_count: int, deposit_display_name: String = "") -> Dictionary:
+	if data == null:
+		return {"ok": false, "reason_fr": "Bâtiment inconnu"}
+	if data.max_count > 0 and existing_count >= data.max_count:
+		return {"ok": false, "reason_fr": "Nombre maximum atteint (%d)" % data.max_count}
+
+	var cells := data.get_occupied_cells(origin)
+	var touches_required_deposit := false
+	var touches_water := false
+
+	var is_obelisk := (data.category == BuildingData.Category.EXPLORATION or data.placement_mode == BuildingData.PlacementMode.ADJACENT_TO_FOG)
+
+	for cell in cells:
+		if not is_in_bounds(cell):
+			return {"ok": false, "reason_fr": "Hors de la zone de jeu"}
+		if not is_obelisk and sector_manager != null and not sector_manager.is_cell_discovered(cell):
+			return {"ok": false, "reason_fr": "Secteur voilé — explorez avec un Obélisque"}
+		if is_water(cell):
+			return {"ok": false, "reason_fr": "Ne peut pas être posé dans l'eau"}
+		if has_building(cell):
+			return {"ok": false, "reason_fr": "Case déjà occupée"}
+		if has_road(cell):
+			return {"ok": false, "reason_fr": "Route présente sur cette case"}
+		if has_decor(cell):
+			return {"ok": false, "reason_fr": "Obstacle (%s) — utilisez Défricher [C]" % get_decor_display_name_fr(get_decor_kind(cell))}
+
+		var dep := get_deposit(cell)
+		if dep != &"":
+			return {"ok": false, "reason_fr": "Impossible de construire sur un gisement"}
+
+	if data.placement_mode == BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT:
+		for cell in cells:
+			for dir in CARDINAL_DIRS:
+				if get_deposit(cell + dir) == data.required_deposit_id:
+					touches_required_deposit = true
+					break
+			if touches_required_deposit:
+				break
+		if not touches_required_deposit:
+			var dep_label := deposit_display_name if not deposit_display_name.is_empty() else String(data.required_deposit_id)
+			return {"ok": false, "reason_fr": "Doit être posé à côté d'un gisement (%s)" % dep_label}
+
+	if data.placement_mode == BuildingData.PlacementMode.ADJACENT_TO_WATER:
+		for cell in cells:
+			for dir in CARDINAL_DIRS:
+				if is_water(cell + dir):
+					touches_water = true
+					break
+			if touches_water:
+				break
+		if not touches_water:
+			return {"ok": false, "reason_fr": "Doit être posé sur la berge du Nil"}
+
+	if data.placement_mode == BuildingData.PlacementMode.NEAR_WATER:
+		var max_dist := maxi(1, data.water_proximity_range)
+		for cell in cells:
+			for dy in range(-max_dist, max_dist + 1):
+				for dx in range(-max_dist, max_dist + 1):
+					if absi(dx) + absi(dy) <= max_dist and is_water(cell + Vector2i(dx, dy)):
+						touches_water = true
+						break
+				if touches_water:
+					break
+			if touches_water:
+				break
+		if not touches_water:
+			return {"ok": false, "reason_fr": "Doit être posé près du Nil"}
+
+	if data.placement_mode == BuildingData.PlacementMode.ADJACENT_TO_FOG:
+		# Obelisks can be placed anywhere free of resources, water, decor, roads, and buildings.
+		var target_sector := sector_manager.find_adjacent_hidden_sector(cells) if sector_manager != null else Vector2i(-1, -1)
+		return {"ok": true, "reason_fr": "", "target_sector": target_sector}
+
+	return {"ok": true, "reason_fr": ""}
+
+
+func get_building_edge_anchor(occupied_cells: Array[Vector2i], road_cell: Vector2i) -> Vector2:
+	for cell in occupied_cells:
+		var delta := road_cell - cell
+		if absi(delta.x) + absi(delta.y) == 1:
+			var b_center := cell_to_world_center(cell)
+			var r_center := cell_to_world_center(road_cell)
+			return b_center.lerp(r_center, 0.48)
+	return cell_to_world_center(road_cell)

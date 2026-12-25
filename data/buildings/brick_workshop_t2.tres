@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"brick_workshop_t2"
+display_name = "Atelier de briques II"
+short_label = "Briques II"
+tooltip = "Atelier amélioré (Niv. 2) : transforme 1 Argile + 1 Eau en 1 Brique (4,4 s)."
+category = 1
+placement_mode = 0
+footprint = Vector2i(2, 2)
+buildable_directly = false
+building_tier = 2
+build_cost = {
+&"brick": 40,
+&"cut_stone": 15,
+&"bronze_ingot": 8
+}
+required_tech_id = &"advanced_workshops"
+input_items = {
+&"clay": 1,
+&"water": 1
+}
+output_items = {
+&"brick": 1
+}
+craft_time = 4.4
+max_input_storage = 18
+max_output_storage = 18
+worker_capacity = 3
+visual_style = &"brick_workshop"

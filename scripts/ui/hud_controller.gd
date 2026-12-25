@@ -1,0 +1,2961 @@
+class_name HudController
+extends CanvasLayer
+
+signal tool_selected(tool_id: StringName)
+signal inspector_closed()
+signal speed_selected(speed_scale: float)
+signal camera_recenter_requested()
+signal research_requested(tech_id: StringName)
+signal active_research_toggled(tech_id: StringName)
+signal monument_upgrade_requested()
+signal monument_focus_requested()
+signal alert_focus_requested(status_flag: int)
+signal building_upgrade_requested(building_id: int)
+signal building_cart_toggled(building_id: int, enabled: bool)
+signal building_pause_toggled(building_id: int, paused: bool)
+signal building_priority_changed(building_id: int, priority: int)
+signal building_duplicate_requested(building_id: int)
+signal building_delete_requested(building_id: int)
+signal building_delete_confirmed(building_id: int)
+signal victory_continue_requested()
+signal pause_menu_requested()
+signal pause_resume_requested()
+signal save_requested()
+signal load_requested()
+signal new_game_requested()
+signal main_menu_requested()
+signal quit_requested()
+
+const PAUSE_MENU_SCENE := preload("res://scenes/ui/pause_menu.tscn")
+
+const TOOL_SELECT: StringName = &"select"
+const TOOL_ROAD: StringName = &"road"
+const TOOL_PAVED_ROAD: StringName = &"paved_road"
+const TOOL_ROYAL_ROAD: StringName = &"royal_road"
+const TOOL_CLEAR: StringName = &"clear"
+const TOOL_ERASE: StringName = &"erase"
+
+const DOCK_CAT_ALL: StringName = &"all"
+const DOCK_CAT_ROADS: StringName = &"roads"
+const DOCK_CAT_EXTRACTION: StringName = &"extraction"
+const DOCK_CAT_PRODUCTION: StringName = &"production"
+const DOCK_CAT_LOGISTICS: StringName = &"logistics"
+const DOCK_CAT_ORDER: Array[StringName] = [
+	DOCK_CAT_ROADS,
+	DOCK_CAT_EXTRACTION,
+	DOCK_CAT_PRODUCTION,
+	DOCK_CAT_LOGISTICS,
+	DOCK_CAT_ALL,
+]
+const DOCK_CAT_LABELS: Dictionary = {
+	DOCK_CAT_ROADS: "Routes",
+	DOCK_CAT_EXTRACTION: "Extraction",
+	DOCK_CAT_PRODUCTION: "Ateliers",
+	DOCK_CAT_LOGISTICS: "Logistique",
+	DOCK_CAT_ALL: "Tout",
+}
+
+var active_tool: StringName = TOOL_SELECT
+var active_dock_category: StringName = DOCK_CAT_EXTRACTION
+var ordered_tool_ids: Array[StringName] = []
+
+var _registry: DataRegistry = null
+var _simulation: SimulationEngine = null
+
+var _top_bar_panel: PanelContainer
+var _monument_card: PanelContainer
+var _monument_body: VBoxContainer
+var _monument_collapse_btn: Button
+var _monument_collapsed: bool = false
+var _monument_thumb: TextureRect
+var _monument_tier_subtitle: Label
+var _monument_steps_hbox: HBoxContainer
+var _last_monument_delivered: int = -1
+var _last_monument_tier: int = -1
+var _stock_qty_cache: Dictionary = {} # StringName -> int
+
+var _top_title_label: Label
+var _top_reqs_flow: HFlowContainer
+var _top_progress_bar: ProgressBar
+var _global_stock_hbox: HBoxContainer
+var _pop_btn: Button
+var _pop_cache: Vector2i = Vector2i(-1, -1)
+var _ration_buff_panel: PanelContainer
+var _ration_buff_label: Label
+var _active_research_btn: Button
+var _upgrade_monument_btn: Button
+
+var _alerts_hbox: HBoxContainer
+var _alert_counts_cache: Array[int] = [-1, -1, -1, -1]
+var _pocket_panel: PanelContainer
+var _pocket_capacity_label: Label
+var _pocket_items_flow: HFlowContainer
+var _right_actions_vbox: VBoxContainer
+
+var _milestone_panel: PanelContainer
+var _milestone_label: Label
+var _milestone_timer: float = 0.0
+
+var _speed_buttons: Dictionary = {} # float -> Button
+var _research_toggle_btn: Button
+var _economy_toggle_btn: Button
+
+var _windows_layer: CanvasLayer = null
+var _tooltip_layer: CanvasLayer = null
+var _modal_layer: CanvasLayer = null
+var _research_backdrop: ColorRect = null
+var _help_backdrop: ColorRect = null
+
+var _research_panel: TechTreePanel
+var _economy_panel: PanelContainer
+var _economy_list_vbox: VBoxContainer
+var _help_panel: PanelContainer
+var _pause_menu: PauseMenu
+
+var _victory_backdrop: ColorRect
+var _victory_stats_label: Label
+var _victory_prod_label: Label
+
+var _delete_confirm_backdrop: ColorRect
+var _delete_confirm_label: Label
+var _pending_delete_building_id: int = -1
+
+var _tooltip_panel: PanelContainer
+var _tooltip_label: Label
+var _dock_cat_hbox: HBoxContainer
+var _dock_cat_buttons: Dictionary = {} # StringName -> Button
+var _row1_hbox: HBoxContainer
+var _row2_hbox: HBoxContainer
+var _tool_buttons: Dictionary = {} # StringName -> Button
+var _tool_meta: Dictionary = {} # StringName -> Dictionary
+var _known_unlocked_tools: Dictionary = {} # StringName -> bool
+var _newly_unlocked_flash: Dictionary = {} # StringName -> float
+var _flash_phase: float = 0.0
+var _monument_relocate_btn: Button = null
+
+var _inspector_panel: PanelContainer
+var _inspected_building_id: int = -1
+var _insp_title_label: Label
+var _insp_category_label: Label
+var _insp_status_label: Label
+var _insp_control_section: VBoxContainer
+var _insp_pause_btn: Button
+var _insp_priority_buttons: Dictionary = {} # int -> Button
+var _insp_prod_section: VBoxContainer
+var _insp_recipe_label: Label
+var _insp_cycle_label: Label
+var _insp_nominal_label: Label
+var _insp_cycle_bar: ProgressBar
+var _insp_stocks_label: Label
+var _insp_workers_label: Label
+var _insp_throughput_label: Label
+var _insp_buff_label: Label
+var _insp_actions_section: VBoxContainer
+var _insp_cart_btn: Button
+var _insp_upgrade_btn: Button
+var _insp_upgrade_cost_label: Label
+var _insp_quick_hbox: HBoxContainer
+var _insp_duplicate_btn: Button
+var _insp_delete_btn: Button
+
+var _icon_cache: Dictionary = {} # String -> ImageTexture
+
+const BOTTOM_MARGIN: float = 8.0
+const SIDE_MARGIN: float = 10.0
+const MINIMAP_DOCK_GAP: float = 10.0
+
+var _root_control: Control = null
+var _bottom_vbox: VBoxContainer = null
+var _dock_panel: PanelContainer = null
+var _minimap: Control = null
+var _minimap_raised: bool = false
+
+var _style_normal: StyleBoxFlat
+var _style_hover: StyleBoxFlat
+var _style_active: StyleBoxFlat
+var _style_erase_active: StyleBoxFlat
+var _style_locked: StyleBoxFlat
+var _style_gold_cta: StyleBoxFlat
+
+
+func _ready() -> void:
+	layer = 10
+	_init_styles()
+	_build_ui()
+
+
+func configure_from_simulation(sim: SimulationEngine) -> void:
+	_simulation = sim
+	_registry = sim.registry
+	_rebuild_toolbar()
+	sync_known_unlocked_tools()
+	if _research_panel != null:
+		_research_panel.bind(_simulation, _registry, Callable(self, "_get_item_icon"))
+	refresh_economy_and_locks()
+	refresh_research_panel()
+	set_active_tool(TOOL_SELECT)
+	set_speed_indicator(1.0)
+
+
+func update_player_inventory(inventory: Dictionary, capacity: int) -> void:
+	if _pocket_capacity_label == null or _pocket_items_flow == null:
+		return
+	var carried := 0
+	for amount in inventory.values():
+		carried += int(amount)
+	_pocket_capacity_label.text = "Poche : %d/%d" % [carried, capacity]
+	_pocket_items_flow.visible = carried > 0
+
+	for child in _pocket_items_flow.get_children():
+		_pocket_items_flow.remove_child(child)
+		child.queue_free()
+	if _registry == null:
+		return
+
+	for item_id in _registry.get_all_item_ids():
+		var amount := int(inventory.get(item_id, 0))
+		if amount <= 0:
+			continue
+		var item_data := _registry.get_item(item_id)
+		if item_data == null:
+			continue
+		var item_cell := HBoxContainer.new()
+		item_cell.add_theme_constant_override("separation", 3)
+		var icon := TextureRect.new()
+		icon.texture = _get_item_icon(item_data, 16)
+		icon.custom_minimum_size = Vector2(16, 16)
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		icon.tooltip_text = item_data.display_name
+		item_cell.add_child(icon)
+		var item_label := Label.new()
+		item_label.text = "%s × %d" % [item_data.get_name_for_quantity(amount), amount]
+		item_label.add_theme_color_override("font_color", Color(0.97, 0.91, 0.76))
+		item_label.add_theme_font_size_override("font_size", 11)
+		item_cell.add_child(item_label)
+		_pocket_items_flow.add_child(item_cell)
+
+
+func sync_known_unlocked_tools() -> void:
+	_known_unlocked_tools.clear()
+	_newly_unlocked_flash.clear()
+	if _simulation == null:
+		return
+	for tid in _tool_meta:
+		var req_tech: StringName = _tool_meta[tid]["required_tech"]
+		_known_unlocked_tools[tid] = _simulation.is_tech_unlocked(req_tech)
+
+
+func is_research_open() -> bool:
+	return _research_backdrop != null and _research_backdrop.visible
+
+
+func set_research_open(open: bool) -> void:
+	if _research_backdrop == null or _research_panel == null:
+		return
+	hide_floating_tooltip()
+	if open:
+		set_economy_open(false)
+		set_help_open(false)
+		_research_panel.visible = true
+		_research_panel.on_opened()
+		KemetTheme.animate_show(_research_backdrop, 0.16)
+	else:
+		_research_panel.on_closed()
+		_research_backdrop.visible = false
+		_research_panel.visible = false
+
+
+func is_economy_open() -> bool:
+	return _economy_panel != null and _economy_panel.visible
+
+
+func set_economy_open(open: bool) -> void:
+	if _economy_panel == null:
+		return
+	hide_floating_tooltip()
+	if open:
+		set_research_open(false)
+		set_help_open(false)
+		refresh_economy_panel()
+		KemetTheme.animate_show(_economy_panel, 0.16)
+	else:
+		_economy_panel.visible = false
+	if _alerts_hbox != null:
+		_alerts_hbox.visible = not open and _alerts_hbox.get_child_count() > 0
+
+
+func is_help_open() -> bool:
+	return _help_backdrop != null and _help_backdrop.visible
+
+
+func set_help_open(open: bool) -> void:
+	if _help_backdrop == null or _help_panel == null:
+		return
+	hide_floating_tooltip()
+	if open:
+		set_research_open(false)
+		set_economy_open(false)
+		_help_panel.visible = true
+		KemetTheme.animate_show(_help_backdrop, 0.16)
+	else:
+		_help_backdrop.visible = false
+		_help_panel.visible = false
+
+
+func is_delete_confirm_open() -> bool:
+	return _delete_confirm_backdrop != null and _delete_confirm_backdrop.visible
+
+
+func is_any_modal_open() -> bool:
+	return is_research_open() or is_help_open() or is_pause_menu_open() or is_delete_confirm_open() or is_victory_open()
+
+
+func is_pointer_over_ui(screen_pos: Vector2) -> bool:
+	if is_any_modal_open():
+		return true
+	var vp := get_viewport()
+	if vp != null:
+		var hovered := vp.gui_get_hovered_control()
+		if hovered != null and hovered.is_visible_in_tree():
+			return true
+	var panels: Array[Control] = [
+		_top_bar_panel,
+		_monument_card,
+		_right_actions_vbox,
+		_pocket_panel,
+		_alerts_hbox,
+		_research_panel,
+		_economy_panel,
+		_help_panel,
+		_inspector_panel,
+		_dock_panel,
+		_dock_cat_hbox,
+		_minimap,
+		_pause_menu,
+		_victory_backdrop,
+		_delete_confirm_backdrop,
+	]
+	for p in panels:
+		if p != null and p.is_visible_in_tree() and p.get_global_rect().has_point(screen_pos):
+			return true
+	return false
+
+
+func show_delete_confirmation(building: BuildingInstance, detail_fr: String) -> void:
+	if _delete_confirm_backdrop == null or building == null:
+		return
+	_pending_delete_building_id = building.id
+	_delete_confirm_label.text = "Voulez-vous vraiment supprimer « %s » ?\n%s" % [building.data.display_name, detail_fr]
+	_delete_confirm_backdrop.visible = true
+
+
+func hide_delete_confirmation() -> void:
+	_pending_delete_building_id = -1
+	if _delete_confirm_backdrop != null:
+		_delete_confirm_backdrop.visible = false
+
+
+func set_dock_category(cat_id: StringName) -> void:
+	if not DOCK_CAT_ORDER.has(cat_id):
+		cat_id = DOCK_CAT_EXTRACTION
+	var changed := (active_dock_category != cat_id)
+	active_dock_category = cat_id
+	_refresh_toolbar_styles()
+	if changed and _row1_hbox != null and _row1_hbox.is_inside_tree():
+		KemetTheme.animate_show(_row1_hbox, 0.14)
+	_queue_bottom_layout()
+
+
+func cycle_dock_category() -> void:
+	var idx := DOCK_CAT_ORDER.find(active_dock_category)
+	var nxt := DOCK_CAT_ORDER[(idx + 1) % DOCK_CAT_ORDER.size()]
+	set_dock_category(nxt)
+
+
+func is_pause_menu_open() -> bool:
+	return _pause_menu != null and _pause_menu.visible
+
+
+func open_pause_menu(has_unsaved_changes: bool) -> void:
+	if _pause_menu == null:
+		return
+	set_research_open(false)
+	set_economy_open(false)
+	set_help_open(false)
+	_pause_menu.open_menu(has_unsaved_changes)
+
+
+func close_pause_menu() -> void:
+	if _pause_menu != null:
+		_pause_menu.close_menu()
+
+
+func handle_pause_menu_escape() -> void:
+	if _pause_menu != null:
+		_pause_menu.handle_escape()
+
+
+func show_pause_feedback(message_fr: String, is_success: bool = true) -> void:
+	if _pause_menu != null:
+		_pause_menu.show_feedback(message_fr, is_success)
+
+
+func select_research_era(era: int) -> void:
+	if _research_panel != null:
+		_research_panel.scroll_to_era(clampi(era, 1, 4), true)
+
+
+func is_victory_open() -> bool:
+	return _victory_backdrop != null and _victory_backdrop.visible
+
+
+func show_victory_screen(summary: Dictionary) -> void:
+	if _victory_backdrop == null:
+		return
+	set_research_open(false)
+	set_economy_open(false)
+	close_pause_menu()
+
+	var secs := int(round(float(summary.get("playtime_sec", 0.0))))
+	var hours := secs / 3600
+	var mins := (secs % 3600) / 60
+	var rem_s := secs % 60
+	var time_str := "%dh %02dm %02ds" % [hours, mins, rem_s] if hours > 0 else "%02dm %02ds" % [mins, rem_s]
+
+	var unlocked_cnt := int(summary.get("unlocked_tech_count", 0))
+	var total_techs := int(summary.get("total_tech_count", 16))
+	var b_count := int(summary.get("building_count", 0))
+
+	_victory_stats_label.text = "Temps joué : %s   •   Technologies : %d / %d   •   Bâtiments : %d" % [
+		time_str, unlocked_cnt, total_techs, b_count
+	]
+
+	var prod: Dictionary = summary.get("lifetime_produced", {})
+	var key_items: Array[StringName] = [
+		DataRegistry.ITEM_BRICK,
+		DataRegistry.ITEM_CUT_STONE,
+		DataRegistry.ITEM_PAPYRUS_SCROLL,
+		DataRegistry.ITEM_RATION,
+		DataRegistry.ITEM_COPPER_INGOT,
+		DataRegistry.ITEM_BRONZE_INGOT,
+		DataRegistry.ITEM_GOLD_BAR,
+	]
+	var lines: PackedStringArray = []
+	for item_id in key_items:
+		var qty := int(prod.get(item_id, 0))
+		var nm := _registry.get_item_display_name_for_qty(item_id, qty) if _registry != null else String(item_id)
+		lines.append("• %s : %d" % [nm, qty])
+	_victory_prod_label.text = "\n".join(lines)
+	_victory_backdrop.visible = true
+
+
+func hide_victory_screen() -> void:
+	if _victory_backdrop != null:
+		_victory_backdrop.visible = false
+
+
+func _rebuild_toolbar() -> void:
+	if _row1_hbox == null or _row2_hbox == null or _registry == null:
+		return
+
+	for c in _row1_hbox.get_children():
+		c.queue_free()
+	for c in _row2_hbox.get_children():
+		c.queue_free()
+	_tool_buttons.clear()
+	_tool_meta.clear()
+	ordered_tool_ids.clear()
+	_monument_relocate_btn = null
+
+	# --- CATALOG CARDS (filtered by active category tab) ---
+	_register_tool_btn(_row1_hbox, TOOL_ROAD, "Terre", "Route en terre", "Route en terre battue — Gratuite. Glissez pour tracer.", &"road", {}, &"", "2")
+	ordered_tool_ids.append(TOOL_ROAD)
+
+	var paved_cost := _registry.get_road_build_cost(WorldGrid.ROAD_PAVED)
+	var paved_tech := _registry.get_required_tech_for_road(WorldGrid.ROAD_PAVED)
+	_register_tool_btn(_row1_hbox, TOOL_PAVED_ROAD, "Pavée", "Route pavée", "Vitesse ×1,75. Posable directement sur une route en terre.", &"paved_road", paved_cost, paved_tech, "3")
+	ordered_tool_ids.append(TOOL_PAVED_ROAD)
+
+	var royal_cost := _registry.get_road_build_cost(WorldGrid.ROAD_ROYAL)
+	var royal_tech := _registry.get_required_tech_for_road(WorldGrid.ROAD_ROYAL)
+	_register_tool_btn(_row1_hbox, TOOL_ROYAL_ROAD, "Royale", "Route royale", "Vitesse ×2,30. Posable sur une route en terre ou pavée.", &"royal_road", royal_cost, royal_tech, "4")
+	ordered_tool_ids.append(TOOL_ROYAL_ROAD)
+
+	for b_id in _get_building_ids_by_category([
+		BuildingData.Category.EXTRACTION,
+		BuildingData.Category.PRODUCTION,
+		BuildingData.Category.STORAGE,
+		BuildingData.Category.HOUSING,
+		BuildingData.Category.EXPLORATION,
+	]):
+		var bd := _registry.get_building(b_id)
+		var short_txt := _compact_button_name(bd)
+		_register_tool_btn(_row1_hbox, bd.id, short_txt, bd.display_name, bd.tooltip, bd.visual_style, bd.build_cost, bd.required_tech_id, "")
+		ordered_tool_ids.append(bd.id)
+
+	var mon_data := _registry.get_monument_data(DataRegistry.BUILDING_MASTABA)
+	if mon_data != null:
+		_monument_relocate_btn = _register_tool_btn(_row1_hbox, mon_data.id, "Chantier", mon_data.display_name, mon_data.tooltip, mon_data.visual_style, {}, &"", "M")
+		_monument_relocate_btn.visible = false
+
+	# --- ALWAYS-AVAILABLE UTILITY TOOLS (Right side of catalog tray) ---
+	_register_tool_btn(_row2_hbox, TOOL_SELECT, "Sélection", "Sélection", "Cliquez sur un bâtiment pour l'inspecter (Échap).", &"select", {}, &"", "1")
+	ordered_tool_ids.insert(0, TOOL_SELECT)
+
+	_register_tool_btn(_row2_hbox, TOOL_CLEAR, "Défricher", "Défricher", "Enlève palmiers, rochers, broussailles et débris antiques.", &"clear", {}, &"", "C")
+	ordered_tool_ids.append(TOOL_CLEAR)
+
+	_register_tool_btn(_row2_hbox, TOOL_ERASE, "Supprimer", "Supprimer", "Efface routes et bâtiments (remboursement 100 %, ou clic droit).", &"erase", {}, &"", "0")
+	ordered_tool_ids.append(TOOL_ERASE)
+
+
+func _get_building_ids_by_category(categories: Array) -> Array[StringName]:
+	var result: Array[StringName] = []
+	for b_id in _registry.get_all_building_ids():
+		var bd := _registry.get_building(b_id)
+		if bd != null and bd.buildable_directly and categories.has(bd.category):
+			result.append(b_id)
+	return result
+
+
+func _compact_button_name(bd: BuildingData) -> String:
+	match bd.id:
+		DataRegistry.BUILDING_CLAY_EXTRACTOR:
+			return "Argile"
+		DataRegistry.BUILDING_WATER_PUMP:
+			return "Eau"
+		DataRegistry.BUILDING_REED_HARVESTER:
+			return "Roseaux"
+		DataRegistry.BUILDING_LIMESTONE_QUARRY:
+			return "Calcaire"
+		DataRegistry.BUILDING_WHEAT_FIELD:
+			return "Blé"
+		DataRegistry.BUILDING_COPPER_MINE:
+			return "Cuivre"
+		DataRegistry.BUILDING_TIN_MINE:
+			return "Étain"
+		DataRegistry.BUILDING_GOLD_MINE:
+			return "Or"
+		DataRegistry.BUILDING_COPPER_SMELTER:
+			return "F. Cuivre"
+		DataRegistry.BUILDING_BRONZE_FOUNDRY:
+			return "F. Bronze"
+		DataRegistry.BUILDING_GOLD_REFINERY:
+			return "Raff. Or"
+		DataRegistry.BUILDING_SURVEY_OBELISK:
+			return "Obélisque"
+	return bd.short_label
+
+
+func _process(delta: float) -> void:
+	if _simulation != null:
+		refresh_population_pill()
+	if _milestone_timer > 0.0:
+		_milestone_timer = maxf(0.0, _milestone_timer - delta)
+		if _milestone_timer <= 0.0:
+			_milestone_panel.visible = false
+		elif _milestone_timer < 0.8:
+			_milestone_panel.modulate.a = _milestone_timer / 0.8
+		else:
+			_milestone_panel.modulate.a = 1.0
+
+	if not _newly_unlocked_flash.is_empty():
+		_flash_phase += delta * 6.5
+		var expired: Array[StringName] = []
+		var flash_a := 0.5 + 0.5 * sin(_flash_phase)
+		for tid in _newly_unlocked_flash:
+			var rem := float(_newly_unlocked_flash[tid]) - delta
+			if rem <= 0.0:
+				expired.append(tid)
+			else:
+				_newly_unlocked_flash[tid] = rem
+				if _tool_buttons.has(tid) and tid != active_tool:
+					var btn: Button = _tool_buttons[tid]
+					if btn is BuildCard:
+						(btn as BuildCard).set_card_state(false, false, (btn as BuildCard).is_unaffordable_card, flash_a)
+		for tid in expired:
+			_newly_unlocked_flash.erase(tid)
+		if not expired.is_empty():
+			_refresh_toolbar_styles()
+
+
+func set_active_tool(tool_id: StringName) -> void:
+	active_tool = tool_id
+	_newly_unlocked_flash.erase(tool_id)
+	_refresh_toolbar_styles()
+
+
+func refresh_population_pill() -> void:
+	if _pop_btn == null or _simulation == null:
+		return
+	var snap := _simulation.get_population_snapshot()
+	var active := int(snap["active"])
+	var total := int(snap["total"])
+	var cur := Vector2i(active, total)
+	if cur == _pop_cache:
+		return
+	var increased := _pop_cache.y >= 0 and total > _pop_cache.y
+	_pop_cache = cur
+	_pop_btn.text = "Ouvriers %d/%d" % [active, total]
+	var at_cap := active >= total and total > 0
+	var bg := KemetTheme.TERRACOTTA_DARK if at_cap else KemetTheme.LAPIS_BASE
+	var bd := KemetTheme.TERRACOTTA if at_cap else KemetTheme.GOLD_DIM
+	var tc := KemetTheme.IVORY_LIGHT if at_cap else KemetTheme.TEXT_ON_LAPIS
+	_pop_btn.add_theme_stylebox_override("normal", KemetTheme.make_box(bg, bd, 8, 1, 10, 4, 0))
+	_pop_btn.add_theme_stylebox_override("hover", KemetTheme.make_box(bg.lightened(0.12), KemetTheme.GOLD_BRIGHT, 8, 1, 10, 4, 0))
+	_pop_btn.add_theme_color_override("font_color", tc)
+	_pop_btn.tooltip_text = "Population d'ouvriers : %d actifs / %d disponibles\n(Camp royal : %d • Habitations : %d • Demande : %d)\nCliquez pour poser une Maison d'ouvriers (+6)." % [
+		active, total, int(snap["base"]), int(snap["housing"]), int(snap["demand"]),
+	]
+	if increased:
+		KemetTheme.pulse_node(_pop_btn, 1.08, KemetTheme.GOLD_BRIGHT)
+
+
+func set_speed_indicator(speed_scale: float) -> void:
+	for s_key in _speed_buttons:
+		var btn: Button = _speed_buttons[s_key]
+		var is_sel: bool = is_equal_approx(float(s_key), speed_scale)
+		btn.theme_type_variation = &"SpeedBtnActive" if is_sel else &"SpeedBtn"
+
+
+func refresh_economy_and_locks() -> void:
+	if _simulation == null or _registry == null:
+		return
+
+	# Update top global stock strip with hand-painted icons, detailed tooltips, and delta pulse.
+	if _global_stock_hbox != null:
+		for c in _global_stock_hbox.get_children():
+			c.queue_free()
+
+		var econ_snap: Dictionary = _simulation.get_global_economy_snapshot()
+		for item_id in _registry.get_global_stock_item_ids():
+			var item_data := _registry.get_item(item_id)
+			var qty := _simulation.get_global_stock(item_id)
+			var prev_qty: int = int(_stock_qty_cache.get(item_id, qty))
+			_stock_qty_cache[item_id] = qty
+			var entry: Dictionary = econ_snap.get(item_id, {})
+			var rate_pm := float(entry.get("actual_per_min", 0.0))
+			var nom_pm := float(entry.get("nominal_per_min", 0.0))
+
+			var cell := HBoxContainer.new()
+			cell.add_theme_constant_override("separation", 5)
+			cell.mouse_filter = Control.MOUSE_FILTER_STOP
+			cell.tooltip_text = "%s\nEn stock : %d\nDébit : ~%.1f / min (cap. %.1f / min)" % [item_data.display_name, qty, rate_pm, nom_pm]
+
+			var ic := TextureRect.new()
+			ic.texture = _get_item_icon(item_data, 20)
+			ic.custom_minimum_size = Vector2(20, 20)
+			ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cell.add_child(ic)
+
+			var val := Label.new()
+			val.text = "%d" % qty
+			val.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS if qty > 0 else Color(0.55, 0.64, 0.72, 0.80))
+			val.add_theme_font_size_override("font_size", 14)
+			val.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cell.add_child(val)
+			_global_stock_hbox.add_child(cell)
+
+			if qty > prev_qty:
+				KemetTheme.pulse_node(val, 1.18, KemetTheme.GOLD_BRIGHT)
+
+	# Live Population counter pill.
+	refresh_population_pill()
+
+	# Ration buff indicator pill.
+	if _ration_buff_panel != null:
+		var buff_on := _simulation.is_ration_buff_active()
+		_ration_buff_panel.visible = buff_on
+		if buff_on:
+			var pct := int(round(_simulation.get_effective_ration_speed_bonus() * 100.0))
+			_ration_buff_label.text = "✦ Pain & Bière +%d%% (%.0fs)" % [pct, ceilf(_simulation.ration_buff_timer)]
+
+	# Research button badge showing how many techs are affordable right now.
+	if _research_toggle_btn != null:
+		var avail := _simulation.get_affordable_tech_count()
+		if avail > 0:
+			_research_toggle_btn.text = "Recherche (%d)" % avail
+			_research_toggle_btn.theme_type_variation = &"GoldAction"
+		else:
+			_research_toggle_btn.text = "Recherche"
+			_research_toggle_btn.theme_type_variation = &""
+
+	# Live Auto-Research compact status pill below alerts.
+	if _active_research_btn != null:
+		var act_tid := _simulation.active_research_id
+		if act_tid != &"" and not _simulation.is_tech_unlocked(act_tid):
+			var t_data := _registry.get_tech(act_tid)
+			var pct := int(round(_simulation.get_tech_progress_ratio(act_tid) * 100.0))
+			var nm := t_data.display_name if t_data != null else String(act_tid)
+			_active_research_btn.text = "✦ Recherche auto : %s — %d%%" % [nm, pct]
+			_active_research_btn.visible = true
+		else:
+			_active_research_btn.visible = false
+
+	_refresh_toolbar_styles()
+	if is_research_open():
+		refresh_research_panel()
+	if is_economy_open():
+		refresh_economy_panel()
+	refresh_alerts()
+
+
+func refresh_alerts() -> void:
+	if _alerts_hbox == null or _simulation == null:
+		return
+	var cnt_no_road := 0
+	var cnt_missing := 0
+	var cnt_blocked := 0
+	var cnt_depleted := 0
+	for b_id in _simulation.buildings:
+		var b: BuildingInstance = _simulation.buildings[b_id]
+		match b.status_flag:
+			BuildingInstance.StatusFlag.NO_ROAD:
+				cnt_no_road += 1
+			BuildingInstance.StatusFlag.MISSING_INPUTS:
+				cnt_missing += 1
+			BuildingInstance.StatusFlag.OUTPUT_FULL, BuildingInstance.StatusFlag.NO_ROUTE_TARGET:
+				cnt_blocked += 1
+			BuildingInstance.StatusFlag.DEPLETED:
+				cnt_depleted += 1
+
+	var next_counts: Array[int] = [cnt_no_road, cnt_missing, cnt_blocked, cnt_depleted]
+	if next_counts == _alert_counts_cache:
+		_alerts_hbox.visible = not is_economy_open() and (cnt_no_road + cnt_missing + cnt_blocked + cnt_depleted) > 0
+		return
+	_alert_counts_cache = next_counts
+
+	for c in _alerts_hbox.get_children():
+		c.queue_free()
+
+	if cnt_no_road > 0:
+		_add_alert_pill("⚠ %d sans route" % cnt_no_road, Color(0.46, 0.14, 0.12, 0.94), Color(0.96, 0.36, 0.28), BuildingInstance.StatusFlag.NO_ROAD)
+	if cnt_missing > 0:
+		_add_alert_pill("⏳ %d manque d'entrée" % cnt_missing, Color(0.42, 0.28, 0.10, 0.94), Color(0.96, 0.74, 0.28), BuildingInstance.StatusFlag.MISSING_INPUTS)
+	if cnt_blocked > 0:
+		_add_alert_pill("■ %d sortie bloquée" % cnt_blocked, Color(0.42, 0.21, 0.10, 0.94), Color(0.96, 0.52, 0.24), BuildingInstance.StatusFlag.OUTPUT_FULL)
+	if cnt_depleted > 0:
+		var dep_lbl := "⛏ %d gisement épuisé" % cnt_depleted if cnt_depleted == 1 else "⛏ %d gisements épuisés" % cnt_depleted
+		_add_alert_pill(dep_lbl, Color(0.36, 0.23, 0.11, 0.94), Color(0.94, 0.64, 0.26), BuildingInstance.StatusFlag.DEPLETED)
+
+	_alerts_hbox.visible = not is_economy_open() and (cnt_no_road + cnt_missing + cnt_blocked + cnt_depleted) > 0
+
+
+func _add_alert_pill(label_txt: String, bg_col: Color, border_col: Color, flag_val: int) -> void:
+	var btn := Button.new()
+	btn.text = label_txt
+	btn.tooltip_text = "Cliquez pour centrer la caméra sur le bâtiment concerné."
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", 11)
+	btn.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
+	var st := KemetTheme.make_box(bg_col, border_col, 9, 2, 10, 4, 5, Vector2(0, 2))
+	var st_hov := KemetTheme.make_box(bg_col.lightened(0.14), KemetTheme.GOLD_BRIGHT, 9, 2, 10, 4, 7, Vector2(0, 3))
+	btn.add_theme_stylebox_override("normal", st)
+	btn.add_theme_stylebox_override("hover", st_hov)
+	btn.add_theme_stylebox_override("pressed", st_hov)
+	KemetTheme.bind_button_feel(btn)
+	btn.pressed.connect(func() -> void:
+		alert_focus_requested.emit(flag_val)
+	)
+	_alerts_hbox.add_child(btn)
+
+
+func _tool_matches_dock_category(tid: StringName, cat_id: StringName) -> bool:
+	if tid == TOOL_SELECT or tid == TOOL_CLEAR or tid == TOOL_ERASE:
+		return true
+	if cat_id == DOCK_CAT_ALL:
+		return true
+	if tid == TOOL_ROAD or tid == TOOL_PAVED_ROAD or tid == TOOL_ROYAL_ROAD:
+		return cat_id == DOCK_CAT_ROADS
+	var bd := _registry.get_building(tid) if _registry != null else null
+	if bd == null:
+		return false
+	match bd.category:
+		BuildingData.Category.EXTRACTION:
+			return cat_id == DOCK_CAT_EXTRACTION
+		BuildingData.Category.PRODUCTION:
+			return cat_id == DOCK_CAT_PRODUCTION
+		BuildingData.Category.STORAGE, BuildingData.Category.EXPLORATION, BuildingData.Category.HOUSING:
+			return cat_id == DOCK_CAT_LOGISTICS
+	return false
+
+
+func _refresh_dock_category_tabs() -> void:
+	for cat_id in _dock_cat_buttons:
+		var tab: Button = _dock_cat_buttons[cat_id]
+		var is_sel: bool = (cat_id == active_dock_category)
+		var has_new := false
+		if cat_id != DOCK_CAT_ALL:
+			for tid in _newly_unlocked_flash:
+				if _tool_matches_dock_category(tid, cat_id):
+					has_new = true
+					break
+		var base_lbl := str(DOCK_CAT_LABELS.get(cat_id, String(cat_id)))
+		tab.text = ("★ " + base_lbl) if (has_new and not is_sel) else base_lbl
+		tab.theme_type_variation = &"IvoryTabActive" if is_sel else &"LapisTab"
+
+
+func _refresh_toolbar_styles() -> void:
+	if _simulation == null:
+		return
+	for tid in _tool_buttons:
+		var btn: Button = _tool_buttons[tid]
+		if btn == _monument_relocate_btn:
+			continue
+		var meta: Dictionary = _tool_meta[tid]
+		var req_tech: StringName = meta["required_tech"]
+		var cost: Dictionary = meta["cost"]
+		var unlocked := _simulation.is_tech_unlocked(req_tech)
+		var affordable := _simulation.can_afford(cost)
+		var is_sel: bool = (tid == active_tool)
+
+		var was_known: bool = bool(_known_unlocked_tools.get(tid, false))
+		if unlocked and not was_known and req_tech != &"":
+			_newly_unlocked_flash[tid] = 6.0
+		_known_unlocked_tools[tid] = unlocked
+
+		var show_btn := unlocked and _tool_matches_dock_category(tid, active_dock_category)
+		btn.visible = show_btn
+		if not show_btn:
+			continue
+
+		if btn is BuildCard:
+			var flash_a := 0.8 if (_newly_unlocked_flash.has(tid) and not is_sel) else 0.0
+			(btn as BuildCard).set_card_state(is_sel, not unlocked, not affordable, flash_a)
+
+	_refresh_dock_category_tabs()
+	_queue_bottom_layout()
+
+
+func is_tool_button_visible(tool_id: StringName) -> bool:
+	if not _tool_buttons.has(tool_id):
+		return false
+	return (_tool_buttons[tool_id] as Button).visible
+
+
+func refresh_economy_panel() -> void:
+	if _economy_list_vbox == null or _simulation == null or _registry == null:
+		return
+
+	for c in _economy_list_vbox.get_children():
+		c.queue_free()
+
+	var stats := _simulation.get_global_economy_snapshot()
+	var finished_ids: Array[StringName] = []
+	var raw_ids: Array[StringName] = []
+	for item_id in _registry.get_all_item_ids():
+		var item_data := _registry.get_item(item_id)
+		if item_data != null and item_data.contributes_to_global_stock:
+			finished_ids.append(item_id)
+		else:
+			raw_ids.append(item_id)
+
+	_economy_list_vbox.add_child(_make_section_header("Ressources transformées (Stock global)"))
+	for item_id in finished_ids:
+		_add_economy_stat_row(item_id, stats[item_id], true)
+
+	_economy_list_vbox.add_child(_make_section_divider())
+	_economy_list_vbox.add_child(_make_section_header("Matières premières"))
+	for item_id in raw_ids:
+		_add_economy_stat_row(item_id, stats[item_id], false)
+
+
+func _add_economy_stat_row(item_id: StringName, entry: Dictionary, show_stock: bool) -> void:
+	var item_data := _registry.get_item(item_id)
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 8)
+	_economy_list_vbox.add_child(hbox)
+
+	var ic := TextureRect.new()
+	ic.texture = _get_item_icon(item_data, 16)
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	hbox.add_child(ic)
+
+	var name_lbl := Label.new()
+	name_lbl.text = item_data.display_name_plural if (item_data != null and not item_data.display_name_plural.is_empty()) else _registry.get_item_display_name(item_id)
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_lbl.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82))
+	name_lbl.add_theme_font_size_override("font_size", 12)
+	hbox.add_child(name_lbl)
+
+	var actual := float(entry["actual_per_min"])
+	var nominal := float(entry["nominal_per_min"])
+	var count := int(entry["producer_count"])
+
+	var rate_lbl := Label.new()
+	rate_lbl.text = "~%.1f / min (cap. %.1f)" % [actual, nominal]
+	rate_lbl.add_theme_color_override("font_color", Color(0.98, 0.82, 0.36) if actual > 0.05 else Color(0.68, 0.62, 0.52))
+	rate_lbl.add_theme_font_size_override("font_size", 12)
+	hbox.add_child(rate_lbl)
+
+	var meta_lbl := Label.new()
+	if show_stock:
+		meta_lbl.text = "[%dx | stock %d]" % [count, int(entry["stock"])]
+	else:
+		meta_lbl.text = "[%dx]" % count
+	meta_lbl.custom_minimum_size = Vector2(92 if show_stock else 36, 0)
+	meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	meta_lbl.add_theme_color_override("font_color", Color(0.78, 0.72, 0.58))
+	meta_lbl.add_theme_font_size_override("font_size", 11)
+	hbox.add_child(meta_lbl)
+
+
+func refresh_research_panel() -> void:
+	if _research_panel == null or _simulation == null or _registry == null:
+		return
+	_research_panel.refresh()
+
+
+func update_monument_progress(snapshot: Dictionary, registry: DataRegistry) -> void:
+	if _top_title_label == null:
+		return
+
+	var mon_name := str(snapshot.get("monument_name_fr", "Mastaba"))
+	var mon_id := StringName(snapshot.get("monument_id", DataRegistry.BUILDING_MASTABA))
+	var tier := int(snapshot["tier"])
+	var max_tier := int(snapshot["max_tier"])
+	var tier_name_fr := str(snapshot["tier_name_fr"])
+	var is_complete := bool(snapshot["is_complete"])
+	var is_placed := bool(snapshot["is_placed"])
+	var can_upgrade := bool(snapshot.get("can_upgrade", false))
+	var next_name := str(snapshot.get("next_monument_name_fr", "Pyramide à degrés"))
+	var ratio := float(snapshot["progress_ratio"])
+	var total_deliv := int(snapshot.get("total_delivered", 0))
+	var delivered_items: Dictionary = snapshot["delivered_items"]
+	var current_reqs: Dictionary = snapshot["current_requirements"]
+
+	if _monument_thumb != null:
+		var mon_tex := AssetLibrary.get_building_sprite(mon_id)
+		if mon_tex != null:
+			_monument_thumb.texture = mon_tex
+
+	_top_title_label.text = mon_name
+	var romans: Array[String] = ["I", "II", "III", "IV"]
+	if _monument_tier_subtitle != null:
+		if is_complete:
+			var done_word := "Achevée !" if mon_name.contains("Pyramide") else "Achevé !"
+			_monument_tier_subtitle.text = "✦ %s (%d matériaux)" % [done_word, total_deliv]
+		else:
+			var next_tier := mini(tier + 1, max_tier)
+			var rom: String = romans[clampi(next_tier - 1, 0, romans.size() - 1)]
+			_monument_tier_subtitle.text = "%s — %s" % [rom, tier_name_fr]
+
+	# Step medallions (I / II / III)
+	if _monument_steps_hbox != null:
+		for c in _monument_steps_hbox.get_children():
+			c.queue_free()
+		for i in range(1, max_tier + 1):
+			var done_step := i <= tier or is_complete
+			var cur_step := (i == tier + 1) and not is_complete
+			var badge := PanelContainer.new()
+			var bg_c := KemetTheme.GOLD_BASE if done_step else (KemetTheme.LAPIS_BASE if cur_step else KemetTheme.IVORY_MUTED)
+			var bd_c := KemetTheme.GOLD_BRIGHT if (done_step or cur_step) else KemetTheme.IVORY_SHADOW
+			badge.add_theme_stylebox_override("panel", KemetTheme.make_box(bg_c, bd_c, 6, 1, 6, 1, 0))
+			var bl := Label.new()
+			bl.text = romans[clampi(i - 1, 0, romans.size() - 1)]
+			bl.add_theme_font_size_override("font_size", 10)
+			bl.add_theme_color_override("font_color", KemetTheme.LAPIS_DARK if done_step else (KemetTheme.GOLD_BRIGHT if cur_step else KemetTheme.TEXT_ON_IVORY_MUTED))
+			badge.add_child(bl)
+			_monument_steps_hbox.add_child(badge)
+
+	_top_progress_bar.max_value = 100.0
+	var target_val := clampf(ratio * 100.0, 0.0, 100.0)
+	if _top_progress_bar.is_inside_tree() and absf(_top_progress_bar.value - target_val) > 0.2:
+		var tw := _top_progress_bar.create_tween()
+		tw.tween_property(_top_progress_bar, "value", target_val, 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	else:
+		_top_progress_bar.value = target_val
+
+	# Subtle delivery pulse & strong tier-up celebration!
+	if _last_monument_tier >= 0 and tier > _last_monument_tier:
+		KemetTheme.pulse_node(_monument_card, 1.05, KemetTheme.GOLD_BRIGHT)
+	elif _last_monument_delivered >= 0 and total_deliv > _last_monument_delivered:
+		KemetTheme.pulse_node(_top_progress_bar, 1.03, KemetTheme.GOLD_BRIGHT)
+	_last_monument_delivered = total_deliv
+	_last_monument_tier = tier
+
+	for child in _top_reqs_flow.get_children():
+		child.queue_free()
+
+	if is_complete:
+		var done_lbl := Label.new()
+		done_lbl.text = "Monument terminé — %d matériaux livrés" % total_deliv
+		done_lbl.add_theme_color_override("font_color", KemetTheme.SUCCESS)
+		done_lbl.add_theme_font_size_override("font_size", 12)
+		_top_reqs_flow.add_child(done_lbl)
+	else:
+		for key in current_reqs:
+			var item_id := StringName(key)
+			var req_qty := int(current_reqs[key])
+			var have_qty := int(delivered_items.get(item_id, 0))
+			var item_data := registry.get_item(item_id)
+			var item_name := registry.get_item_display_name_for_qty(item_id, req_qty)
+
+			var pill := HBoxContainer.new()
+			pill.add_theme_constant_override("separation", 4)
+			var icon_rect := TextureRect.new()
+			icon_rect.texture = _get_item_icon(item_data, 16)
+			icon_rect.custom_minimum_size = Vector2(16, 16)
+			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+			pill.add_child(icon_rect)
+
+			var lbl := Label.new()
+			lbl.text = "%s %d/%d" % [item_name, mini(have_qty, req_qty), req_qty]
+			var met := have_qty >= req_qty
+			lbl.add_theme_color_override("font_color", KemetTheme.SUCCESS if met else KemetTheme.TEXT_ON_IVORY)
+			lbl.add_theme_font_size_override("font_size", 12)
+			pill.add_child(lbl)
+			_top_reqs_flow.add_child(pill)
+
+	if _upgrade_monument_btn != null:
+		_upgrade_monument_btn.visible = can_upgrade
+		if can_upgrade:
+			_upgrade_monument_btn.text = "✦ Construire : %s" % next_name
+
+	if _monument_relocate_btn != null:
+		_monument_relocate_btn.visible = not is_placed
+
+
+func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> void:
+	if _inspector_panel == null:
+		return
+	if snapshot.is_empty():
+		_inspected_building_id = -1
+		_inspector_panel.visible = false
+		return
+
+	_inspector_panel.visible = true
+	var b: BuildingInstance = snapshot["building"]
+	var b_data := b.data
+	_inspected_building_id = b.id
+
+	var storage_mult := float(snapshot.get("storage_multiplier", 1.0))
+	var prod_speed_mult := float(snapshot.get("production_speed_multiplier", 1.0))
+
+	_insp_title_label.text = b_data.display_name
+	_insp_category_label.text = b_data.get_category_label_fr() + (" • Niv. %d" % b_data.building_tier if b_data.building_tier >= 2 else "")
+
+	var status_txt := b.get_status_label_fr()
+	if b.status_flag == BuildingInstance.StatusFlag.MISSING_INPUTS and not b.missing_input_items.is_empty():
+		var miss_names: PackedStringArray = []
+		for m_id in b.missing_input_items:
+			miss_names.append(registry.get_item_display_name(m_id))
+		status_txt = "En attente (%s)" % ", ".join(miss_names)
+	_insp_status_label.text = "État : %s" % status_txt
+
+	var status_col := Color(0.46, 0.88, 0.56)
+	match b.status_flag:
+		BuildingInstance.StatusFlag.NO_ROAD:
+			status_col = Color(0.96, 0.42, 0.36)
+		BuildingInstance.StatusFlag.MISSING_INPUTS, BuildingInstance.StatusFlag.NO_ROUTE_TARGET:
+			status_col = Color(0.96, 0.74, 0.32)
+		BuildingInstance.StatusFlag.OUTPUT_FULL:
+			status_col = Color(0.96, 0.56, 0.28)
+		BuildingInstance.StatusFlag.DEPLETED:
+			status_col = Color(0.96, 0.62, 0.26)
+		BuildingInstance.StatusFlag.PAUSED:
+			status_col = Color(0.56, 0.80, 0.98)
+		BuildingInstance.StatusFlag.UNDER_CONSTRUCTION:
+			status_col = Color(0.98, 0.82, 0.32)
+		BuildingInstance.StatusFlag.AWAITING_MATERIALS:
+			status_col = Color(0.96, 0.64, 0.26)
+		BuildingInstance.StatusFlag.NONE:
+			status_col = Color(0.46, 0.88, 0.56) if (b.is_working or b_data.category == BuildingData.Category.STORAGE or b_data.category == BuildingData.Category.MONUMENT or b_data.category == BuildingData.Category.EXPLORATION or b_data.category == BuildingData.Category.HOUSING) else Color(0.86, 0.82, 0.70)
+	_insp_status_label.add_theme_color_override("font_color", status_col)
+
+	# Pause & Priority controls (shown for all active buildings, hidden for finished monuments/obelisks).
+	var is_finished_site := (b_data.category == BuildingData.Category.MONUMENT and b.is_monument_complete()) or (b_data.category == BuildingData.Category.EXPLORATION and b.survey_completed)
+	if _insp_control_section != null:
+		_insp_control_section.visible = not is_finished_site
+		if not is_finished_site:
+			var is_paused_b := bool(snapshot.get("is_paused", b.is_paused))
+			var is_construction := b.is_under_construction or b_data.category == BuildingData.Category.MONUMENT or b_data.category == BuildingData.Category.EXPLORATION
+			if is_paused_b:
+				_insp_pause_btn.text = "▶ Reprendre la construction" if is_construction else "▶ Reprendre"
+				_insp_pause_btn.add_theme_stylebox_override("normal", _style_gold_cta)
+				_insp_pause_btn.add_theme_stylebox_override("hover", _style_active)
+				_insp_pause_btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.80))
+			else:
+				_insp_pause_btn.text = "⏸ Mettre en pause la construction" if is_construction else "⏸ Mettre en pause"
+				_insp_pause_btn.add_theme_stylebox_override("normal", _style_normal)
+				_insp_pause_btn.add_theme_stylebox_override("hover", _style_hover)
+				_insp_pause_btn.add_theme_color_override("font_color", Color(0.96, 0.91, 0.78))
+
+			var cur_prio := int(snapshot.get("priority", b.priority))
+			for p_key in _insp_priority_buttons:
+				var p_btn: Button = _insp_priority_buttons[p_key]
+				var p_val := int(p_key)
+				var is_sel := (p_val == cur_prio)
+				if is_sel:
+					if p_val == BuildingInstance.Priority.HIGH:
+						p_btn.add_theme_stylebox_override("normal", _style_gold_cta)
+						p_btn.add_theme_stylebox_override("hover", _style_gold_cta)
+						p_btn.add_theme_color_override("font_color", Color(1.0, 0.97, 0.82))
+					elif p_val == BuildingInstance.Priority.LOW:
+						p_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.24, 0.27, 0.32, 0.96), Color(0.62, 0.72, 0.84), 6, 6, 3))
+						p_btn.add_theme_stylebox_override("hover", _make_panel_style(Color(0.28, 0.31, 0.37, 0.96), Color(0.72, 0.82, 0.94), 6, 6, 3))
+						p_btn.add_theme_color_override("font_color", Color(0.88, 0.93, 0.98))
+					else:
+						p_btn.add_theme_stylebox_override("normal", _style_active)
+						p_btn.add_theme_stylebox_override("hover", _style_active)
+						p_btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.80))
+				else:
+					p_btn.add_theme_stylebox_override("normal", _style_normal)
+					p_btn.add_theme_stylebox_override("hover", _style_hover)
+					p_btn.add_theme_color_override("font_color", Color(0.84, 0.78, 0.66))
+
+	var has_production := not b.is_under_construction and (b_data.category == BuildingData.Category.EXTRACTION or b_data.category == BuildingData.Category.PRODUCTION)
+	_insp_prod_section.visible = has_production
+	if has_production:
+		_insp_recipe_label.text = "Recette : %s" % _format_recipe_fr(b_data, registry)
+		var eff_cycle := b_data.craft_time / maxf(prod_speed_mult, 0.01)
+		if prod_speed_mult > 1.001:
+			_insp_cycle_label.text = "Cycle : %.1f s (bonus +%d %%)" % [eff_cycle, int(round((prod_speed_mult - 1.0) * 100.0))]
+		else:
+			_insp_cycle_label.text = "Temps de cycle : %.1f s" % b_data.craft_time
+		var nom_parts: PackedStringArray = []
+		for key in b_data.output_items:
+			var item_id := StringName(key)
+			var rate := b_data.get_nominal_output_per_min(item_id, prod_speed_mult)
+			var nm := registry.get_item_display_name_for_qty(item_id, 2)
+			nom_parts.append("%.1f %s / min" % [rate, nm])
+		_insp_nominal_label.text = "Cadence nominale : %s" % ", ".join(nom_parts)
+		_insp_cycle_bar.value = b.work_progress * 100.0
+
+	var max_in := b.get_effective_max_input_storage(storage_mult)
+	var max_out := b.get_effective_max_output_storage(storage_mult)
+	var stock_lines: PackedStringArray = []
+	if b.is_under_construction:
+		if not b.is_construction_funded():
+			var fund_pct := int(round(b.get_construction_funding_ratio() * 100.0))
+			stock_lines.append("Fondations posées (%d %% financé) :" % fund_pct)
+			for key in b.construction_cost:
+				var item_id := StringName(key)
+				var req_q := int(b.construction_cost[key])
+				var paid_q := int(b.construction_paid.get(item_id, 0))
+				var nm := registry.get_item_display_name_for_qty(item_id, req_q)
+				stock_lines.append("• %s : %d / %d" % [nm, mini(paid_q, req_q), req_q])
+			stock_lines.append("• Les bâtisseurs commenceront dès que tous les matériaux seront réunis.")
+		else:
+			var c_pct := int(round(float(snapshot.get("construction_progress", b.construction_progress)) * 100.0))
+			stock_lines.append("Chantier en cours : %d %%" % c_pct)
+			stock_lines.append("• Des ouvriers bâtisseurs viennent ériger ce bâtiment automatiquement.")
+			if not b.road_connected:
+				stock_lines.append("• Astuce : reliez-le à une route pour qu'il démarre dès la fin des travaux.")
+	elif b_data.category == BuildingData.Category.STORAGE:
+		stock_lines.append("Capacité : %d par ressource" % max_in)
+		var stored_ids := b.get_stored_item_ids()
+		if stored_ids.is_empty():
+			stock_lines.append("• Aucun stock entreposé")
+		else:
+			for item_id in stored_ids:
+				var nm := registry.get_item_display_name(item_id)
+				stock_lines.append("• %s : %d / %d" % [nm, b.get_stored_count(item_id), max_in])
+	elif b_data.category == BuildingData.Category.HOUSING:
+		var provided := int(snapshot.get("housing_provided", 0))
+		if b.is_paused:
+			stock_lines.append("Habitation en pause (0 / +%d ouvriers)." % b_data.housing_capacity)
+		elif not b.road_connected:
+			stock_lines.append("Reliez cette habitation à une route pour loger +%d ouvriers." % b_data.housing_capacity)
+		else:
+			stock_lines.append("Logement actif : +%d ouvriers pour le réseau." % provided)
+		var pop_s: Dictionary = snapshot.get("population_snapshot", {})
+		if not pop_s.is_empty():
+			stock_lines.append("Camp royal : +%d • Habitations : +%d" % [int(pop_s["base"]), int(pop_s["housing"])])
+	elif b_data.category == BuildingData.Category.EXPLORATION:
+		var sec_names: Array = snapshot.get("survey_target_names_fr", [])
+		var sec_name := str(snapshot.get("survey_target_name_fr", "Secteur voisin"))
+		var ring := int(snapshot.get("survey_ring", 1))
+		var s_done := bool(snapshot.get("survey_completed", false))
+		var multi := sec_names.size() > 1
+		if s_done:
+			stock_lines.append("%s : %s" % ["Secteurs révélés" if multi else "Secteur révélé", sec_name])
+			stock_lines.append("• Prospection terminée ! Vous pouvez le garder comme repère ou le supprimer (remboursement 100 %).")
+		else:
+			var pct := int(round(float(snapshot.get("survey_progress_ratio", 0.0)) * 100.0))
+			stock_lines.append("%s : %s (Anneau %d)" % ["Secteurs ciblés" if multi else "Secteur ciblé", sec_name, ring])
+			stock_lines.append("Livraisons d'activation (%d %%) :" % pct)
+			for key in b.survey_requirements:
+				var item_id := StringName(key)
+				var req_q := int(b.survey_requirements[key])
+				var have_q := b.get_delivered_count(item_id)
+				var nm := registry.get_item_display_name_for_qty(item_id, req_q)
+				stock_lines.append("• %s : %d / %d" % [nm, mini(have_q, req_q), req_q])
+	elif b_data.category == BuildingData.Category.MONUMENT:
+		var reqs := b.get_current_tier_requirements()
+		if b.is_monument_complete():
+			stock_lines.append("Monument achevé !")
+			var final_reqs := b.get_monument_final_requirements()
+			var ordered_keys: Array[StringName] = []
+			for k in final_reqs:
+				ordered_keys.append(StringName(k))
+			for k in b.delivered_items:
+				var sn := StringName(k)
+				if not ordered_keys.has(sn):
+					ordered_keys.append(sn)
+			for item_id in ordered_keys:
+				var qty := b.get_delivered_count(item_id)
+				if qty <= 0 and not final_reqs.has(item_id):
+					continue
+				var item_res := registry.get_item(item_id)
+				var phrase := item_res.get_delivered_phrase_fr(qty) if item_res != null else ("%s livrés" % registry.get_item_display_name(item_id))
+				stock_lines.append("• %s : %d" % [phrase, qty])
+		else:
+			stock_lines.append("Objectifs du palier %d :" % (b.tier + 1))
+			for key in reqs:
+				var item_id := StringName(key)
+				var req_q := int(reqs[key])
+				var nm := registry.get_item_display_name_for_qty(item_id, req_q)
+				stock_lines.append("• %s : %d / %d" % [nm, mini(b.get_delivered_count(item_id), req_q), req_q])
+	else:
+		if not b_data.input_items.is_empty():
+			stock_lines.append("Entrées :")
+			for key in b_data.input_items:
+				var item_id := StringName(key)
+				var nm := registry.get_item_display_name(item_id)
+				stock_lines.append("  • %s : %d / %d" % [nm, b.get_input_count(item_id), max_in])
+		if not b_data.output_items.is_empty():
+			stock_lines.append("Sorties :")
+			for key in b_data.output_items:
+				var item_id := StringName(key)
+				var nm := registry.get_item_display_name(item_id)
+				stock_lines.append("  • %s : %d / %d" % [nm, b.get_output_count(item_id), max_out])
+		var dep_rem := int(snapshot.get("deposit_remaining", -1))
+		var dep_max := int(snapshot.get("deposit_max", -1))
+		if dep_rem >= 0:
+			if dep_rem == 0:
+				stock_lines.append("Gisement : Épuisé (terrain libéré)")
+			else:
+				var dep_pct := int(round(float(dep_rem) / float(maxi(1, dep_max)) * 100.0))
+				stock_lines.append("Gisement adjacent : %d / %d (%d %%)" % [dep_rem, dep_max, dep_pct])
+
+	_insp_stocks_label.text = "\n".join(stock_lines)
+
+	var active_w := int(snapshot["active_workers"])
+	var cap_w := int(snapshot["worker_capacity"])
+	var incoming_w := int(snapshot["incoming_workers"])
+	var throughput := float(snapshot["throughput_per_min"])
+	var using_carts := bool(snapshot.get("use_carts", false)) and bool(snapshot.get("carts_unlocked", false))
+	var unit_label := "Charrettes actives" if using_carts else "Ouvriers actifs"
+
+	if b.is_under_construction:
+		if not b.is_construction_funded():
+			_insp_workers_label.text = "Bâtisseurs : en attente de matériaux"
+			_insp_throughput_label.text = "Financement : %d %%" % int(round(b.get_construction_funding_ratio() * 100.0))
+		else:
+			var asg := int(snapshot.get("assigned_builders", 0))
+			var max_b := int(snapshot.get("max_builders", 2))
+			_insp_workers_label.text = "Bâtisseurs affectés : %d / %d" % [asg, max_b]
+			_insp_throughput_label.text = "Avancement : %d %%" % int(round(b.construction_progress * 100.0))
+	elif b_data.category == BuildingData.Category.MONUMENT or b_data.category == BuildingData.Category.EXPLORATION:
+		var is_finished := (b_data.category == BuildingData.Category.MONUMENT and b.is_monument_complete()) or (b_data.category == BuildingData.Category.EXPLORATION and b.survey_completed)
+		if is_finished:
+			_insp_workers_label.text = "Livraisons en approche : 0"
+			_insp_throughput_label.text = "Débit reçu : 0.0 / min"
+		else:
+			_insp_workers_label.text = "Livraisons en approche : %d" % incoming_w
+			_insp_throughput_label.text = "Débit reçu : ~%.1f / min" % throughput
+	elif b_data.category == BuildingData.Category.HOUSING:
+		var pop_s: Dictionary = snapshot.get("population_snapshot", {})
+		var act_p := int(pop_s.get("active", 0))
+		var tot_p := int(pop_s.get("total", 0))
+		var avail_p := int(pop_s.get("available", 0))
+		_insp_workers_label.text = "Main-d'œuvre : %d / %d actifs" % [act_p, tot_p]
+		_insp_throughput_label.text = "Ouvriers disponibles : %d" % avail_p
+	elif b_data.category == BuildingData.Category.STORAGE:
+		_insp_workers_label.text = "%s : %d / %d (entrants : %d)" % [unit_label, active_w, cap_w, incoming_w]
+		_insp_throughput_label.text = "Redistribution : ~%.1f / min" % throughput
+	else:
+		_insp_workers_label.text = "%s : %d / %d" % [unit_label, active_w, cap_w]
+		_insp_throughput_label.text = "Débit estimé : ~%.1f / min" % throughput
+
+	# Active worker & production speed bonuses line.
+	var bonuses: PackedStringArray = []
+	if bool(snapshot.get("ration_buff_active", false)):
+		var r_pct := int(round(float(snapshot.get("effective_ration_bonus", 0.5)) * 100.0))
+		bonuses.append("Pain & Bière +%d %%" % r_pct)
+	var tech_b := float(snapshot.get("tech_speed_bonus", 0.0))
+	if tech_b > 0.0:
+		bonuses.append("Chaussées +%d %%" % int(round(tech_b * 100.0)))
+	if bonuses.is_empty():
+		_insp_buff_label.text = "Bonus transport : aucun"
+		_insp_buff_label.add_theme_color_override("font_color", Color(0.72, 0.67, 0.58))
+	else:
+		_insp_buff_label.text = "Bonus transport : %s" % " • ".join(bonuses)
+		_insp_buff_label.add_theme_color_override("font_color", Color(0.99, 0.84, 0.34))
+
+	# Actions section: Cart toggle + Tier-2 workshop upgrade.
+	var carts_unlocked := bool(snapshot.get("carts_unlocked", false))
+	var show_cart := carts_unlocked and cap_w > 0
+	var upg_check: Dictionary = snapshot.get("upgrade_check", {})
+	var show_upgrade := bool(upg_check.get("has_upgrade", false))
+
+	_insp_actions_section.visible = show_cart or show_upgrade
+	if _insp_cart_btn != null:
+		_insp_cart_btn.visible = show_cart
+		if show_cart:
+			var cart_cap := int(snapshot.get("cart_capacity", 4))
+			if using_carts:
+				_insp_cart_btn.text = "Charrettes (%d/trajet) — Actives" % cart_cap
+				_insp_cart_btn.add_theme_stylebox_override("normal", _style_active)
+				_insp_cart_btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.78))
+			else:
+				_insp_cart_btn.text = "Utiliser des charrettes (%d/trajet)" % cart_cap
+				_insp_cart_btn.add_theme_stylebox_override("normal", _style_normal)
+				_insp_cart_btn.add_theme_color_override("font_color", Color(0.96, 0.91, 0.78))
+
+	if _insp_upgrade_btn != null:
+		_insp_upgrade_btn.visible = show_upgrade
+		_insp_upgrade_cost_label.visible = show_upgrade
+		if show_upgrade:
+			var unlocked_upg := bool(upg_check.get("unlocked", false))
+			var can_upg := bool(upg_check.get("ok", false))
+			var cost: Dictionary = upg_check.get("cost", {})
+			if not unlocked_upg:
+				_insp_upgrade_btn.text = "🔒 Améliorer (Niv. 2)"
+				_insp_upgrade_btn.disabled = true
+				_insp_upgrade_btn.add_theme_stylebox_override("disabled", _style_locked)
+				_insp_upgrade_cost_label.text = str(upg_check.get("reason_fr", ""))
+				_insp_upgrade_cost_label.add_theme_color_override("font_color", Color(0.88, 0.64, 0.34))
+			elif can_upg:
+				_insp_upgrade_btn.text = "⬆ Améliorer (Niv. 2)"
+				_insp_upgrade_btn.disabled = false
+				_insp_upgrade_btn.add_theme_stylebox_override("normal", _style_gold_cta)
+				_insp_upgrade_btn.add_theme_color_override("font_color", Color(1.0, 0.97, 0.84))
+				_insp_upgrade_cost_label.text = "Coût : %s" % (_simulation.format_cost_fr(cost) if _simulation != null else "")
+				_insp_upgrade_cost_label.add_theme_color_override("font_color", Color(0.50, 0.90, 0.60))
+			else:
+				_insp_upgrade_btn.text = "⬆ Améliorer (Niv. 2)"
+				_insp_upgrade_btn.disabled = true
+				_insp_upgrade_btn.add_theme_stylebox_override("disabled", _style_locked)
+				_insp_upgrade_cost_label.text = "Coût : %s" % (_simulation.format_cost_fr(cost) if _simulation != null else "")
+				_insp_upgrade_cost_label.add_theme_color_override("font_color", Color(0.96, 0.48, 0.40))
+
+	if _insp_quick_hbox != null:
+		var is_mon := b_data.category == BuildingData.Category.MONUMENT
+		_insp_quick_hbox.visible = not is_mon
+		if not is_mon:
+			var refund_str := _simulation.format_cost_fr(b_data.build_cost) if _simulation != null else ""
+			_insp_delete_btn.tooltip_text = "Supprimer ce bâtiment (remboursement 100 %% : %s)." % refund_str
+
+
+func _format_recipe_fr(b_data: BuildingData, registry: DataRegistry) -> String:
+	var in_parts: PackedStringArray = []
+	for key in b_data.input_items:
+		var item_id := StringName(key)
+		in_parts.append("%d %s" % [int(b_data.input_items[key]), registry.get_item_display_name(item_id)])
+
+	var out_parts: PackedStringArray = []
+	for key in b_data.output_items:
+		var item_id := StringName(key)
+		out_parts.append("%d %s" % [int(b_data.output_items[key]), registry.get_item_display_name(item_id)])
+
+	if in_parts.is_empty():
+		return "Extraction → %s" % " + ".join(out_parts)
+	return "%s → %s" % [" + ".join(in_parts), " + ".join(out_parts)]
+
+
+func show_toast(message_fr: String, duration: float = 3.2) -> void:
+	if _milestone_panel == null:
+		return
+	_milestone_label.text = message_fr
+	_milestone_panel.visible = true
+	_milestone_panel.modulate.a = 1.0
+	_milestone_timer = duration
+
+
+func show_tier_milestone(tier: int, tier_name_fr: String) -> void:
+	if tier >= 3:
+		show_toast("Palier %d atteint — %s !" % [tier, tier_name_fr], 4.2)
+	else:
+		show_toast("Palier %d atteint — %s !" % [tier, tier_name_fr], 3.8)
+
+
+func _init_styles() -> void:
+	_style_normal = KemetTheme.make_box(KemetTheme.LAPIS_BASE, KemetTheme.GOLD_DIM, 8, 2, 10, 6, 4, Vector2(0, 2))
+	_style_hover = KemetTheme.make_box(KemetTheme.LAPIS_LIGHT, KemetTheme.GOLD_BRIGHT, 8, 2, 10, 6, 6, Vector2(0, 3))
+	_style_active = KemetTheme.make_box(KemetTheme.GOLD_BASE, KemetTheme.GOLD_BRIGHT, 8, 2, 10, 6, 6, Vector2(0, 2))
+	_style_erase_active = KemetTheme.make_box(KemetTheme.TERRACOTTA_DARK, KemetTheme.CRIMSON, 8, 2, 10, 6, 6, Vector2(0, 2))
+	_style_locked = KemetTheme.make_box(Color(0.11, 0.16, 0.21, 0.78), Color(0.32, 0.36, 0.40, 0.65), 8, 1, 10, 6, 0)
+	_style_gold_cta = KemetTheme.make_box(KemetTheme.GOLD_BASE, KemetTheme.GOLD_BRIGHT, 9, 2, 12, 7, 6, Vector2(0, 2))
+
+
+func _build_ui() -> void:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = KemetTheme.get_theme()
+	add_child(root)
+	_root_control = root
+	root.resized.connect(_queue_bottom_layout)
+
+	# ==========================================================================
+	# 1. FULL-WIDTH TOP LAPIS-LAZULI BAR (KEMET | Resources | Workers | Speed)
+	# ==========================================================================
+	_top_bar_panel = PanelContainer.new()
+	_top_bar_panel.theme_type_variation = &"LapisBar"
+	_top_bar_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_top_bar_panel.offset_left = 12
+	_top_bar_panel.offset_right = -12
+	_top_bar_panel.offset_top = 8
+	_top_bar_panel.offset_bottom = 54
+	root.add_child(_top_bar_panel)
+
+	var top_hbox := HBoxContainer.new()
+	top_hbox.add_theme_constant_override("separation", 14)
+	top_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_top_bar_panel.add_child(top_hbox)
+
+	var brand_lbl := Label.new()
+	brand_lbl.text = "K E M E T"
+	brand_lbl.theme_type_variation = &"RegalTitle"
+	brand_lbl.add_theme_font_size_override("font_size", 18)
+	brand_lbl.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
+	top_hbox.add_child(brand_lbl)
+
+	_add_dock_separator(top_hbox)
+
+	_global_stock_hbox = HBoxContainer.new()
+	_global_stock_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_global_stock_hbox.add_theme_constant_override("separation", 14)
+	top_hbox.add_child(_global_stock_hbox)
+
+	_ration_buff_panel = PanelContainer.new()
+	_ration_buff_panel.visible = false
+	_ration_buff_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.TURQUOISE_DEEP, KemetTheme.GOLD_BRIGHT, 8, 1, 10, 3, 0))
+	top_hbox.add_child(_ration_buff_panel)
+
+	_ration_buff_label = Label.new()
+	_ration_buff_label.text = "✦ Pain & Bière +50%"
+	_ration_buff_label.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
+	_ration_buff_label.add_theme_font_size_override("font_size", 11)
+	_ration_buff_panel.add_child(_ration_buff_label)
+
+	_pop_btn = Button.new()
+	_pop_btn.text = "Ouvriers 0/10"
+	_pop_btn.add_theme_font_size_override("font_size", 13)
+	KemetTheme.bind_button_feel(_pop_btn)
+	_pop_btn.pressed.connect(func() -> void:
+		set_active_tool(DataRegistry.BUILDING_WORKER_HUT)
+		tool_selected.emit(DataRegistry.BUILDING_WORKER_HUT)
+	)
+	top_hbox.add_child(_pop_btn)
+
+	_add_dock_separator(top_hbox)
+
+	var spd_hbox := HBoxContainer.new()
+	spd_hbox.add_theme_constant_override("separation", 4)
+	top_hbox.add_child(spd_hbox)
+
+	for pair in [[0.0, "II"], [1.0, "×1"], [2.0, "×2"], [3.0, "×3"]]:
+		var spd: float = pair[0]
+		var lbl: String = pair[1]
+		var sbtn := Button.new()
+		sbtn.text = lbl
+		sbtn.theme_type_variation = &"SpeedBtn"
+		sbtn.tooltip_text = "Pause (Espace)" if spd == 0.0 else "Vitesse %s" % lbl
+		sbtn.add_theme_font_size_override("font_size", 13)
+		KemetTheme.bind_button_feel(sbtn)
+		sbtn.pressed.connect(func() -> void:
+			speed_selected.emit(spd)
+		)
+		spd_hbox.add_child(sbtn)
+		_speed_buttons[spd] = sbtn
+
+	var help_btn := Button.new()
+	help_btn.text = "?"
+	help_btn.theme_type_variation = &"SpeedBtn"
+	help_btn.tooltip_text = "Aide & raccourcis clavier (F1)"
+	help_btn.custom_minimum_size = Vector2(28, 0)
+	help_btn.add_theme_font_size_override("font_size", 13)
+	KemetTheme.bind_button_feel(help_btn)
+	help_btn.pressed.connect(func() -> void:
+		set_help_open(not is_help_open())
+	)
+	top_hbox.add_child(help_btn)
+
+	# ==========================================================================
+	# 2. TOP-LEFT: COMPACT ALERTS + PLAYER POCKET + AUTO-RESEARCH STATUS
+	# ==========================================================================
+	var left_stack := VBoxContainer.new()
+	left_stack.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	left_stack.offset_left = 12
+	left_stack.offset_top = 62
+	left_stack.add_theme_constant_override("separation", 6)
+	left_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(left_stack)
+
+	_alerts_hbox = HBoxContainer.new()
+	_alerts_hbox.visible = false
+	_alerts_hbox.add_theme_constant_override("separation", 6)
+	left_stack.add_child(_alerts_hbox)
+
+	_pocket_panel = PanelContainer.new()
+	_pocket_panel.theme_type_variation = &"LapisBar"
+	_pocket_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.LAPIS_DEEP, KemetTheme.GOLD_DIM, 10, 1, 12, 6, 6, Vector2(0, 2)))
+	_pocket_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_stack.add_child(_pocket_panel)
+
+	var pocket_content := VBoxContainer.new()
+	pocket_content.add_theme_constant_override("separation", 4)
+	_pocket_panel.add_child(pocket_content)
+
+	_pocket_capacity_label = Label.new()
+	_pocket_capacity_label.text = "Poche : 0/30"
+	_pocket_capacity_label.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	_pocket_capacity_label.add_theme_font_size_override("font_size", 12)
+	_pocket_capacity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pocket_content.add_child(_pocket_capacity_label)
+
+	_pocket_items_flow = HFlowContainer.new()
+	_pocket_items_flow.visible = false
+	_pocket_items_flow.custom_minimum_size.x = 260
+	_pocket_items_flow.add_theme_constant_override("h_separation", 8)
+	_pocket_items_flow.add_theme_constant_override("v_separation", 2)
+	_pocket_items_flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pocket_content.add_child(_pocket_items_flow)
+
+	_active_research_btn = Button.new()
+	_active_research_btn.visible = false
+	_active_research_btn.tooltip_text = "Cliquez pour ouvrir la Maison de Vie sur cette recherche (R)."
+	_active_research_btn.add_theme_font_size_override("font_size", 11)
+	_active_research_btn.add_theme_stylebox_override("normal", KemetTheme.make_box(KemetTheme.LAPIS_DEEP, KemetTheme.TURQUOISE, 9, 2, 10, 5, 5, Vector2(0, 2)))
+	_active_research_btn.add_theme_stylebox_override("hover", KemetTheme.make_box(KemetTheme.LAPIS_LIGHT, KemetTheme.GOLD_BRIGHT, 9, 2, 10, 5, 6, Vector2(0, 2)))
+	KemetTheme.bind_button_feel(_active_research_btn)
+	_active_research_btn.pressed.connect(func() -> void:
+		set_research_open(true)
+		if _simulation != null and _simulation.active_research_id != &"" and _research_panel != null:
+			_research_panel.call_deferred("scroll_to_tech", _simulation.active_research_id, true)
+	)
+	left_stack.add_child(_active_research_btn)
+
+	# ==========================================================================
+	# 3. TOP-RIGHT: IVORY COLLAPSIBLE MONUMENT PROGRESS CARD (Reference Layout!)
+	# ==========================================================================
+	_monument_card = PanelContainer.new()
+	_monument_card.theme_type_variation = &"IvoryCard"
+	_monument_card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_monument_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_monument_card.offset_left = -360
+	_monument_card.offset_right = -12
+	_monument_card.offset_top = 62
+	_monument_card.custom_minimum_size = Vector2(348, 0)
+	_monument_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_monument_card.tooltip_text = "Cliquez pour centrer la caméra sur le Monument (H)."
+	_monument_card.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			monument_focus_requested.emit()
+	)
+	root.add_child(_monument_card)
+
+	var mon_vbox := VBoxContainer.new()
+	mon_vbox.add_theme_constant_override("separation", 6)
+	_monument_card.add_child(mon_vbox)
+
+	var mon_hdr := HBoxContainer.new()
+	mon_hdr.add_theme_constant_override("separation", 10)
+	mon_vbox.add_child(mon_hdr)
+
+	var thumb_frame := PanelContainer.new()
+	thumb_frame.add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.IVORY_BASE, KemetTheme.GOLD_BASE, 8, 1, 3, 3, 0))
+	mon_hdr.add_child(thumb_frame)
+
+	_monument_thumb = TextureRect.new()
+	_monument_thumb.custom_minimum_size = Vector2(38, 38)
+	_monument_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_monument_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_monument_thumb.texture = AssetLibrary.get_building_sprite(&"mastaba")
+	thumb_frame.add_child(_monument_thumb)
+
+	var mon_titles := VBoxContainer.new()
+	mon_titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mon_titles.add_theme_constant_override("separation", 1)
+	mon_hdr.add_child(mon_titles)
+
+	_top_title_label = Label.new()
+	_top_title_label.text = "Chantier du Mastaba"
+	_top_title_label.theme_type_variation = &"IvoryTitle"
+	_top_title_label.add_theme_font_size_override("font_size", 15)
+	mon_titles.add_child(_top_title_label)
+
+	_monument_tier_subtitle = Label.new()
+	_monument_tier_subtitle.text = "I — Fondations"
+	_monument_tier_subtitle.theme_type_variation = &"IvoryMuted"
+	_monument_tier_subtitle.add_theme_font_size_override("font_size", 12)
+	mon_titles.add_child(_monument_tier_subtitle)
+
+	_monument_steps_hbox = HBoxContainer.new()
+	_monument_steps_hbox.add_theme_constant_override("separation", 4)
+	_monument_steps_hbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mon_hdr.add_child(_monument_steps_hbox)
+
+	_monument_collapse_btn = Button.new()
+	_monument_collapse_btn.text = "−"
+	_monument_collapse_btn.tooltip_text = "Réduire / agrandir le suivi du monument"
+	_monument_collapse_btn.custom_minimum_size = Vector2(24, 24)
+	_monument_collapse_btn.add_theme_font_size_override("font_size", 13)
+	_monument_collapse_btn.add_theme_color_override("font_color", KemetTheme.TEXT_ON_IVORY)
+	_monument_collapse_btn.add_theme_stylebox_override("normal", KemetTheme.make_box(KemetTheme.IVORY_BASE, KemetTheme.GOLD_DIM, 6, 1, 4, 0, 0))
+	_monument_collapse_btn.add_theme_stylebox_override("hover", KemetTheme.make_box(KemetTheme.IVORY_HOVER, KemetTheme.GOLD_BRIGHT, 6, 1, 4, 0, 0))
+	KemetTheme.bind_button_feel(_monument_collapse_btn)
+	_monument_collapse_btn.pressed.connect(func() -> void:
+		_monument_collapsed = not _monument_collapsed
+		_monument_body.visible = not _monument_collapsed
+		_monument_collapse_btn.text = "+" if _monument_collapsed else "−"
+		if _inspector_panel != null:
+			_inspector_panel.offset_top = 124 if _monument_collapsed else 196
+	)
+	mon_hdr.add_child(_monument_collapse_btn)
+
+	_monument_body = VBoxContainer.new()
+	_monument_body.add_theme_constant_override("separation", 6)
+	mon_vbox.add_child(_monument_body)
+
+	_top_progress_bar = ProgressBar.new()
+	_top_progress_bar.custom_minimum_size = Vector2(0, 11)
+	_top_progress_bar.show_percentage = false
+	_monument_body.add_child(_top_progress_bar)
+
+	_top_reqs_flow = HFlowContainer.new()
+	_top_reqs_flow.add_theme_constant_override("h_separation", 12)
+	_top_reqs_flow.add_theme_constant_override("v_separation", 3)
+	_monument_body.add_child(_top_reqs_flow)
+
+	_upgrade_monument_btn = Button.new()
+	_upgrade_monument_btn.visible = false
+	_upgrade_monument_btn.theme_type_variation = &"GoldAction"
+	_upgrade_monument_btn.text = "✦ Construire la Pyramide à degrés"
+	_upgrade_monument_btn.add_theme_font_size_override("font_size", 13)
+	KemetTheme.bind_button_feel(_upgrade_monument_btn)
+	_upgrade_monument_btn.pressed.connect(func() -> void:
+		monument_upgrade_requested.emit()
+	)
+	_monument_body.add_child(_upgrade_monument_btn)
+
+	# Center Milestone / Toast Banner (Top-Center below Top Bar)
+	var toast_center := CenterContainer.new()
+	toast_center.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	toast_center.offset_top = 64
+	toast_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(toast_center)
+
+	_milestone_panel = PanelContainer.new()
+	_milestone_panel.theme_type_variation = &"ToastPill"
+	_milestone_panel.visible = false
+	_milestone_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_center.add_child(_milestone_panel)
+
+	_milestone_label = Label.new()
+	_milestone_label.add_theme_font_override("font", KemetTheme.get_title_font())
+	_milestone_label.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	_milestone_label.add_theme_font_size_override("font_size", 15)
+	_milestone_panel.add_child(_milestone_label)
+
+	# ==========================================================================
+	# 4. BOTTOM-RIGHT: STACKED LAPIS ACTION BUTTONS (Recherche | Économie | Menu)
+	# ==========================================================================
+	_right_actions_vbox = VBoxContainer.new()
+	_right_actions_vbox.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_right_actions_vbox.offset_left = -162
+	_right_actions_vbox.offset_right = -12
+	_right_actions_vbox.offset_top = -156
+	_right_actions_vbox.offset_bottom = -12
+	_right_actions_vbox.alignment = BoxContainer.ALIGNMENT_END
+	_right_actions_vbox.add_theme_constant_override("separation", 7)
+	root.add_child(_right_actions_vbox)
+
+	_research_toggle_btn = Button.new()
+	_research_toggle_btn.text = "Recherche"
+	_research_toggle_btn.tooltip_text = "Ouvrir l'arbre de recherche — Maison de Vie (R)"
+	_research_toggle_btn.custom_minimum_size = Vector2(148, 38)
+	_research_toggle_btn.add_theme_font_size_override("font_size", 14)
+	KemetTheme.bind_button_feel(_research_toggle_btn)
+	_research_toggle_btn.pressed.connect(func() -> void:
+		set_research_open(not is_research_open())
+	)
+	_right_actions_vbox.add_child(_research_toggle_btn)
+
+	_economy_toggle_btn = Button.new()
+	_economy_toggle_btn.text = "Économie"
+	_economy_toggle_btn.tooltip_text = "Tableau des débits de production (E)"
+	_economy_toggle_btn.custom_minimum_size = Vector2(148, 38)
+	_economy_toggle_btn.add_theme_font_size_override("font_size", 14)
+	KemetTheme.bind_button_feel(_economy_toggle_btn)
+	_economy_toggle_btn.pressed.connect(func() -> void:
+		set_economy_open(not is_economy_open())
+	)
+	_right_actions_vbox.add_child(_economy_toggle_btn)
+
+	var menu_row := HBoxContainer.new()
+	menu_row.add_theme_constant_override("separation", 6)
+	_right_actions_vbox.add_child(menu_row)
+
+	var recenter_btn := Button.new()
+	recenter_btn.name = "CameraRecenterButton"
+	recenter_btn.custom_minimum_size = Vector2(38, 38)
+	recenter_btn.icon = _make_tool_icon(&"recenter", 18)
+	recenter_btn.tooltip_text = "Recentrer sur le personnage"
+	KemetTheme.bind_button_feel(recenter_btn)
+	recenter_btn.pressed.connect(func() -> void:
+		camera_recenter_requested.emit()
+	)
+	menu_row.add_child(recenter_btn)
+
+	var menu_btn := Button.new()
+	menu_btn.text = "Menu"
+	menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_btn.custom_minimum_size = Vector2(104, 38)
+	menu_btn.add_theme_font_size_override("font_size", 14)
+	KemetTheme.bind_button_feel(menu_btn)
+	menu_btn.pressed.connect(func() -> void:
+		pause_menu_requested.emit()
+	)
+	menu_row.add_child(menu_btn)
+
+	# --- RIGHT-SIDE LIVE INSPECTION PANEL (Layer 10: Permanent HUD) ---
+	_build_inspector_panel(root)
+
+	# ==========================================================================
+	# 5. BOTTOM-CENTER: TABBED ILLUSTRATED CONSTRUCTION CATALOG (Layer 10)
+	#    Zero tooltip inside this container -> catalog NEVER moves on hover!
+	# ==========================================================================
+	var bottom_vbox := VBoxContainer.new()
+	bottom_vbox.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom_vbox.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bottom_vbox.offset_top = -152
+	bottom_vbox.offset_bottom = -10
+	bottom_vbox.alignment = BoxContainer.ALIGNMENT_END
+	bottom_vbox.add_theme_constant_override("separation", 0)
+	bottom_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bottom_vbox)
+	_bottom_vbox = bottom_vbox
+
+	# Tabs sitting flush above the Lapis catalog tray!
+	var tabs_center := CenterContainer.new()
+	tabs_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_vbox.add_child(tabs_center)
+
+	_dock_cat_hbox = HBoxContainer.new()
+	_dock_cat_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_dock_cat_hbox.add_theme_constant_override("separation", 5)
+	tabs_center.add_child(_dock_cat_hbox)
+	_dock_cat_buttons.clear()
+	for cat_id in DOCK_CAT_ORDER:
+		var cbtn := Button.new()
+		cbtn.text = str(DOCK_CAT_LABELS[cat_id])
+		cbtn.theme_type_variation = &"LapisTab"
+		cbtn.tooltip_text = "Catégorie %s (Tab pour basculer)" % str(DOCK_CAT_LABELS[cat_id])
+		cbtn.add_theme_font_size_override("font_size", 13)
+		KemetTheme.bind_button_feel(cbtn)
+		var captured_cat := cat_id
+		cbtn.pressed.connect(func() -> void:
+			set_dock_category(captured_cat)
+		)
+		_dock_cat_hbox.add_child(cbtn)
+		_dock_cat_buttons[cat_id] = cbtn
+
+	var dock_center := CenterContainer.new()
+	dock_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_vbox.add_child(dock_center)
+
+	var dock_panel := PanelContainer.new()
+	dock_panel.theme_type_variation = &"LapisDock"
+	dock_center.add_child(dock_panel)
+	_dock_panel = dock_panel
+	dock_panel.resized.connect(_queue_bottom_layout)
+
+	var dock_inner := HBoxContainer.new()
+	dock_inner.alignment = BoxContainer.ALIGNMENT_CENTER
+	dock_inner.add_theme_constant_override("separation", 10)
+	dock_panel.add_child(dock_inner)
+
+	_row1_hbox = HBoxContainer.new()
+	_row1_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_row1_hbox.add_theme_constant_override("separation", 8)
+	dock_inner.add_child(_row1_hbox)
+
+	_add_dock_separator(dock_inner)
+
+	_row2_hbox = HBoxContainer.new()
+	_row2_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_row2_hbox.add_theme_constant_override("separation", 6)
+	dock_inner.add_child(_row2_hbox)
+
+	# ==========================================================================
+	# LAYER 20: PRIMARY WINDOWS (Research, Economy, Help) — ALWAYS ABOVE HUD!
+	# ==========================================================================
+	_windows_layer = CanvasLayer.new()
+	_windows_layer.layer = 20
+	add_child(_windows_layer)
+	var windows_root := Control.new()
+	windows_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	windows_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	windows_root.theme = KemetTheme.get_theme()
+	_windows_layer.add_child(windows_root)
+
+	_build_economy_panel(windows_root)
+	_build_research_modal(windows_root)
+	_build_help_modal(windows_root)
+
+	# ==========================================================================
+	# LAYER 30: INDEPENDENT FLOATING TOOLTIPS & TOASTS — NEVER SHIFTS LAYOUT!
+	# ==========================================================================
+	_tooltip_layer = CanvasLayer.new()
+	_tooltip_layer.layer = 30
+	add_child(_tooltip_layer)
+	var tip_root := Control.new()
+	tip_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tip_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tip_root.theme = KemetTheme.get_theme()
+	_tooltip_layer.add_child(tip_root)
+
+	_tooltip_panel = PanelContainer.new()
+	_tooltip_panel.theme_type_variation = &"IvoryCard"
+	_tooltip_panel.visible = false
+	_tooltip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tip_root.add_child(_tooltip_panel)
+
+	_tooltip_label = Label.new()
+	_tooltip_label.add_theme_color_override("font_color", KemetTheme.TEXT_ON_IVORY)
+	_tooltip_label.add_theme_font_size_override("font_size", 12)
+	_tooltip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tooltip_panel.add_child(_tooltip_label)
+
+	# Reparent toast banner onto Layer 30 so notifications float cleanly above windows!
+	if _milestone_panel != null and _milestone_panel.get_parent() != null:
+		var old_tc := _milestone_panel.get_parent()
+		old_tc.get_parent().remove_child(old_tc)
+		tip_root.add_child(old_tc)
+
+	# ==========================================================================
+	# LAYER 40: CONFIRMATIONS, PAUSE MENU & VICTORY — TOPMOST OVERLAYS!
+	# ==========================================================================
+	_modal_layer = CanvasLayer.new()
+	_modal_layer.layer = 40
+	add_child(_modal_layer)
+	var modal_root := Control.new()
+	modal_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	modal_root.theme = KemetTheme.get_theme()
+	_modal_layer.add_child(modal_root)
+
+	_pause_menu = PAUSE_MENU_SCENE.instantiate() as PauseMenu
+	_pause_menu.visible = false
+	_pause_menu.resume_requested.connect(func() -> void:
+		pause_resume_requested.emit()
+	)
+	_pause_menu.save_requested.connect(func() -> void:
+		save_requested.emit()
+	)
+	_pause_menu.load_requested.connect(func() -> void:
+		load_requested.emit()
+	)
+	_pause_menu.new_game_requested.connect(func() -> void:
+		new_game_requested.emit()
+	)
+	_pause_menu.main_menu_requested.connect(func() -> void:
+		main_menu_requested.emit()
+	)
+	_pause_menu.quit_requested.connect(func() -> void:
+		quit_requested.emit()
+	)
+	modal_root.add_child(_pause_menu)
+
+	_build_victory_overlay(modal_root)
+	_build_delete_confirm_overlay(modal_root)
+
+
+# --- BOTTOM AREA LAYOUT (MINIMAP + BUILD DOCK + RIGHT ACTIONS) ---
+
+func register_minimap(minimap: Control) -> void:
+	_minimap = minimap
+	if _minimap == null:
+		return
+	if _minimap.has_signal("collapsed_changed"):
+		_minimap.collapsed_changed.connect(func(_collapsed: bool) -> void:
+			_queue_bottom_layout()
+		)
+	_minimap.minimum_size_changed.connect(_queue_bottom_layout)
+	_queue_bottom_layout()
+
+
+func is_minimap_raised() -> bool:
+	return _minimap_raised
+
+
+func _queue_bottom_layout() -> void:
+	if not is_inside_tree():
+		return
+	_layout_bottom_area.call_deferred()
+
+
+func _layout_bottom_area() -> void:
+	if _minimap == null or _bottom_vbox == null or _dock_panel == null or _root_control == null:
+		return
+	var view_w := _root_control.size.x
+	var dock_size := _dock_panel.get_combined_minimum_size()
+	var mm_size := _minimap.get_combined_minimum_size()
+	var right_w := 172.0
+	var left_reserved := SIDE_MARGIN + mm_size.x + MINIMAP_DOCK_GAP
+
+	var dock_offset_left := 0.0
+	var dock_offset_right := 0.0
+	var minimap_bottom := -BOTTOM_MARGIN
+	_minimap_raised = false
+
+	var free_center_w := view_w - left_reserved - right_w
+	if (view_w - dock_size.x) * 0.5 >= maxf(left_reserved, right_w):
+		dock_offset_left = 0.0
+		dock_offset_right = 0.0
+	elif free_center_w >= dock_size.x:
+		dock_offset_left = left_reserved
+		dock_offset_right = -right_w
+	else:
+		_minimap_raised = true
+		minimap_bottom = -(BOTTOM_MARGIN + dock_size.y + 44.0)
+		dock_offset_left = 0.0
+		dock_offset_right = -right_w
+
+	_bottom_vbox.offset_left = dock_offset_left
+	_bottom_vbox.offset_right = dock_offset_right
+	_minimap.anchor_left = 0.0
+	_minimap.anchor_right = 0.0
+	_minimap.anchor_top = 1.0
+	_minimap.anchor_bottom = 1.0
+	_minimap.offset_left = SIDE_MARGIN
+	_minimap.offset_right = SIDE_MARGIN + mm_size.x
+	_minimap.offset_bottom = minimap_bottom
+	_minimap.offset_top = minimap_bottom - mm_size.y
+
+
+func _build_victory_overlay(root: Control) -> void:
+	_victory_backdrop = ColorRect.new()
+	_victory_backdrop.visible = false
+	_victory_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_victory_backdrop.color = Color(0.08, 0.05, 0.02, 0.78)
+	_victory_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(_victory_backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_victory_backdrop.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(540, 0)
+	card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.18, 0.13, 0.08, 0.98), Color(0.98, 0.82, 0.30), 14, 24, 20))
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	card.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "GLOIRE À PHARAON !"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_color", Color(1.0, 0.88, 0.36))
+	title.add_theme_font_size_override("font_size", 26)
+	vbox.add_child(title)
+
+	var subtitle := Label.new()
+	subtitle.text = "La Grande Pyramide couronne désormais les sables de Kemet."
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	subtitle.add_theme_color_override("font_color", Color(0.96, 0.90, 0.74))
+	subtitle.add_theme_font_size_override("font_size", 14)
+	vbox.add_child(subtitle)
+
+	vbox.add_child(_make_section_divider())
+
+	_victory_stats_label = Label.new()
+	_victory_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_victory_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_victory_stats_label.add_theme_color_override("font_color", Color(0.99, 0.94, 0.80))
+	_victory_stats_label.add_theme_font_size_override("font_size", 13)
+	vbox.add_child(_victory_stats_label)
+
+	var prod_hdr := _make_section_header("Production totale du royaume")
+	prod_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(prod_hdr)
+
+	var prod_box := PanelContainer.new()
+	prod_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.13, 0.09, 0.06, 0.95), Color(0.64, 0.49, 0.25), 8, 16, 10))
+	vbox.add_child(prod_box)
+
+	_victory_prod_label = Label.new()
+	_victory_prod_label.add_theme_color_override("font_color", Color(0.95, 0.89, 0.76))
+	_victory_prod_label.add_theme_font_size_override("font_size", 13)
+	prod_box.add_child(_victory_prod_label)
+
+	vbox.add_child(_make_section_divider())
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 14)
+	vbox.add_child(btn_row)
+
+	var cont_btn := Button.new()
+	cont_btn.text = "Continuer en mode libre"
+	cont_btn.focus_mode = Control.FOCUS_NONE
+	cont_btn.custom_minimum_size = Vector2(210, 38)
+	cont_btn.add_theme_font_size_override("font_size", 14)
+	cont_btn.add_theme_color_override("font_color", Color(1.0, 0.97, 0.86))
+	cont_btn.add_theme_stylebox_override("normal", _style_gold_cta)
+	cont_btn.add_theme_stylebox_override("hover", _style_active)
+	cont_btn.pressed.connect(func() -> void:
+		hide_victory_screen()
+		victory_continue_requested.emit()
+	)
+	btn_row.add_child(cont_btn)
+
+	var menu_btn := Button.new()
+	menu_btn.text = "Menu principal"
+	menu_btn.focus_mode = Control.FOCUS_NONE
+	menu_btn.custom_minimum_size = Vector2(160, 38)
+	menu_btn.add_theme_font_size_override("font_size", 14)
+	menu_btn.add_theme_color_override("font_color", Color(0.96, 0.90, 0.78))
+	menu_btn.add_theme_stylebox_override("normal", _style_normal)
+	menu_btn.add_theme_stylebox_override("hover", _style_hover)
+	menu_btn.pressed.connect(func() -> void:
+		hide_victory_screen()
+		main_menu_requested.emit()
+	)
+	btn_row.add_child(menu_btn)
+
+
+func _build_delete_confirm_overlay(root: Control) -> void:
+	_delete_confirm_backdrop = ColorRect.new()
+	_delete_confirm_backdrop.visible = false
+	_delete_confirm_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_delete_confirm_backdrop.color = Color(0.08, 0.05, 0.02, 0.62)
+	_delete_confirm_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(_delete_confirm_backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_delete_confirm_backdrop.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(430, 0)
+	card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.18, 0.12, 0.08, 0.98), Color(0.94, 0.42, 0.30), 12, 22, 18))
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	card.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "Supprimer ce bâtiment ?"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_color", Color(0.99, 0.78, 0.48))
+	title.add_theme_font_size_override("font_size", 18)
+	vbox.add_child(title)
+
+	vbox.add_child(_make_section_divider())
+
+	_delete_confirm_label = Label.new()
+	_delete_confirm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_delete_confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_delete_confirm_label.add_theme_color_override("font_color", Color(0.96, 0.91, 0.78))
+	_delete_confirm_label.add_theme_font_size_override("font_size", 13)
+	vbox.add_child(_delete_confirm_label)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 14)
+	vbox.add_child(btn_row)
+
+	var cancel_btn := Button.new()
+	cancel_btn.text = "Annuler"
+	cancel_btn.focus_mode = Control.FOCUS_NONE
+	cancel_btn.custom_minimum_size = Vector2(130, 34)
+	cancel_btn.add_theme_font_size_override("font_size", 13)
+	cancel_btn.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82))
+	cancel_btn.add_theme_stylebox_override("normal", _style_normal)
+	cancel_btn.add_theme_stylebox_override("hover", _style_hover)
+	cancel_btn.pressed.connect(func() -> void:
+		hide_delete_confirmation()
+	)
+	btn_row.add_child(cancel_btn)
+
+	var confirm_btn := Button.new()
+	confirm_btn.text = "Supprimer"
+	confirm_btn.focus_mode = Control.FOCUS_NONE
+	confirm_btn.custom_minimum_size = Vector2(130, 34)
+	confirm_btn.add_theme_font_size_override("font_size", 13)
+	confirm_btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.92))
+	confirm_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.52, 0.16, 0.13, 0.98), Color(0.96, 0.38, 0.30), 7, 12, 6))
+	confirm_btn.add_theme_stylebox_override("hover", _style_erase_active)
+	confirm_btn.pressed.connect(func() -> void:
+		var bid := _pending_delete_building_id
+		hide_delete_confirmation()
+		if bid != -1:
+			building_delete_confirmed.emit(bid)
+	)
+	btn_row.add_child(confirm_btn)
+
+
+func _build_research_modal(root: Control) -> void:
+	_research_backdrop = ColorRect.new()
+	_research_backdrop.visible = false
+	_research_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_research_backdrop.color = Color(0.02, 0.06, 0.11, 0.72)
+	_research_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_research_backdrop.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			if _research_panel != null and not _research_panel.get_global_rect().has_point(get_viewport().get_mouse_position()):
+				set_research_open(false)
+	)
+	root.add_child(_research_backdrop)
+
+	_research_panel = TechTreePanel.new()
+	_research_panel.visible = false
+	_research_panel.anchor_left = 0.04
+	_research_panel.anchor_top = 0.05
+	_research_panel.anchor_right = 0.96
+	_research_panel.anchor_bottom = 0.95
+	_research_panel.offset_left = 0.0
+	_research_panel.offset_top = 0.0
+	_research_panel.offset_right = 0.0
+	_research_panel.offset_bottom = 0.0
+	_research_panel.close_requested.connect(func() -> void:
+		set_research_open(false)
+	)
+	_research_panel.research_requested.connect(func(tid: StringName) -> void:
+		research_requested.emit(tid)
+	)
+	_research_panel.active_research_toggled.connect(func(tid: StringName) -> void:
+		active_research_toggled.emit(tid)
+	)
+	_research_backdrop.add_child(_research_panel)
+
+
+func _build_economy_panel(root: Control) -> void:
+	_economy_panel = PanelContainer.new()
+	_economy_panel.visible = false
+	_economy_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_economy_panel.offset_left = 12
+	_economy_panel.offset_top = 62
+	_economy_panel.offset_right = 442
+	_economy_panel.offset_bottom = 492
+	_economy_panel.theme_type_variation = &"LapisModal"
+	root.add_child(_economy_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	_economy_panel.add_child(vbox)
+
+	var hdr := HBoxContainer.new()
+	vbox.add_child(hdr)
+
+	var title := Label.new()
+	title.text = "Économie — Débits de production"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_color_override("font_color", Color(0.99, 0.92, 0.72))
+	title.add_theme_font_size_override("font_size", 15)
+	hdr.add_child(title)
+
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.custom_minimum_size = Vector2(26, 26)
+	close_btn.add_theme_stylebox_override("normal", _style_normal)
+	close_btn.add_theme_stylebox_override("hover", _style_hover)
+	close_btn.add_theme_color_override("font_color", Color(0.98, 0.90, 0.75))
+	close_btn.pressed.connect(func() -> void:
+		set_economy_open(false)
+	)
+	hdr.add_child(close_btn)
+
+	vbox.add_child(_make_section_divider())
+
+	var econ_scroll := ScrollContainer.new()
+	econ_scroll.custom_minimum_size = Vector2(400, 360)
+	econ_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	econ_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(econ_scroll)
+
+	_economy_list_vbox = VBoxContainer.new()
+	_economy_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_economy_list_vbox.add_theme_constant_override("separation", 5)
+	econ_scroll.add_child(_economy_list_vbox)
+
+
+func _build_inspector_panel(root: Control) -> void:
+	_inspector_panel = PanelContainer.new()
+	_inspector_panel.visible = false
+	_inspector_panel.anchor_left = 1.0
+	_inspector_panel.anchor_right = 1.0
+	_inspector_panel.anchor_top = 0.0
+	_inspector_panel.anchor_bottom = 1.0
+	_inspector_panel.offset_left = -352
+	_inspector_panel.offset_right = -12
+	_inspector_panel.offset_top = 196
+	_inspector_panel.offset_bottom = -164
+	_inspector_panel.theme_type_variation = &"LapisPanel"
+	root.add_child(_inspector_panel)
+
+	var outer_vbox := VBoxContainer.new()
+	outer_vbox.add_theme_constant_override("separation", 6)
+	_inspector_panel.add_child(outer_vbox)
+
+	var title_row := HBoxContainer.new()
+	outer_vbox.add_child(title_row)
+
+	_insp_title_label = Label.new()
+	_insp_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_insp_title_label.add_theme_color_override("font_color", Color(0.99, 0.93, 0.76))
+	_insp_title_label.add_theme_font_size_override("font_size", 15)
+	title_row.add_child(_insp_title_label)
+
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.custom_minimum_size = Vector2(26, 26)
+	close_btn.add_theme_color_override("font_color", Color(0.96, 0.88, 0.74))
+	close_btn.add_theme_stylebox_override("normal", _style_normal)
+	close_btn.add_theme_stylebox_override("hover", _style_hover)
+	close_btn.pressed.connect(func() -> void:
+		_inspector_panel.visible = false
+		inspector_closed.emit()
+	)
+	title_row.add_child(close_btn)
+
+	var insp_scroll := ScrollContainer.new()
+	insp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	insp_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	insp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer_vbox.add_child(insp_scroll)
+
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 4)
+	insp_scroll.add_child(vbox)
+
+	_insp_category_label = Label.new()
+	_insp_category_label.add_theme_color_override("font_color", Color(0.80, 0.71, 0.54))
+	_insp_category_label.add_theme_font_size_override("font_size", 12)
+	vbox.add_child(_insp_category_label)
+
+	_insp_status_label = Label.new()
+	_insp_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_insp_status_label.add_theme_font_size_override("font_size", 13)
+	vbox.add_child(_insp_status_label)
+
+	_insp_control_section = VBoxContainer.new()
+	_insp_control_section.add_theme_constant_override("separation", 5)
+	vbox.add_child(_insp_control_section)
+
+	_insp_pause_btn = Button.new()
+	_insp_pause_btn.text = "⏸ Mettre en pause"
+	_insp_pause_btn.tooltip_text = "Suspend temporairement les livraisons et l'activité de ce bâtiment sans le détruire."
+	_insp_pause_btn.focus_mode = Control.FOCUS_NONE
+	_insp_pause_btn.add_theme_font_size_override("font_size", 11)
+	_insp_pause_btn.add_theme_stylebox_override("normal", _style_normal)
+	_insp_pause_btn.add_theme_stylebox_override("hover", _style_hover)
+	_insp_pause_btn.pressed.connect(func() -> void:
+		if _inspected_building_id != -1 and _simulation != null and _simulation.buildings.has(_inspected_building_id):
+			var cur_b: BuildingInstance = _simulation.buildings[_inspected_building_id]
+			building_pause_toggled.emit(_inspected_building_id, not cur_b.is_paused)
+	)
+	_insp_control_section.add_child(_insp_pause_btn)
+
+	var prio_row := HBoxContainer.new()
+	prio_row.add_theme_constant_override("separation", 4)
+	_insp_control_section.add_child(prio_row)
+
+	var prio_lbl := Label.new()
+	prio_lbl.text = "Priorité :"
+	prio_lbl.add_theme_color_override("font_color", Color(0.86, 0.78, 0.60))
+	prio_lbl.add_theme_font_size_override("font_size", 11)
+	prio_row.add_child(prio_lbl)
+
+	var prio_defs: Array[Array] = [
+		[BuildingInstance.Priority.LOW, "↓ Basse", "Approvisionné et expédié en dernier."],
+		[BuildingInstance.Priority.NORMAL, "Normale", "Priorité logistique standard."],
+		[BuildingInstance.Priority.HIGH, "↑ Haute", "Approvisionné et expédié en priorité absolue !"],
+	]
+	for pd in prio_defs:
+		var p_val: int = pd[0]
+		var p_btn := Button.new()
+		p_btn.text = str(pd[1])
+		p_btn.tooltip_text = str(pd[2])
+		p_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		p_btn.focus_mode = Control.FOCUS_NONE
+		p_btn.add_theme_font_size_override("font_size", 11)
+		p_btn.add_theme_stylebox_override("normal", _style_normal)
+		p_btn.add_theme_stylebox_override("hover", _style_hover)
+		p_btn.pressed.connect(func() -> void:
+			if _inspected_building_id != -1:
+				building_priority_changed.emit(_inspected_building_id, p_val)
+		)
+		prio_row.add_child(p_btn)
+		_insp_priority_buttons[p_val] = p_btn
+
+	vbox.add_child(_make_section_divider())
+
+	_insp_prod_section = VBoxContainer.new()
+	_insp_prod_section.add_theme_constant_override("separation", 4)
+	vbox.add_child(_insp_prod_section)
+
+	_insp_prod_section.add_child(_make_section_header("Production"))
+
+	_insp_recipe_label = Label.new()
+	_insp_recipe_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_insp_recipe_label.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82))
+	_insp_recipe_label.add_theme_font_size_override("font_size", 12)
+	_insp_prod_section.add_child(_insp_recipe_label)
+
+	_insp_cycle_label = Label.new()
+	_insp_cycle_label.add_theme_color_override("font_color", Color(0.84, 0.77, 0.63))
+	_insp_cycle_label.add_theme_font_size_override("font_size", 12)
+	_insp_prod_section.add_child(_insp_cycle_label)
+
+	_insp_nominal_label = Label.new()
+	_insp_nominal_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_insp_nominal_label.add_theme_color_override("font_color", Color(0.96, 0.84, 0.44))
+	_insp_nominal_label.add_theme_font_size_override("font_size", 12)
+	_insp_prod_section.add_child(_insp_nominal_label)
+
+	_insp_cycle_bar = _make_styled_progress_bar(10, Color(0.90, 0.56, 0.24))
+	_insp_prod_section.add_child(_insp_cycle_bar)
+	_insp_prod_section.add_child(_make_section_divider())
+
+	vbox.add_child(_make_section_header("Stocks"))
+
+	_insp_stocks_label = Label.new()
+	_insp_stocks_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_insp_stocks_label.add_theme_color_override("font_color", Color(0.95, 0.90, 0.80))
+	_insp_stocks_label.add_theme_font_size_override("font_size", 12)
+	vbox.add_child(_insp_stocks_label)
+
+	vbox.add_child(_make_section_divider())
+
+	vbox.add_child(_make_section_header("Logistique"))
+
+	_insp_workers_label = Label.new()
+	_insp_workers_label.add_theme_color_override("font_color", Color(0.95, 0.90, 0.80))
+	_insp_workers_label.add_theme_font_size_override("font_size", 12)
+	vbox.add_child(_insp_workers_label)
+
+	_insp_throughput_label = Label.new()
+	_insp_throughput_label.add_theme_color_override("font_color", Color(0.96, 0.80, 0.38))
+	_insp_throughput_label.add_theme_font_size_override("font_size", 12)
+	vbox.add_child(_insp_throughput_label)
+
+	_insp_buff_label = Label.new()
+	_insp_buff_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_insp_buff_label.add_theme_font_size_override("font_size", 11)
+	vbox.add_child(_insp_buff_label)
+
+	_insp_actions_section = VBoxContainer.new()
+	_insp_actions_section.visible = false
+	_insp_actions_section.add_theme_constant_override("separation", 6)
+	vbox.add_child(_insp_actions_section)
+
+	_insp_actions_section.add_child(_make_section_divider())
+	_insp_actions_section.add_child(_make_section_header("Améliorations"))
+
+	_insp_cart_btn = Button.new()
+	_insp_cart_btn.visible = false
+	_insp_cart_btn.focus_mode = Control.FOCUS_NONE
+	_insp_cart_btn.add_theme_font_size_override("font_size", 12)
+	_insp_cart_btn.add_theme_stylebox_override("normal", _style_normal)
+	_insp_cart_btn.add_theme_stylebox_override("hover", _style_hover)
+	_insp_cart_btn.pressed.connect(func() -> void:
+		if _inspected_building_id != -1 and _simulation != null and _simulation.buildings.has(_inspected_building_id):
+			var cur_b: BuildingInstance = _simulation.buildings[_inspected_building_id]
+			building_cart_toggled.emit(_inspected_building_id, not cur_b.use_carts)
+	)
+	_insp_actions_section.add_child(_insp_cart_btn)
+
+	_insp_upgrade_btn = Button.new()
+	_insp_upgrade_btn.visible = false
+	_insp_upgrade_btn.focus_mode = Control.FOCUS_NONE
+	_insp_upgrade_btn.add_theme_font_size_override("font_size", 12)
+	_insp_upgrade_btn.add_theme_stylebox_override("normal", _style_gold_cta)
+	_insp_upgrade_btn.add_theme_stylebox_override("hover", _style_active)
+	_insp_upgrade_btn.pressed.connect(func() -> void:
+		if _inspected_building_id != -1:
+			building_upgrade_requested.emit(_inspected_building_id)
+	)
+	_insp_actions_section.add_child(_insp_upgrade_btn)
+
+	_insp_upgrade_cost_label = Label.new()
+	_insp_upgrade_cost_label.visible = false
+	_insp_upgrade_cost_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_insp_upgrade_cost_label.add_theme_font_size_override("font_size", 11)
+	_insp_actions_section.add_child(_insp_upgrade_cost_label)
+
+	_insp_quick_hbox = HBoxContainer.new()
+	_insp_quick_hbox.visible = false
+	_insp_quick_hbox.add_theme_constant_override("separation", 6)
+	outer_vbox.add_child(_insp_quick_hbox)
+
+	_insp_duplicate_btn = Button.new()
+	_insp_duplicate_btn.text = "Poser un autre"
+	_insp_duplicate_btn.tooltip_text = "Sélectionne ce bâtiment dans la barre de construction (Pipette : P)."
+	_insp_duplicate_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_insp_duplicate_btn.focus_mode = Control.FOCUS_NONE
+	_insp_duplicate_btn.add_theme_font_size_override("font_size", 11)
+	_insp_duplicate_btn.add_theme_color_override("font_color", Color(0.98, 0.94, 0.82))
+	_insp_duplicate_btn.add_theme_stylebox_override("normal", _style_normal)
+	_insp_duplicate_btn.add_theme_stylebox_override("hover", _style_hover)
+	_insp_duplicate_btn.pressed.connect(func() -> void:
+		if _inspected_building_id != -1:
+			building_duplicate_requested.emit(_inspected_building_id)
+	)
+	_insp_quick_hbox.add_child(_insp_duplicate_btn)
+
+	_insp_delete_btn = Button.new()
+	_insp_delete_btn.text = "Supprimer"
+	_insp_delete_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_insp_delete_btn.focus_mode = Control.FOCUS_NONE
+	_insp_delete_btn.add_theme_font_size_override("font_size", 11)
+	_insp_delete_btn.add_theme_color_override("font_color", Color(0.99, 0.72, 0.66))
+	_insp_delete_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.32, 0.14, 0.12, 0.94), Color(0.76, 0.32, 0.26), 6, 8, 4))
+	_insp_delete_btn.add_theme_stylebox_override("hover", _style_erase_active)
+	_insp_delete_btn.pressed.connect(func() -> void:
+		if _inspected_building_id != -1:
+			building_delete_requested.emit(_inspected_building_id)
+	)
+	_insp_quick_hbox.add_child(_insp_delete_btn)
+
+
+func _build_help_modal(root: Control) -> void:
+	_help_backdrop = ColorRect.new()
+	_help_backdrop.visible = false
+	_help_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_help_backdrop.color = Color(0.03, 0.08, 0.14, 0.56)
+	_help_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_help_backdrop.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			if _help_panel != null and not _help_panel.get_global_rect().has_point(get_viewport().get_mouse_position()):
+				set_help_open(false)
+	)
+	root.add_child(_help_backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help_backdrop.add_child(center)
+
+	_help_panel = PanelContainer.new()
+	_help_panel.visible = false
+	_help_panel.custom_minimum_size = Vector2(540, 0)
+	_help_panel.theme_type_variation = &"LapisModal"
+	center.add_child(_help_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	_help_panel.add_child(vbox)
+
+	var hdr := HBoxContainer.new()
+	vbox.add_child(hdr)
+
+	var title := Label.new()
+	title.text = "Commandes & Raccourcis — Kemet"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_color_override("font_color", Color(0.99, 0.92, 0.72))
+	title.add_theme_font_size_override("font_size", 16)
+	hdr.add_child(title)
+
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.custom_minimum_size = Vector2(26, 26)
+	close_btn.add_theme_stylebox_override("normal", _style_normal)
+	close_btn.add_theme_stylebox_override("hover", _style_hover)
+	close_btn.add_theme_color_override("font_color", Color(0.98, 0.90, 0.75))
+	close_btn.pressed.connect(func() -> void:
+		set_help_open(false)
+	)
+	hdr.add_child(close_btn)
+
+	vbox.add_child(_make_section_divider())
+
+	var guide_lines: PackedStringArray = [
+		"• Déplacement : ZQSD, WASD ou Flèches. Le personnage évite les bâtiments, obstacles et le Nil.",
+		"• Sprint : maintenez Maj (Shift) en mouvement pour courir, sans limite.",
+		"• Interagir : E ou clic gauche en mode Sélection près d'un gisement ou bâtiment. Les récoltes vont dans le sac.",
+		"• Construction : portée limitée autour du personnage ; approchez-vous pour poser un bâtiment.",
+		"• Caméra : Clic droit glissé (en mode Sélection), Clic molette glissé ou bouton de recentrage en bas à droite.",
+		"• Zoom : Molette de la souris (zoom centré sur votre curseur).",
+		"• Recentrer sur le Monument : touche H ou clic sur la barre du Monument en haut.",
+		"• Construction : Clic gauche pour poser (glisser pour tracer une route). Clic droit annule l'outil actif.",
+		"• Défricher : touche C (clic ou glisser pour enlever rochers, palmiers, broussailles et débris).",
+		"• Supprimer (remboursement 100 %) : touche X ou 0, ou clic droit court en mode Sélection.",
+		"• Gisements : les ressources (sauf l'Eau du Nil) s'épuisent et libèrent ensuite un terrain constructible.",
+		"• Pause & Priorité : cliquez sur un bâtiment ou chantier pour le mettre en pause ou régler sa priorité (Basse / Normale / Haute).",
+		"• Population : votre camp royal fournit 10 ouvriers ; posez des Maisons d'ouvriers (+6, améliorables en Demeures d'artisans +14) reliées à une route pour agrandir votre main-d'œuvre.",
+		"• Pipette : touche P, Alt + Clic gauche ou clic molette sur un bâtiment / une route.",
+		"• Catégories du dock : touche Tab pour filtrer (Tout / Routes / Extraction / Ateliers / Logistique).",
+		"• Panneaux rapides : R (Recherche), E (interaction ou Économie sans cible), N (Mini-carte), Espace (Pause), F1 (Aide).",
+		"• Alertes : cliquez sur les pastilles d'alerte en haut à gauche pour sauter directement au goulot !",
+	]
+	var body := Label.new()
+	body.text = "\n".join(guide_lines)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_theme_color_override("font_color", Color(0.95, 0.90, 0.78))
+	body.add_theme_font_size_override("font_size", 12)
+	vbox.add_child(body)
+
+
+func _get_card_illustration(icon_kind: StringName) -> Texture2D:
+	match icon_kind:
+		&"road":
+			var t := AssetLibrary.get_tile_texture(&"road_dirt")
+			if t != null:
+				return t
+		&"paved_road":
+			var t := AssetLibrary.get_tile_texture(&"road_paved")
+			if t != null:
+				return t
+		&"royal_road":
+			var t := AssetLibrary.get_tile_texture(&"road_royal")
+			if t != null:
+				return t
+	var b_tex := AssetLibrary.get_building_sprite(icon_kind)
+	if b_tex != null:
+		return b_tex
+	return _make_tool_icon(icon_kind, 44)
+
+
+func _register_tool_btn(parent: HBoxContainer, tool_id: StringName, base_label: String, full_name: String, desc: String, icon_kind: StringName, cost: Dictionary, required_tech: StringName, hotkey_text: String = "") -> Button:
+	var card_tex := _get_card_illustration(icon_kind)
+	var btn := BuildCard.new(tool_id, base_label, hotkey_text, card_tex, tool_id == TOOL_ERASE)
+
+	_tool_meta[tool_id] = {
+		"base_label": base_label,
+		"full_name": full_name,
+		"desc": desc,
+		"cost": cost,
+		"required_tech": required_tech,
+	}
+
+	btn.pressed.connect(func() -> void:
+		if _simulation != null and not _simulation.is_tech_unlocked(required_tech):
+			show_toast("Recherche requise : %s" % _registry.get_tech_display_name(required_tech), 2.5)
+			return
+		set_active_tool(tool_id)
+		tool_selected.emit(tool_id)
+	)
+	btn.mouse_entered.connect(func() -> void:
+		_show_tool_tooltip(tool_id, btn)
+	)
+	btn.mouse_exited.connect(func() -> void:
+		hide_floating_tooltip()
+	)
+
+	parent.add_child(btn)
+	_tool_buttons[tool_id] = btn
+	return btn
+
+
+func hide_floating_tooltip() -> void:
+	if _tooltip_panel != null:
+		_tooltip_panel.visible = false
+
+
+func show_floating_tooltip(anchor: Control, text: String, col: Color = KemetTheme.TEXT_ON_IVORY) -> void:
+	if _tooltip_panel == null or _tooltip_label == null or anchor == null or not anchor.is_inside_tree():
+		return
+	_tooltip_label.text = text
+	_tooltip_label.add_theme_color_override("font_color", col)
+	_tooltip_panel.reset_size()
+	_tooltip_panel.visible = true
+	_position_floating_tooltip.call_deferred(anchor)
+
+
+func _position_floating_tooltip(anchor: Control) -> void:
+	if _tooltip_panel == null or not _tooltip_panel.visible or anchor == null or not anchor.is_inside_tree():
+		return
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var vp_size := vp.get_visible_rect().size
+	var tip_sz := _tooltip_panel.get_combined_minimum_size()
+	_tooltip_panel.size = tip_sz
+	var a_rect := anchor.get_global_rect()
+	var top_ref_y := a_rect.position.y
+	if anchor is BuildCard and _dock_cat_hbox != null and _dock_cat_hbox.is_visible_in_tree():
+		top_ref_y = minf(top_ref_y, _dock_cat_hbox.get_global_rect().position.y)
+
+	# Center horizontally above the hovered element (clearing dock tabs!), clamped safely inside viewport edges!
+	var x := a_rect.get_center().x - tip_sz.x * 0.5
+	var y := top_ref_y - tip_sz.y - 10.0
+	if y < 12.0:
+		y = a_rect.end.y + 12.0
+	x = clampf(x, 12.0, maxf(12.0, vp_size.x - tip_sz.x - 12.0))
+	y = clampf(y, 12.0, maxf(12.0, vp_size.y - tip_sz.y - 12.0))
+	_tooltip_panel.global_position = Vector2(x, y)
+
+
+func _show_tool_tooltip(tool_id: StringName, anchor: Control = null) -> void:
+	if not _tool_meta.has(tool_id) or is_any_modal_open():
+		return
+	var meta: Dictionary = _tool_meta[tool_id]
+	var full_name: String = meta["full_name"]
+	var desc: String = meta["desc"]
+	var cost: Dictionary = meta["cost"]
+	var req_tech: StringName = meta["required_tech"]
+
+	var text := "%s — %s" % [full_name, desc]
+	var col := KemetTheme.TEXT_ON_IVORY
+
+	var b_data := _registry.get_building(tool_id) if _registry != null else null
+	if b_data != null and (not b_data.input_items.is_empty() or not b_data.output_items.is_empty()):
+		text = "%s (%s) — %s" % [full_name, _format_recipe_fr(b_data, _registry), desc]
+
+	if _simulation != null and not _simulation.is_tech_unlocked(req_tech):
+		text += "  [Verrouillé : %s]" % _registry.get_tech_display_name(req_tech)
+		col = KemetTheme.GOLD_DIM
+	elif not cost.is_empty() and _simulation != null:
+		var cost_str := _simulation.format_cost_fr(cost)
+		text += "  •  Coût : %s" % cost_str
+		if not _simulation.can_afford(cost):
+			col = KemetTheme.CRIMSON
+
+	var target_anchor := anchor if anchor != null else (_tool_buttons.get(tool_id, _dock_panel) as Control)
+	show_floating_tooltip(target_anchor, text, col)
+
+
+func _make_section_header(title: String) -> Label:
+	var lbl := Label.new()
+	lbl.text = title.to_upper()
+	lbl.add_theme_font_override("font", KemetTheme.get_title_font())
+	lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	lbl.add_theme_font_size_override("font_size", 11)
+	return lbl
+
+
+func _make_section_divider() -> Control:
+	return KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM)
+
+
+func _add_dock_separator(parent: HBoxContainer) -> void:
+	var sep := VSeparator.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(KemetTheme.GOLD_BASE.r, KemetTheme.GOLD_BASE.g, KemetTheme.GOLD_BASE.b, 0.45)
+	sb.content_margin_left = 1
+	sb.content_margin_right = 1
+	sep.add_theme_stylebox_override("separator", sb)
+	parent.add_child(sep)
+
+
+func _make_styled_progress_bar(height_px: int, fill_col: Color) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(0, height_px)
+	bar.show_percentage = false
+	var bar_bg := StyleBoxFlat.new()
+	bar_bg.bg_color = KemetTheme.LAPIS_DARK
+	bar_bg.border_color = KemetTheme.GOLD_DIM
+	bar_bg.set_border_width_all(1)
+	bar_bg.set_corner_radius_all(5)
+	var bar_fill := StyleBoxFlat.new()
+	bar_fill.bg_color = fill_col
+	bar_fill.set_corner_radius_all(4)
+	bar.add_theme_stylebox_override("background", bar_bg)
+	bar.add_theme_stylebox_override("fill", bar_fill)
+	return bar
+
+
+func _make_panel_style(bg: Color, border: Color, radius: int, pad_x: int, pad_y: int) -> StyleBoxFlat:
+	# Convert legacy dark-brown panel backgrounds automatically into Deep Lapis-Lazuli!
+	var final_bg := bg
+	if bg.r < 0.28 and bg.g < 0.22 and bg.b < 0.16:
+		final_bg = KemetTheme.LAPIS_DEEP
+	elif bg.r < 0.36 and bg.g < 0.27 and bg.b < 0.19:
+		final_bg = KemetTheme.LAPIS_BASE
+	return KemetTheme.make_box(final_bg, border, radius, 2, pad_x, pad_y, 8, Vector2(0, 3))
+
+
+func _get_item_icon(item_data: ItemData, size: int) -> ImageTexture:
+	if item_data != null:
+		var cache_key := "item_%s_%d" % [String(item_data.id), size]
+		if _icon_cache.has(cache_key):
+			return _icon_cache[cache_key]
+		var src_tex := item_data.icon_texture if item_data.icon_texture != null else AssetLibrary.get_resource_icon(item_data.id)
+		if src_tex != null:
+			var img := src_tex.get_image()
+			if img != null:
+				img.resize(size, size, Image.INTERPOLATE_LANCZOS)
+				var texture := ImageTexture.create_from_image(img)
+				_icon_cache[cache_key] = texture
+				return texture
+
+	var shape := item_data.icon_shape if item_data != null else &"brick"
+	match shape:
+		&"brick":
+			return _make_tool_icon(&"brick_workshop", size)
+		&"cut_stone_block":
+			return _make_tool_icon(&"stone_mason", size)
+		&"water_jar":
+			return _make_tool_icon(&"water_pump", size)
+		&"limestone_chunk":
+			return _make_tool_icon(&"limestone_quarry", size)
+		&"reed_bundle":
+			return _make_tool_icon(&"reed_harvester", size)
+		&"scroll":
+			return _make_tool_icon(&"scribe_workshop", size)
+		&"wheat_sheaf":
+			return _make_tool_icon(&"wheat_field", size)
+		&"ration_pack":
+			return _make_tool_icon(&"bakery", size)
+		&"copper_ore":
+			return _make_tool_icon(&"copper_mine", size)
+		&"copper_ingot":
+			return _make_tool_icon(&"copper_smelter", size)
+		&"tin_ore":
+			return _make_tool_icon(&"tin_mine", size)
+		&"bronze_ingot":
+			return _make_tool_icon(&"bronze_foundry", size)
+		&"gold_ore":
+			return _make_tool_icon(&"gold_mine", size)
+		&"gold_bar":
+			return _make_tool_icon(&"gold_refinery", size)
+		_:
+			return _make_tool_icon(&"clay_extractor", size)
+
+
+func _make_tool_icon(icon_kind: StringName, size: int) -> ImageTexture:
+	var cache_key := "%s_%d" % [String(icon_kind), size]
+	if _icon_cache.has(cache_key):
+		return _icon_cache[cache_key]
+
+	var b_tex := AssetLibrary.get_building_sprite(icon_kind)
+	if b_tex != null:
+		var b_img := b_tex.get_image()
+		if b_img != null:
+			b_img.resize(size, size, Image.INTERPOLATE_LANCZOS)
+			var b_out := ImageTexture.create_from_image(b_img)
+			_icon_cache[cache_key] = b_out
+			return b_out
+
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var half := float(size) * 0.5
+
+	match icon_kind:
+		&"menu":
+			# Crisp 3-bar golden menu icon.
+			for y in range(3, size - 3):
+				var is_bar := (y == 3 or y == 4 or y == int(half) or y == int(half) - 1 or y == size - 4 or y == size - 5)
+				if is_bar:
+					for x in range(2, size - 2):
+						img.set_pixel(x, y, Color(0.96, 0.84, 0.42))
+		&"recenter":
+			var radius := float(size) * 0.28
+			for y in range(size):
+				for x in range(size):
+					var distance := Vector2(float(x) - half + 0.5, float(y) - half + 0.5).length()
+					if absf(distance - radius) <= 0.8:
+						img.set_pixel(x, y, Color(0.98, 0.84, 0.42))
+					elif distance <= float(size) * 0.12:
+						img.set_pixel(x, y, Color(0.98, 0.94, 0.78))
+			var center := int(half)
+			for i in range(2, int(size * 0.18)):
+				for offset in [-1, 0]:
+					img.set_pixel(center + offset, center - int(radius) - i, Color(0.98, 0.84, 0.42))
+					img.set_pixel(center + offset, center + int(radius) + i, Color(0.98, 0.84, 0.42))
+					img.set_pixel(center - int(radius) - i, center + offset, Color(0.98, 0.84, 0.42))
+					img.set_pixel(center + int(radius) + i, center + offset, Color(0.98, 0.84, 0.42))
+		&"select":
+			for y in range(2, size - 2):
+				for x in range(3, size - 3):
+					var rx := x - 4
+					var ry := y - 2
+					if rx >= 0 and ry >= 0 and rx <= ry and (ry < size - 6 or rx <= 4):
+						var edge := (rx == 0 or rx == ry or ry == size - 7)
+						img.set_pixel(x, y, Color(0.42, 0.30, 0.12) if edge else Color(0.98, 0.88, 0.52))
+		&"road":
+			for y in range(size):
+				for x in range(size):
+					var in_h := absf(float(y) - half) <= float(size) * 0.22
+					var in_v := absf(float(x) - half) <= float(size) * 0.22 and y >= size / 2
+					if in_h or in_v:
+						var is_edge := absf(float(y) - half) >= float(size) * 0.16 and not in_v
+						img.set_pixel(x, y, Color(0.68, 0.50, 0.29) if is_edge else Color(0.88, 0.74, 0.49))
+		&"paved_road":
+			for y in range(3, size - 3):
+				for x in range(2, size - 2):
+					var mortar := (x == int(half) or y == int(half) or x == 2 or x == size - 3 or y == 3 or y == size - 4)
+					img.set_pixel(x, y, Color(0.56, 0.52, 0.44) if mortar else Color(0.90, 0.87, 0.80))
+		&"royal_road":
+			for y in range(2, size - 2):
+				for x in range(2, size - 2):
+					var gold_rim := (x == 2 or x == size - 3 or y == 2 or y == size - 3)
+					var diamond: bool = (absi(x - int(half)) + absi(y - int(half))) <= 3
+					var col := Color(0.88, 0.68, 0.22) if gold_rim else (Color(0.16, 0.50, 0.66) if diamond else Color(0.98, 0.96, 0.89))
+					img.set_pixel(x, y, col)
+		&"copper_mine":
+			_paint_ore_icon(img, size, Color(0.64, 0.37, 0.22), Color(0.26, 0.74, 0.58), Color(0.32, 0.19, 0.12))
+		&"tin_mine":
+			_paint_ore_icon(img, size, Color(0.54, 0.60, 0.65), Color(0.84, 0.89, 0.93), Color(0.26, 0.30, 0.34))
+		&"gold_mine":
+			_paint_ore_icon(img, size, Color(0.46, 0.40, 0.32), Color(0.99, 0.85, 0.24), Color(0.26, 0.21, 0.14))
+		&"copper_smelter":
+			_paint_ingot_icon(img, size, Color(0.84, 0.46, 0.24), Color(0.99, 0.70, 0.44), Color(0.44, 0.21, 0.09))
+		&"bronze_foundry":
+			_paint_ingot_icon(img, size, Color(0.75, 0.56, 0.24), Color(0.95, 0.80, 0.42), Color(0.40, 0.28, 0.10))
+		&"gold_refinery":
+			_paint_ingot_icon(img, size, Color(0.96, 0.78, 0.18), Color(1.0, 0.97, 0.58), Color(0.56, 0.40, 0.06))
+		&"clay_extractor":
+			for y in range(3, size - 3):
+				for x in range(3, size - 3):
+					if y < size * 0.55:
+						var stripe := (y == 5 or y == 6)
+						img.set_pixel(x, y, Color(0.80, 0.37, 0.22) if stripe else Color(0.95, 0.89, 0.74))
+					else:
+						img.set_pixel(x, y, Color(0.65, 0.31, 0.16))
+		&"water_pump":
+			for y in range(size):
+				for x in range(size):
+					var dx := (float(x) - half) / (float(size) * 0.34)
+					var dy := (float(y) - half * 1.08) / (float(size) * 0.36)
+					var dist := dx * dx + dy * dy
+					if dist <= 1.0:
+						var is_rim := dist >= 0.72
+						var is_hi := (dx < -0.15 and dy < -0.10 and dist < 0.52)
+						var col := Color(0.09, 0.28, 0.44) if is_rim else (Color(0.62, 0.90, 0.99) if is_hi else Color(0.18, 0.58, 0.80))
+						img.set_pixel(x, y, col)
+					elif y >= 3 and y <= 5 and absf(float(x) - half) <= float(size) * 0.14:
+						img.set_pixel(x, y, Color(0.85, 0.65, 0.42))
+		&"reed_harvester":
+			# Green papyrus stalks bundle icon.
+			for y in range(3, size - 3):
+				for x in range(3, size - 3):
+					var stalk: bool = (absi(x - int(half)) <= 4 and y >= 5) or (y <= 7 and absi(x - int(half)) <= 6)
+					if stalk:
+						var band := (y == int(half) + 1 or y == int(half) + 2)
+						img.set_pixel(x, y, Color(0.82, 0.64, 0.32) if band else (Color(0.56, 0.84, 0.38) if y <= 7 else Color(0.28, 0.58, 0.23)))
+		&"limestone_quarry":
+			for y in range(4, size - 3):
+				for x in range(3, size - 3):
+					var dx := (float(x) - half) / (float(size) * 0.38)
+					var dy := (float(y) - half) / (float(size) * 0.34)
+					if absf(dx) + absf(dy) <= 1.25:
+						var border := absf(dx) + absf(dy) >= 1.05
+						var hi := dy < -0.1
+						img.set_pixel(x, y, Color(0.49, 0.44, 0.35) if border else (Color(0.97, 0.95, 0.88) if hi else Color(0.85, 0.81, 0.70)))
+		&"wheat_field":
+			# Golden wheat sheaf icon.
+			for y in range(3, size - 3):
+				for x in range(4, size - 4):
+					var is_head := y < size / 2
+					var tie := (y == size / 2 + 1)
+					var col := Color(0.68, 0.36, 0.14) if tie else (Color(0.99, 0.88, 0.38) if is_head else Color(0.84, 0.66, 0.20))
+					if abs(x - int(half)) <= (4 if is_head else 3):
+						img.set_pixel(x, y, col)
+		&"brick_workshop":
+			for y in range(4, size - 4):
+				for x in range(2, size - 2):
+					var border := (x == 2 or x == size - 3 or y == 4 or y == size - 5)
+					var top_hi := (y <= 7)
+					var col := Color(0.42, 0.16, 0.08) if border else (Color(0.94, 0.55, 0.35) if top_hi else Color(0.80, 0.35, 0.20))
+					img.set_pixel(x, y, col)
+		&"stone_mason":
+			for y in range(4, size - 4):
+				for x in range(2, size - 2):
+					var border := (x == 2 or x == size - 3 or y == 4 or y == size - 5)
+					var bevel := (x <= 4 or y <= 6)
+					var col := Color(0.46, 0.41, 0.31) if border else (Color(1.0, 0.98, 0.90) if bevel else Color(0.89, 0.85, 0.74))
+					img.set_pixel(x, y, col)
+		&"scribe_workshop":
+			# Rolled papyrus scroll with crimson ribbon.
+			for y in range(5, size - 5):
+				for x in range(2, size - 2):
+					var border := (x == 2 or x == size - 3 or y == 5 or y == size - 6)
+					var ribbon: bool = absi(x - int(half)) <= 1
+					var col := Color(0.52, 0.38, 0.18) if border else (Color(0.80, 0.22, 0.18) if ribbon else Color(0.97, 0.91, 0.72))
+					img.set_pixel(x, y, col)
+		&"bakery":
+			# Golden bread loaf icon.
+			for y in range(4, size - 4):
+				for x in range(3, size - 3):
+					var dx := (float(x) - half) / (float(size) * 0.36)
+					var dy := (float(y) - half) / (float(size) * 0.28)
+					var d := dx * dx + dy * dy
+					if d <= 1.0:
+						var col := Color(0.50, 0.26, 0.10) if d > 0.72 else (Color(0.99, 0.82, 0.42) if dy < -0.1 else Color(0.88, 0.58, 0.22))
+						img.set_pixel(x, y, col)
+		&"warehouse":
+			for y in range(3, size - 3):
+				for x in range(2, size - 2):
+					var border := (x == 2 or x == size - 3 or y == 3 or y == size - 4)
+					var lapis := (y >= 5 and y <= 8)
+					var gold := (y >= size - 7 and y <= size - 5)
+					var col := Color(0.44, 0.32, 0.17) if border else (Color(0.18, 0.44, 0.58) if lapis else (Color(0.90, 0.69, 0.26) if gold else Color(0.90, 0.82, 0.65)))
+					img.set_pixel(x, y, col)
+		&"worker_hut", &"artisan_house":
+			# Top-down mudbrick courtyard house with terracotta stripe & warm doorway.
+			for y in range(3, size - 3):
+				for x in range(3, size - 3):
+					var border := (x == 3 or x == size - 4 or y == 3 or y == size - 4)
+					var roof_part := (x <= size / 2 + 1)
+					var awning_band := (not roof_part and (y == 5 or y == 6))
+					var door := (y >= size - 6 and x >= size / 2 + 2 and x <= size - 6)
+					var col := Color(0.48, 0.32, 0.16) if border else (Color(0.80, 0.38, 0.20) if awning_band else (Color(0.96, 0.78, 0.30) if door else (Color(0.88, 0.75, 0.53) if roof_part else Color(0.95, 0.89, 0.74))))
+					img.set_pixel(x, y, col)
+		&"survey_obelisk":
+			# Tapered red-granite obelisk pillar crowned with gleaming gold pyramidion!
+			for y in range(2, size - 2):
+				var half_w := 1.5 if y < 5 else (2.5 if y < size - 4 else 4.5)
+				for x in range(2, size - 2):
+					if absf(float(x) - half) <= half_w:
+						var is_tip := (y < 5)
+						var is_base := (y >= size - 4)
+						var col := Color(0.99, 0.85, 0.28) if is_tip else (Color(0.76, 0.64, 0.44) if is_base else Color(0.74, 0.44, 0.33))
+						img.set_pixel(x, y, col)
+		&"mastaba", &"step_pyramid", &"great_pyramid":
+			for y in range(3, size - 3):
+				for x in range(3, size - 3):
+					var inner := (x >= 6 and x < size - 6 and y >= 6 and y < size - 6)
+					var core := (x >= 8 and x < size - 8 and y >= 8 and y < size - 8)
+					if core:
+						img.set_pixel(x, y, Color(0.98, 0.82, 0.24))
+					elif inner:
+						img.set_pixel(x, y, Color(0.96, 0.92, 0.80))
+					else:
+						img.set_pixel(x, y, Color(0.76, 0.62, 0.41))
+		&"clear":
+			# Golden clearing hoe / mattock with foliage accent.
+			for y in range(2, size - 2):
+				for x in range(2, size - 2):
+					if absi((x - 2) - (size - 3 - y)) <= 1 and x >= 3 and y >= 4:
+						img.set_pixel(x, y, Color(0.68, 0.48, 0.24))
+					elif y >= 3 and y <= 6 and x >= 4 and x <= size - 4 and (x + y <= size + 2):
+						img.set_pixel(x, y, Color(0.96, 0.80, 0.30))
+					elif x >= size - 6 and y >= size - 6 and (x + y >= size * 2 - 9):
+						img.set_pixel(x, y, Color(0.46, 0.78, 0.34))
+		&"erase":
+			for y in range(4, size - 4):
+				for x in range(4, size - 4):
+					if absi(x - y) <= 2 or absi((size - 1 - x) - y) <= 2:
+						img.set_pixel(x, y, Color(0.94, 0.34, 0.26))
+
+	var tex := ImageTexture.create_from_image(img)
+	_icon_cache[cache_key] = tex
+	return tex
+
+
+func _paint_ore_icon(img: Image, size: int, base_col: Color, vein_col: Color, border_col: Color) -> void:
+	var half := float(size) * 0.5
+	for y in range(3, size - 3):
+		for x in range(3, size - 3):
+			var dx := (float(x) - half) / (float(size) * 0.38)
+			var dy := (float(y) - half) / (float(size) * 0.35)
+			var d := absf(dx) + absf(dy)
+			if d <= 1.22:
+				var is_border := d >= 1.00
+				var is_vein := (absf(dx + 0.18) < 0.28 and absf(dy + 0.15) < 0.28) or (absf(dx - 0.22) < 0.22 and absf(dy - 0.18) < 0.22)
+				img.set_pixel(x, y, border_col if is_border else (vein_col if is_vein else base_col))
+
+
+func _paint_ingot_icon(img: Image, size: int, base_col: Color, hi_col: Color, border_col: Color) -> void:
+	for y in range(4, size - 4):
+		var inset := 2 if y >= size / 2 else 3
+		for x in range(inset, size - inset):
+			var is_border := (x == inset or x == size - inset - 1 or y == 4 or y == size - 5)
+			var is_hi := (y <= 6)
+			img.set_pixel(x, y, border_col if is_border else (hi_col if is_hi else base_col))

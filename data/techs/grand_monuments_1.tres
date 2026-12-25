@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"grand_monuments_1"
+era = 2
+display_name = "Grands Monuments I"
+description = "Permet d'élever la Pyramide à degrés une fois le Mastaba achevé."
+cost = {
+&"papyrus_scroll": 180,
+&"brick": 260,
+&"cut_stone": 160,
+&"ration": 60,
+&"copper_ingot": 40
+}
+prerequisites = Array[StringName]([&"stewardship", &"copper_prospecting"])
+unlocks_buildings = Array[StringName]([])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([&"step_pyramid"])
+order_index = 8

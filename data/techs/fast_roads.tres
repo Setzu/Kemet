@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"fast_roads"
+era = 1
+display_name = "Chaussées rapides"
+description = "Organisation avancée des convois : +20 % de vitesse sur toutes les routes."
+cost = {
+&"papyrus_scroll": 55,
+&"cut_stone": 60
+}
+prerequisites = Array[StringName]([&"masonry"])
+unlocks_buildings = Array[StringName]([])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([])
+global_worker_speed_bonus = 0.2
+order_index = 3

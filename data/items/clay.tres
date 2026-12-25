@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/item_data.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"clay"
+display_name = "Argile"
+is_feminine = true
+primary_color = Color(0.65, 0.31, 0.16, 1)
+highlight_color = Color(0.84, 0.49, 0.29, 1)
+border_color = Color(0.36, 0.16, 0.08, 1)
+icon_shape = &"clay_ball"

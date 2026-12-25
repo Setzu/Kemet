@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"carts"
+era = 3
+display_name = "Charrettes"
+description = "Débloque le transport par charrette (4 unités/trajet), activable depuis le panneau d'inspection."
+cost = {
+&"papyrus_scroll": 260,
+&"brick": 300,
+&"copper_ingot": 90,
+&"bronze_ingot": 45
+}
+prerequisites = Array[StringName]([&"bronze_alloy", &"fast_roads"])
+unlocks_buildings = Array[StringName]([])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([])
+unlocks_carts = true
+order_index = 10

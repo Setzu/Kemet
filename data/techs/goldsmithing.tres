@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"goldsmithing"
+era = 4
+display_name = "Orfèvrerie"
+description = "Débloque la Mine d'or et la Raffinerie d'or (2 Minerais d'or + 1 Bronze → 1 Lingot d'or)."
+cost = {
+&"papyrus_scroll": 380,
+&"cut_stone": 320,
+&"bronze_ingot": 100,
+&"ration": 120
+}
+prerequisites = Array[StringName]([&"bronze_alloy", &"grand_monuments_1"])
+unlocks_buildings = Array[StringName]([&"gold_mine", &"gold_refinery"])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([])
+reveals_deposit_hints = Array[StringName]([&"gold_ore"])
+order_index = 13

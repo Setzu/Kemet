@@ -1,0 +1,562 @@
+class_name PlayerController
+extends CharacterBody2D
+
+signal pocket_inventory_changed(inventory: Dictionary, capacity: int)
+signal feedback_fr(message_fr: String)
+
+const INVALID_CELL := Vector2i(-1, -1)
+const PLAYER_RADIUS: float = 10.0
+const PLAYER_WALK_SHEET_PATH: String = "res://assets/sprites/player/player_walk_sheet.png"
+const PLAYER_MINE_SHEET_PATH: String = "res://assets/sprites/player/player_mine_sheet.png"
+const ANIMATION_DIRECTIONS: Array[String] = ["down", "left", "right", "up"]
+const ANIMATION_FPS: float = 9.0
+const MINE_ANIMATION_FPS: float = 10.0
+const ANIMATION_FRAME_SIZE := Vector2i(64, 64)
+
+@export var movement_speed: float = 210.0
+@export_range(1.0, 2.0, 0.05) var sprint_multiplier: float = 1.6
+@export_range(1.0, 2.0, 0.05) var sprint_animation_multiplier: float = 1.2
+@export var interaction_radius: float = 96.0
+@export var build_radius: float = 320.0
+@export var pocket_capacity: int = 30
+@export var gather_duration: float = 0.6
+
+var simulation: SimulationEngine = null
+var pocket_inventory: Dictionary = {} # StringName -> int
+var controls_enabled: bool = true
+var gather_cell: Vector2i = INVALID_CELL
+var gather_progress: float = 0.0
+
+var _gather_elapsed: float = 0.0
+var _interaction_cooldown: float = 0.0
+var _facing_direction: String = "down"
+
+
+func _ready() -> void:
+	_setup_player_animations()
+	_update_player_animation(false)
+
+
+func bind_simulation(p_simulation: SimulationEngine) -> void:
+	simulation = p_simulation
+
+
+func spawn_near(preferred_world_position: Vector2) -> void:
+	if simulation == null:
+		global_position = preferred_world_position
+		return
+
+	var grid := simulation.grid
+	var base_cell := grid.world_to_cell(preferred_world_position)
+	for ring in range(9):
+		var best_position := Vector2.ZERO
+		var best_distance := INF
+		for y in range(base_cell.y - ring, base_cell.y + ring + 1):
+			for x in range(base_cell.x - ring, base_cell.x + ring + 1):
+				if absi(x - base_cell.x) + absi(y - base_cell.y) != ring:
+					continue
+				var cell := Vector2i(x, y)
+				if not grid.is_in_bounds(cell):
+					continue
+				var candidate := grid.cell_to_world_center(cell)
+				if _is_position_blocked(candidate):
+					continue
+				var distance := candidate.distance_squared_to(preferred_world_position)
+				if distance < best_distance:
+					best_distance = distance
+					best_position = candidate
+		if best_distance < INF:
+			global_position = best_position
+			ensure_not_overlapping_building()
+			return
+
+	global_position = preferred_world_position
+	ensure_not_overlapping_building()
+
+
+func ensure_not_overlapping_building() -> bool:
+	if simulation == null or not _is_overlapping_building(global_position):
+		return false
+
+	var bounds := simulation.grid.playable_bounds
+	var nearest_position := Vector2.ZERO
+	var nearest_distance := INF
+	for y in range(bounds.position.y, bounds.end.y):
+		for x in range(bounds.position.x, bounds.end.x):
+			var candidate := simulation.grid.cell_to_world_center(Vector2i(x, y))
+			if _is_position_blocked(candidate):
+				continue
+			var distance := candidate.distance_squared_to(global_position)
+			if distance < nearest_distance:
+				nearest_position = candidate
+				nearest_distance = distance
+
+	if nearest_distance == INF:
+		push_error("Player overlaps a building and no walkable tile is available.")
+		return false
+
+	global_position = nearest_position
+	velocity = Vector2.ZERO
+	_cancel_gathering()
+	return true
+
+
+func _is_overlapping_building(world_position: Vector2) -> bool:
+	if simulation == null:
+		return false
+	var radius := _get_player_collision_radius()
+	for building_value in simulation.buildings.values():
+		var building: BuildingInstance = building_value
+		if _does_circle_overlap_rect(world_position, radius, building.get_world_rect()):
+			return true
+	return false
+
+
+func reset_for_world_change(preferred_world_position: Vector2) -> void:
+	pocket_inventory.clear()
+	gather_cell = INVALID_CELL
+	gather_progress = 0.0
+	_gather_elapsed = 0.0
+	_interaction_cooldown = 0.0
+	pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
+	spawn_near(preferred_world_position)
+
+
+func set_controls_enabled(enabled: bool) -> void:
+	controls_enabled = enabled
+	if not enabled:
+		velocity = Vector2.ZERO
+
+
+func _physics_process(delta: float) -> void:
+	if simulation == null or not controls_enabled:
+		velocity = Vector2.ZERO
+		_update_player_animation(false)
+		return
+
+	var direction := _get_move_direction()
+	if direction != Vector2.ZERO:
+		_update_facing_direction(direction)
+	var is_sprinting := direction != Vector2.ZERO and Input.is_key_pressed(KEY_SHIFT)
+	var speed_multiplier := sprint_multiplier if is_sprinting else 1.0
+	velocity = direction * movement_speed * speed_multiplier
+	var motion := velocity * delta
+	var previous_position := global_position
+	_move_axis(Vector2(motion.x, 0.0))
+	_move_axis(Vector2(0.0, motion.y))
+	_update_player_animation(not global_position.is_equal_approx(previous_position), is_sprinting)
+
+
+func _setup_player_animations() -> void:
+	var sprite := get_node_or_null("AnimatedSprite2D") as AnimatedSprite2D
+	if sprite == null:
+		push_error("Player scene is missing its AnimatedSprite2D node.")
+		return
+	var walk_sheet: Texture2D = load(PLAYER_WALK_SHEET_PATH) as Texture2D if ResourceLoader.exists(PLAYER_WALK_SHEET_PATH) else null
+	var mine_sheet: Texture2D = load(PLAYER_MINE_SHEET_PATH) as Texture2D if ResourceLoader.exists(PLAYER_MINE_SHEET_PATH) else null
+	if walk_sheet == null:
+		return
+
+	var frames := SpriteFrames.new()
+	frames.clear_all()
+	for row in range(ANIMATION_DIRECTIONS.size()):
+		var direction := ANIMATION_DIRECTIONS[row]
+		var idle_animation := StringName("idle_" + direction)
+		frames.add_animation(idle_animation)
+		frames.set_animation_speed(idle_animation, ANIMATION_FPS)
+		frames.set_animation_loop(idle_animation, false)
+		frames.add_frame(idle_animation, _get_sheet_frame(0, row, walk_sheet))
+
+		var walk_animation := StringName("walk_" + direction)
+		frames.add_animation(walk_animation)
+		frames.set_animation_speed(walk_animation, ANIMATION_FPS)
+		frames.set_animation_loop(walk_animation, true)
+		for column in range(4):
+			frames.add_frame(walk_animation, _get_sheet_frame(column, row, walk_sheet))
+
+		if mine_sheet != null:
+			var mine_animation := StringName("mine_" + direction)
+			frames.add_animation(mine_animation)
+			frames.set_animation_speed(mine_animation, MINE_ANIMATION_FPS)
+			frames.set_animation_loop(mine_animation, true)
+			for column in range(4):
+				frames.add_frame(mine_animation, _get_sheet_frame(column, row, mine_sheet))
+
+	sprite.sprite_frames = frames
+
+
+func _get_sheet_frame(column: int, row: int, sheet: Texture2D) -> AtlasTexture:
+	var frame := AtlasTexture.new()
+	frame.atlas = sheet
+	frame.region = Rect2(
+		Vector2(column * ANIMATION_FRAME_SIZE.x, row * ANIMATION_FRAME_SIZE.y),
+		Vector2(ANIMATION_FRAME_SIZE)
+	)
+	return frame
+
+
+func _update_facing_direction(direction: Vector2) -> void:
+	if absf(direction.x) > absf(direction.y):
+		_facing_direction = "right" if direction.x > 0.0 else "left"
+	else:
+		_facing_direction = "down" if direction.y > 0.0 else "up"
+
+
+func _update_player_animation(is_moving: bool, is_sprinting: bool = false) -> void:
+	var sprite := get_node_or_null("AnimatedSprite2D") as AnimatedSprite2D
+	if sprite == null or sprite.sprite_frames == null:
+		return
+
+	if not is_moving and gather_cell != INVALID_CELL:
+		if simulation != null:
+			var to_target := simulation.grid.cell_to_world_center(gather_cell) - global_position
+			if to_target.length_squared() > 0.01:
+				_update_facing_direction(to_target)
+		sprite.speed_scale = 1.0
+		var mine_anim := StringName("mine_" + _facing_direction)
+		if sprite.animation != mine_anim or not sprite.is_playing():
+			sprite.play(mine_anim)
+		return
+
+	sprite.speed_scale = sprint_animation_multiplier if is_moving and is_sprinting else 1.0
+	var animation_name := StringName(("walk_" if is_moving else "idle_") + _facing_direction)
+	if is_moving:
+		if sprite.animation != animation_name or not sprite.is_playing():
+			sprite.play(animation_name)
+		return
+
+	if sprite.animation != animation_name or sprite.is_playing():
+		sprite.stop()
+		sprite.animation = animation_name
+		sprite.frame = 0
+
+
+func _process(delta: float) -> void:
+	if not controls_enabled:
+		return
+
+	_interaction_cooldown = maxf(0.0, _interaction_cooldown - delta)
+	if gather_cell == INVALID_CELL:
+		return
+	if not is_cell_in_interaction_range(gather_cell):
+		_cancel_gathering()
+		return
+
+	_gather_elapsed += delta
+	gather_progress = clampf(_gather_elapsed / maxf(gather_duration, 0.01), 0.0, 1.0)
+	queue_redraw()
+	if gather_progress >= 1.0:
+		_finish_gathering()
+
+
+func _get_move_direction() -> Vector2:
+	var direction := Vector2.ZERO
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_Z) or Input.is_key_pressed(KEY_UP):
+		direction.y -= 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		direction.y += 1.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_LEFT):
+		direction.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		direction.x += 1.0
+	return direction.normalized() if direction.length_squared() > 0.0 else Vector2.ZERO
+
+
+func _move_axis(axis_motion: Vector2) -> void:
+	if axis_motion.is_zero_approx():
+		return
+	var step_count := maxi(1, int(ceil(axis_motion.length() / 4.0)))
+	var step := axis_motion / float(step_count)
+	for _i in range(step_count):
+		var candidate := global_position + step
+		if _is_position_blocked(candidate):
+			break
+		global_position = candidate
+
+
+func _is_position_blocked(world_position: Vector2) -> bool:
+	if simulation == null:
+		return false
+	var player_radius := _get_player_collision_radius()
+	var bounds := simulation.grid.get_world_pixel_rect()
+	if world_position.x - player_radius < bounds.position.x or world_position.x + player_radius > bounds.end.x:
+		return true
+	if world_position.y - player_radius < bounds.position.y or world_position.y + player_radius > bounds.end.y:
+		return true
+
+	var tile_size := float(WorldGrid.TILE_SIZE)
+	var center_cell := simulation.grid.world_to_cell(world_position)
+	for y in range(center_cell.y - 1, center_cell.y + 2):
+		for x in range(center_cell.x - 1, center_cell.x + 2):
+			var cell := Vector2i(x, y)
+			if not simulation.grid.is_in_bounds(cell):
+				continue
+			if not simulation.grid.is_water(cell) and not simulation.grid.has_building(cell) and not simulation.grid.has_decor(cell):
+				continue
+			var cell_rect := Rect2(simulation.grid.cell_to_world_origin(cell), Vector2.ONE * tile_size)
+			if _does_circle_overlap_rect(world_position, player_radius, cell_rect):
+				return true
+	return false
+
+
+func _get_player_collision_radius() -> float:
+	var collision_shape := get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if collision_shape == null or not collision_shape.shape is CircleShape2D:
+		return PLAYER_RADIUS
+	var circle_shape := collision_shape.shape as CircleShape2D
+	var shape_scale := collision_shape.global_scale
+	return circle_shape.radius * maxf(absf(shape_scale.x), absf(shape_scale.y))
+
+
+func _does_circle_overlap_rect(circle_center: Vector2, radius: float, rect: Rect2) -> bool:
+	return get_closest_point_on_rect(rect, circle_center).distance_squared_to(circle_center) <= radius * radius
+
+
+func is_gatherable_cell(cell: Vector2i) -> bool:
+	if simulation == null or not simulation.grid.is_in_bounds(cell):
+		return false
+	return simulation.grid.is_water(cell) or simulation.grid.get_deposit(cell) != &""
+
+
+func is_interactable_cell(cell: Vector2i) -> bool:
+	if simulation == null or not simulation.grid.is_in_bounds(cell):
+		return false
+	return is_gatherable_cell(cell) or simulation.grid.get_building_id_at(cell) != -1
+
+
+func is_cell_in_interaction_range(cell: Vector2i) -> bool:
+	if not is_interactable_cell(cell):
+		return false
+	var target_rect := get_interaction_rect(cell)
+	return get_closest_point_on_rect(target_rect, global_position).distance_to(global_position) <= interaction_radius
+
+
+func get_interaction_rect(cell: Vector2i) -> Rect2:
+	var building_id := simulation.grid.get_building_id_at(cell)
+	if building_id != -1 and simulation.buildings.has(building_id):
+		var building: BuildingInstance = simulation.buildings[building_id]
+		return building.get_world_rect()
+	var tile_size := float(WorldGrid.TILE_SIZE)
+	return Rect2(simulation.grid.cell_to_world_origin(cell), Vector2.ONE * tile_size)
+
+
+func get_closest_point_on_rect(rect: Rect2, point: Vector2) -> Vector2:
+	return Vector2(
+		clampf(point.x, rect.position.x, rect.end.x),
+		clampf(point.y, rect.position.y, rect.end.y)
+	)
+
+
+func _get_building_footprint_rect(origin: Vector2i, data: BuildingData) -> Rect2:
+	var tile_size := float(WorldGrid.TILE_SIZE)
+	return Rect2(Vector2(origin) * tile_size, Vector2(data.footprint) * tile_size)
+
+
+func is_building_placement_overlapping_player(origin: Vector2i, data: BuildingData) -> bool:
+	if simulation == null or data == null:
+		return false
+	return _does_circle_overlap_rect(global_position, _get_player_collision_radius(), _get_building_footprint_rect(origin, data))
+
+
+func is_building_placement_in_reach(origin: Vector2i, data: BuildingData) -> bool:
+	if simulation == null or data == null:
+		return false
+	var rect := _get_building_footprint_rect(origin, data)
+	return get_closest_point_on_rect(rect, global_position).distance_to(global_position) <= build_radius
+
+
+func can_interact_with_cell(cell: Vector2i) -> bool:
+	return is_interactable_cell(cell) and is_cell_in_interaction_range(cell)
+
+
+func add_item(item_id: StringName, amount: int) -> int:
+	if simulation == null or amount <= 0 or simulation.registry.get_item(item_id) == null:
+		return 0
+	var added := mini(amount, maxi(0, pocket_capacity - get_total_count()))
+	if added > 0:
+		pocket_inventory[item_id] = int(pocket_inventory.get(item_id, 0)) + added
+	return added
+
+
+func get_item_count(item_id: StringName) -> int:
+	return int(pocket_inventory.get(item_id, 0))
+
+
+func remove_item(item_id: StringName, amount: int) -> int:
+	if amount <= 0:
+		return 0
+	var removed := mini(amount, int(pocket_inventory.get(item_id, 0)))
+	if removed <= 0:
+		return 0
+	var remaining := int(pocket_inventory.get(item_id, 0)) - removed
+	if remaining <= 0:
+		pocket_inventory.erase(item_id)
+	else:
+		pocket_inventory[item_id] = remaining
+	return removed
+
+
+func consume_item_and_notify(item_id: StringName, amount: int) -> int:
+	var removed := remove_item(item_id, amount)
+	if removed > 0:
+		pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
+	return removed
+
+
+func get_total_count() -> int:
+	var total := 0
+	for amount in pocket_inventory.values():
+		total += int(amount)
+	return total
+
+
+func can_add(item_id: StringName, amount: int) -> bool:
+	if simulation == null or amount <= 0 or simulation.registry.get_item(item_id) == null:
+		return false
+	return get_total_count() + amount <= pocket_capacity
+
+
+func try_continue_gathering_at_cell(cell: Vector2i) -> bool:
+	if not controls_enabled or gather_cell != INVALID_CELL:
+		return false
+	if not is_gatherable_cell(cell) or not is_cell_in_interaction_range(cell):
+		return false
+	var item_id := DataRegistry.ITEM_WATER if simulation.grid.is_water(cell) else simulation.grid.get_deposit(cell)
+	if item_id == &"" or not can_add(item_id, 1):
+		return false
+	gather_cell = cell
+	_gather_elapsed = 0.0
+	gather_progress = 0.0
+	queue_redraw()
+	return true
+
+
+func interact_with_cell(cell: Vector2i) -> bool:
+	if not controls_enabled or _interaction_cooldown > 0.0 or not can_interact_with_cell(cell):
+		return false
+
+	var item_id := DataRegistry.ITEM_WATER if simulation.grid.is_water(cell) else simulation.grid.get_deposit(cell)
+	if item_id != &"":
+		if not can_add(item_id, 1):
+			feedback_fr.emit("Inventaire plein.")
+			return true
+		if gather_cell == cell:
+			return true
+		gather_cell = cell
+		_gather_elapsed = 0.0
+		gather_progress = 0.0
+		queue_redraw()
+		return true
+
+	var building_id := simulation.grid.get_building_id_at(cell)
+	if building_id == -1 or not simulation.buildings.has(building_id):
+		return false
+	return _interact_with_building(simulation.buildings[building_id])
+
+
+func _interact_with_building(building: BuildingInstance) -> bool:
+	var deposited := 0
+	var deposited_items: PackedStringArray = []
+	for key in pocket_inventory.keys().duplicate():
+		var item_id := StringName(key)
+		var amount := int(pocket_inventory.get(item_id, 0))
+		if amount <= 0:
+			continue
+		var accepted := simulation.transfer_manual_item_to_building(building.id, item_id, amount)
+		if accepted <= 0:
+			continue
+		var removed := remove_item(item_id, accepted)
+		if removed <= 0:
+			continue
+		deposited += removed
+		deposited_items.append("+%d %s" % [removed, simulation.registry.get_item_display_name_for_qty(item_id, removed)])
+	if deposited > 0:
+		pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
+		_interaction_cooldown = 0.2
+		feedback_fr.emit(" · ".join(deposited_items) + ".")
+		return true
+
+	var picked_up := 0
+	var free_space := maxi(0, pocket_capacity - get_total_count())
+	if free_space <= 0:
+		feedback_fr.emit("Inventaire plein.")
+		return true
+
+	var picked_up_items: PackedStringArray = []
+	for item_id in building.data.get_output_item_ids():
+		if free_space <= 0:
+			break
+		var amount := mini(building.get_output_count(item_id), free_space)
+		if amount <= 0 or not can_add(item_id, amount):
+			continue
+		var taken := simulation.take_manual_item_from_building(building.id, item_id, amount)
+		if taken > 0:
+			var added := add_item(item_id, taken)
+			if added <= 0:
+				continue
+			picked_up += added
+			free_space -= added
+			picked_up_items.append("+%d %s" % [added, simulation.registry.get_item_display_name_for_qty(item_id, added)])
+
+	if building.data.category == BuildingData.Category.STORAGE and free_space > 0:
+		for item_id in building.get_stored_item_ids():
+			if free_space <= 0:
+				break
+			var amount := mini(building.get_stored_count(item_id), free_space)
+			if amount <= 0 or not can_add(item_id, amount):
+				continue
+			var taken := simulation.take_manual_item_from_building(building.id, item_id, amount)
+			if taken > 0:
+				var added := add_item(item_id, taken)
+				if added <= 0:
+					continue
+				picked_up += added
+				free_space -= added
+				picked_up_items.append("+%d %s" % [added, simulation.registry.get_item_display_name_for_qty(item_id, added)])
+
+	if picked_up <= 0:
+		return false
+	pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
+	_interaction_cooldown = 0.2
+	feedback_fr.emit(" · ".join(picked_up_items) + ".")
+	return true
+
+
+func _finish_gathering() -> void:
+	var target_item_id := DataRegistry.ITEM_WATER if simulation.grid.is_water(gather_cell) else simulation.grid.get_deposit(gather_cell)
+	if target_item_id != &"" and not can_add(target_item_id, 1):
+		_cancel_gathering()
+		feedback_fr.emit("Inventaire plein.")
+		return
+	var item_id := simulation.gather_deposit_tile(gather_cell)
+	gather_cell = INVALID_CELL
+	gather_progress = 0.0
+	_gather_elapsed = 0.0
+	queue_redraw()
+	if item_id == &"":
+		feedback_fr.emit("Ce gisement est épuisé.")
+		return
+	var added := add_item(item_id, 1)
+	if added <= 0:
+		feedback_fr.emit("Inventaire plein.")
+		return
+	pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
+	_interaction_cooldown = 0.2
+	var item_name := simulation.registry.get_item_display_name_for_qty(item_id, 1)
+	feedback_fr.emit("Récolte : %s." % item_name)
+
+
+func _cancel_gathering() -> void:
+	gather_cell = INVALID_CELL
+	gather_progress = 0.0
+	_gather_elapsed = 0.0
+	queue_redraw()
+
+
+func _draw() -> void:
+	draw_arc(Vector2(0.0, 8.0), 11.0, 0.0, TAU, 24, Color(0.83, 0.68, 0.39, 0.8), 1.5)
+	if gather_cell == INVALID_CELL:
+		return
+	var bar_rect := Rect2(-16.0, -25.0, 32.0, 5.0)
+	draw_rect(bar_rect, Color(0.18, 0.12, 0.08, 0.9))
+	draw_rect(Rect2(bar_rect.position, Vector2(bar_rect.size.x * gather_progress, bar_rect.size.y)), Color(0.93, 0.70, 0.28))

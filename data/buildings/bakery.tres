@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"bakery"
+display_name = "Boulangerie & Brasserie"
+short_label = "Boulangerie"
+tooltip = "Transforme 2 Blé + 1 Eau en 1 ration Pain & Bière (10 s) (+50 % vitesse des ouvriers)."
+category = 1
+placement_mode = 0
+required_deposit_id = &""
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 25,
+&"cut_stone": 10
+}
+required_tech_id = &"stewardship"
+input_items = {
+&"wheat": 2,
+&"water": 1
+}
+output_items = {
+&"ration": 1
+}
+craft_time = 10.0
+max_input_storage = 12
+max_output_storage = 12
+worker_capacity = 2
+upgrade_to_id = &"bakery_t2"
+upgrade_cost = {
+&"brick": 35,
+&"cut_stone": 20,
+&"bronze_ingot": 12
+}
+upgrade_required_tech_id = &"advanced_workshops"
+accepted_items = {}
+tier_requirements = Array[Dictionary]([])
+tier_names = PackedStringArray()
+visual_style = &"bakery"

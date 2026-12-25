@@ -1,0 +1,445 @@
+class_name SaveManager
+extends RefCounted
+
+const DEFAULT_SAVE_PATH: String = "user://savegame.json"
+const SAVE_VERSION: int = 5
+
+
+static func has_save(path: String = DEFAULT_SAVE_PATH) -> bool:
+	return FileAccess.file_exists(path)
+
+
+static func save_simulation(sim: SimulationEngine, path: String = DEFAULT_SAVE_PATH) -> Dictionary:
+	var payload := serialize_simulation(sim)
+	var json_str := JSON.stringify(payload, "\t")
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return {"ok": false, "message_fr": "Erreur d'écriture de la sauvegarde."}
+	file.store_string(json_str)
+	file.close()
+	return {"ok": true, "message_fr": "Partie sauvegardée !"}
+
+
+static func load_simulation(sim: SimulationEngine, path: String = DEFAULT_SAVE_PATH) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {"ok": false, "message_fr": "Aucune sauvegarde trouvée."}
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {"ok": false, "message_fr": "Impossible d'ouvrir la sauvegarde."}
+	var content := file.get_as_text()
+	file.close()
+
+	var parsed: Variant = JSON.parse_string(content)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {"ok": false, "message_fr": "Fichier de sauvegarde invalide."}
+
+	var ok := deserialize_simulation(sim, parsed as Dictionary)
+	if not ok:
+		return {"ok": false, "message_fr": "Échec du chargement de la sauvegarde."}
+	return {"ok": true, "message_fr": "Partie chargée !"}
+
+
+static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
+	var grid := sim.grid
+
+	var terrain_list: Array = []
+	for cell_key in grid.terrain_tiles:
+		var c: Vector2i = cell_key
+		terrain_list.append([c.x, c.y, String(grid.terrain_tiles[cell_key])])
+
+	var deposit_list: Array = []
+	for cell_key in grid.deposits:
+		var c: Vector2i = cell_key
+		deposit_list.append([
+			c.x,
+			c.y,
+			String(grid.deposits[cell_key]),
+			grid.get_deposit_amount(c),
+			grid.get_deposit_max_amount(c),
+		])
+
+	var decor_list: Array = []
+	for cell_key in grid.decor:
+		var c: Vector2i = cell_key
+		var d: Dictionary = grid.decor[cell_key]
+		var off: Vector2 = d["offset"]
+		decor_list.append({
+			"x": c.x,
+			"y": c.y,
+			"kind": String(d["kind"]),
+			"variant": int(d["variant"]),
+			"scale": float(d["scale"]),
+			"ox": off.x,
+			"oy": off.y,
+		})
+
+	var road_list: Array = []
+	for cell_key in grid.roads:
+		var c: Vector2i = cell_key
+		road_list.append([c.x, c.y, String(grid.roads[cell_key])])
+
+	var building_list: Array = []
+	for b_id in sim.buildings:
+		var b: BuildingInstance = sim.buildings[b_id]
+		building_list.append({
+			"id": b.id,
+			"data_id": String(b.data.id),
+			"ox": b.origin.x,
+			"oy": b.origin.y,
+			"input_storage": _dict_sn_to_str(b.input_storage),
+			"output_storage": _dict_sn_to_str(b.output_storage),
+			"incoming_reserved": _dict_sn_to_str(b.incoming_reserved),
+			"is_working": b.is_working,
+			"work_timer": b.work_timer,
+			"work_progress": b.work_progress,
+			"use_carts": b.use_carts,
+			"is_paused": b.is_paused,
+			"priority": b.priority,
+			"is_under_construction": b.is_under_construction,
+			"construction_progress": b.construction_progress,
+			"construction_time": b.construction_time,
+			"construction_cost": _dict_sn_to_str(b.construction_cost),
+			"construction_paid": _dict_sn_to_str(b.construction_paid),
+			"delivered_items": _dict_sn_to_str(b.delivered_items),
+			"tier": b.tier,
+			"dispatch_cursor": b.dispatch_cursor,
+			"created_at_time": b.created_at_time,
+			"survey_target_sector": [b.survey_target_sector.x, b.survey_target_sector.y],
+			"survey_target_sectors": _vec2i_array_to_json(b.survey_target_sectors),
+			"survey_requirements": _dict_sn_to_str(b.survey_requirements),
+			"survey_completed": b.survey_completed,
+		})
+
+	var worker_list: Array = []
+	for w_id in sim.workers:
+		var w: WorkerAgent = sim.workers[w_id]
+		var rc_arr: Array = []
+		for rc in w.road_cells:
+			rc_arr.append([rc.x, rc.y])
+		var wp_arr: Array = []
+		for wp in w.waypoints:
+			wp_arr.append([wp.x, wp.y])
+		worker_list.append({
+			"id": w.id,
+			"home_id": w.home_building_id,
+			"target_id": w.target_building_id,
+			"item_id": String(w.carried_resource_id),
+			"transport_type": int(w.transport_type),
+			"carry_capacity": w.carry_capacity,
+			"carried_amount": w.carried_amount,
+			"state": int(w.state),
+			"road_cells": rc_arr,
+			"waypoints": wp_arr,
+			"waypoint_index": w.waypoint_index,
+			"px": w.world_pos.x,
+			"py": w.world_pos.y,
+			"fx": w.facing.x,
+			"fy": w.facing.y,
+			"walk_phase": w.walk_phase,
+			"action_timer": w.action_timer,
+			"action_duration": w.action_duration,
+			"speed": w.speed,
+			"skin_variant": w.skin_variant,
+		})
+
+	var techs_arr: Array = []
+	for tid in sim.unlocked_techs:
+		if sim.unlocked_techs[tid]:
+			techs_arr.append(String(tid))
+
+	var tech_prog_dict: Dictionary = {}
+	for tid in sim.tech_progress:
+		tech_prog_dict[String(tid)] = _dict_sn_to_str(sim.tech_progress[tid])
+
+	var disc_sectors: Array = []
+	if sim.sector_manager != null:
+		for sc in sim.sector_manager.get_discovered_sectors():
+			disc_sectors.append([sc.x, sc.y])
+
+	var gen_chunks: Array = []
+	if sim.world_gen != null:
+		for ch in sim.world_gen.generated_chunks:
+			var cc: Vector2i = ch
+			gen_chunks.append([cc.x, cc.y])
+
+	return {
+		"version": SAVE_VERSION,
+		"world_seed": sim.world_seed,
+		"world_gen": {
+			"seed": sim.world_seed,
+			"generated_chunks": gen_chunks,
+			"spawn_cell": [sim.world_gen.spawn_cell.x, sim.world_gen.spawn_cell.y] if sim.world_gen != null else [28, 80],
+			"mastaba_origin": [sim.world_gen.mastaba_origin.x, sim.world_gen.mastaba_origin.y] if sim.world_gen != null else [29, 78],
+		},
+		"sim_time": sim.sim_time,
+		"tick_count": sim.tick_count,
+		"next_building_id": sim._next_building_id,
+		"next_worker_id": sim._next_worker_id,
+		"ration_buff_timer": sim.ration_buff_timer,
+		"active_monument_id": String(sim.active_monument_id),
+		"active_research_id": String(sim.active_research_id),
+		"victory_achieved_flag": sim.victory_achieved_flag,
+		"persisted_monument_tier": sim.persisted_monument_tier,
+		"persisted_monument_delivered": _dict_sn_to_str(sim.persisted_monument_delivered),
+		"global_stock": _dict_sn_to_str(sim.global_stock),
+		"lifetime_produced": _dict_sn_to_str(sim.lifetime_produced),
+		"unlocked_techs": techs_arr,
+		"tech_progress": tech_prog_dict,
+		"sectors": {
+			"sector_size": sim.sector_manager.sector_size if sim.sector_manager != null else SectorManager.DEFAULT_SECTOR_SIZE,
+			"grid_dims": [
+				sim.sector_manager.grid_dims.x if sim.sector_manager != null else SectorManager.DEFAULT_GRID_DIMS.x,
+				sim.sector_manager.grid_dims.y if sim.sector_manager != null else SectorManager.DEFAULT_GRID_DIMS.y,
+			],
+			"discovered": disc_sectors,
+			"explored_rle": sim.sector_manager.serialize_explored_rle() if sim.sector_manager != null else [],
+		},
+		"bounds": [
+			grid.playable_bounds.position.x,
+			grid.playable_bounds.position.y,
+			grid.playable_bounds.size.x,
+			grid.playable_bounds.size.y,
+		],
+		"terrain": terrain_list,
+		"deposits": deposit_list,
+		"decor": decor_list,
+		"roads": road_list,
+		"buildings": building_list,
+		"workers": worker_list,
+	}
+
+
+static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> bool:
+	if not data.has("buildings") or not data.has("bounds"):
+		return false
+
+	var b_arr: Array = data["bounds"]
+	var bounds := Rect2i(int(b_arr[0]), int(b_arr[1]), int(b_arr[2]), int(b_arr[3]))
+	var new_grid := WorldGrid.new(bounds)
+
+	for entry in data.get("terrain", []):
+		new_grid.set_terrain(Vector2i(int(entry[0]), int(entry[1])), StringName(str(entry[2])))
+
+	for entry in data.get("deposits", []):
+		var dep_cell := Vector2i(int(entry[0]), int(entry[1]))
+		var dep_id := StringName(str(entry[2]))
+		if entry.size() >= 5:
+			new_grid.set_deposit(dep_cell, dep_id, int(entry[3]), int(entry[4]))
+		else:
+			var def_res := sim.balance.get_deposit_tile_reserve(dep_id)
+			new_grid.set_deposit(dep_cell, dep_id, def_res, def_res)
+
+	for entry in data.get("decor", []):
+		var d: Dictionary = entry
+		new_grid.set_decor(
+			Vector2i(int(d["x"]), int(d["y"])),
+			StringName(str(d["kind"])),
+			int(d["variant"]),
+			float(d["scale"]),
+			Vector2(float(d["ox"]), float(d["oy"]))
+		)
+
+	for entry in data.get("roads", []):
+		new_grid.set_road(Vector2i(int(entry[0]), int(entry[1])), StringName(str(entry[2])))
+
+	# Reconstruct SectorManager (v5 tile RLE bitmap or legacy v1-v4 sector saves!).
+	var new_sm := SectorManager.new()
+	if data.has("sectors") and typeof(data["sectors"]) == TYPE_DICTIONARY:
+		var sd: Dictionary = data["sectors"]
+		var s_size := int(sd.get("sector_size", SectorManager.DEFAULT_SECTOR_SIZE))
+		var gd_arr: Array = sd.get("grid_dims", [SectorManager.DEFAULT_GRID_DIMS.x, SectorManager.DEFAULT_GRID_DIMS.y])
+		new_sm = SectorManager.new(s_size, Vector2i(int(gd_arr[0]), int(gd_arr[1])))
+		if sd.has("explored_rle") and typeof(sd["explored_rle"]) == TYPE_ARRAY and not (sd["explored_rle"] as Array).is_empty():
+			new_sm.deserialize_explored_rle(sd["explored_rle"])
+		else:
+			for sc_entry in sd.get("discovered", []):
+				var sc := Vector2i(int(sc_entry[0]), int(sc_entry[1]))
+				if new_sm.is_valid_sector(sc):
+					new_sm.discover_sector(sc)
+	else:
+		var active_cells: Array[Vector2i] = []
+		for r_cell in new_grid.roads:
+			active_cells.append(r_cell)
+		new_sm.setup_for_legacy_save(bounds, active_cells)
+
+	# Restore procedural WorldGenerator seed & already-generated chunk registry (never overwrites edits!)
+	if data.has("world_gen") and typeof(data["world_gen"]) == TYPE_DICTIONARY:
+		var wg_d: Dictionary = data["world_gen"]
+		var saved_seed := int(wg_d.get("seed", data.get("world_seed", 1337)))
+		sim.world_seed = saved_seed
+		if sim.world_gen_config == null:
+			sim.world_gen_config = WorldGenConfig.new()
+		sim.world_gen = WorldGenerator.new(saved_seed, sim.world_gen_config)
+		var sp_arr: Array = wg_d.get("spawn_cell", [-1, -1])
+		var ms_arr: Array = wg_d.get("mastaba_origin", [-1, -1])
+		var sp_v := Vector2i(int(sp_arr[0]), int(sp_arr[1])) if sp_arr.size() >= 2 else Vector2i(-1, -1)
+		var ms_v := Vector2i(int(ms_arr[0]), int(ms_arr[1])) if ms_arr.size() >= 2 else Vector2i(-1, -1)
+		sim.world_gen.restore_from_save(saved_seed, wg_d.get("generated_chunks", []), sp_v, ms_v)
+	else:
+		sim.world_gen = null
+		sim.world_seed = int(data.get("world_seed", 0))
+
+	new_grid.sector_manager = new_sm
+	sim.sector_manager = new_sm
+	sim.grid = new_grid
+	sim.road_network.bind_grid(new_grid)
+	sim.buildings.clear()
+	sim.workers.clear()
+	sim.unlocked_techs.clear()
+	sim.tech_progress.clear()
+	sim.global_stock.clear()
+	sim.lifetime_produced.clear()
+
+	sim.sim_time = float(data.get("sim_time", 0.0))
+	sim.tick_count = int(data.get("tick_count", 0))
+	sim._next_building_id = int(data.get("next_building_id", 1))
+	sim._next_worker_id = int(data.get("next_worker_id", 1))
+	sim.ration_buff_timer = float(data.get("ration_buff_timer", 0.0))
+	sim.active_monument_id = StringName(str(data.get("active_monument_id", "mastaba")))
+	var raw_active_research := StringName(str(data.get("active_research_id", "")))
+	sim.active_research_id = _migrate_tech_id(raw_active_research) if raw_active_research != &"" else &""
+	sim.victory_achieved_flag = bool(data.get("victory_achieved_flag", false))
+	sim.persisted_monument_tier = int(data.get("persisted_monument_tier", 0))
+	sim.persisted_monument_delivered = _dict_str_to_sn(data.get("persisted_monument_delivered", {}))
+	sim.global_stock = _dict_str_to_sn(data.get("global_stock", {}))
+	sim.lifetime_produced = _dict_str_to_sn(data.get("lifetime_produced", {}))
+
+	for tid_str in data.get("unlocked_techs", []):
+		var migrated := _migrate_tech_id(StringName(str(tid_str)))
+		if sim.registry.get_tech(migrated) != null:
+			sim.unlocked_techs[migrated] = true
+
+	var saved_prog: Dictionary = data.get("tech_progress", {})
+	for tid_str in saved_prog:
+		var migrated := _migrate_tech_id(StringName(str(tid_str)))
+		if sim.registry.get_tech(migrated) != null and not sim.is_tech_unlocked(migrated):
+			sim.tech_progress[migrated] = _dict_str_to_sn(saved_prog[tid_str])
+
+	if sim.active_research_id != &"" and (sim.registry.get_tech(sim.active_research_id) == null or sim.is_tech_unlocked(sim.active_research_id)):
+		sim.active_research_id = &""
+
+	var max_b_id := 0
+	for entry in data.get("buildings", []):
+		var bd: Dictionary = entry
+		var b_data := sim.registry.get_building(StringName(str(bd["data_id"])))
+		if b_data == null:
+			continue
+		var b_id := int(bd["id"])
+		max_b_id = maxi(max_b_id, b_id)
+		var origin := Vector2i(int(bd["ox"]), int(bd["oy"]))
+		var b := BuildingInstance.new(b_id, b_data, origin, float(bd.get("created_at_time", 0.0)))
+		b.pop_anim_timer = 0.0
+		b.input_storage = _dict_str_to_sn(bd.get("input_storage", {}))
+		b.output_storage = _dict_str_to_sn(bd.get("output_storage", {}))
+		b.incoming_reserved = _dict_str_to_sn(bd.get("incoming_reserved", {}))
+		b.is_working = bool(bd.get("is_working", false))
+		b.work_timer = float(bd.get("work_timer", 0.0))
+		b.work_progress = float(bd.get("work_progress", 0.0))
+		b.use_carts = bool(bd.get("use_carts", false))
+		b.is_paused = bool(bd.get("is_paused", false))
+		b.priority = clampi(int(bd.get("priority", BuildingInstance.Priority.NORMAL)), BuildingInstance.Priority.LOW, BuildingInstance.Priority.HIGH)
+		b.is_under_construction = bool(bd.get("is_under_construction", false))
+		b.construction_progress = float(bd.get("construction_progress", 1.0 if not b.is_under_construction else 0.0))
+		b.construction_time = maxf(1.0, float(bd.get("construction_time", b_data.build_time)))
+		if bd.has("construction_cost"):
+			b.construction_cost = _dict_str_to_sn(bd["construction_cost"])
+		else:
+			b.construction_cost = b_data.build_cost.duplicate()
+		if bd.has("construction_paid"):
+			b.construction_paid = _dict_str_to_sn(bd["construction_paid"])
+		else:
+			b.construction_paid = b.construction_cost.duplicate()
+		b.delivered_items = _dict_str_to_sn(bd.get("delivered_items", {}))
+		b.tier = int(bd.get("tier", 0))
+		b.dispatch_cursor = int(bd.get("dispatch_cursor", 0))
+		var st_arr: Array = bd.get("survey_target_sector", [-1, -1])
+		b.survey_target_sector = Vector2i(int(st_arr[0]), int(st_arr[1]))
+		b.survey_target_sectors.clear()
+		if bd.has("survey_target_sectors") and typeof(bd["survey_target_sectors"]) == TYPE_ARRAY:
+			for s_entry in bd["survey_target_sectors"]:
+				b.survey_target_sectors.append(Vector2i(int(s_entry[0]), int(s_entry[1])))
+		elif b.survey_target_sector != Vector2i(-1, -1):
+			b.survey_target_sectors.append(b.survey_target_sector)
+		b.survey_requirements = _dict_str_to_sn(bd.get("survey_requirements", {}))
+		b.survey_completed = bool(bd.get("survey_completed", false))
+		sim.buildings[b.id] = b
+		new_grid.occupy_building(b.id, b.occupied_cells)
+
+	sim._next_building_id = maxi(sim._next_building_id, max_b_id + 1)
+
+	var max_w_id := 0
+	for entry in data.get("workers", []):
+		var wd: Dictionary = entry
+		var w_id := int(wd["id"])
+		max_w_id = maxi(max_w_id, w_id)
+		var t_type := int(wd.get("transport_type", 0)) as WorkerAgent.TransportType
+		var carry_cap := maxi(1, int(wd.get("carry_capacity", 1)))
+		var w_state := int(wd.get("state", 0)) as WorkerAgent.State
+		var default_amt := 1 if (w_state == WorkerAgent.State.LOADING or w_state == WorkerAgent.State.TO_TARGET or w_state == WorkerAgent.State.UNLOADING) else 0
+		var carried_amt := int(wd.get("carried_amount", default_amt))
+		var w := WorkerAgent.new(
+			w_id,
+			int(wd["home_id"]),
+			int(wd["target_id"]),
+			StringName(str(wd.get("item_id", ""))),
+			float(wd.get("speed", sim.balance.worker_base_speed)),
+			t_type,
+			carry_cap,
+			carried_amt
+		)
+		w.state = w_state
+		w.action_timer = float(wd.get("action_timer", 0.0))
+		w.action_duration = maxf(float(wd.get("action_duration", 0.75)), 0.01)
+		var rcs: Array[Vector2i] = []
+		for rc in wd.get("road_cells", []):
+			rcs.append(Vector2i(int(rc[0]), int(rc[1])))
+		var wps: Array[Vector2] = []
+		for wp in wd.get("waypoints", []):
+			wps.append(Vector2(float(wp[0]), float(wp[1])))
+		w.road_cells = rcs
+		w.waypoints = wps
+		w.waypoint_index = int(wd.get("waypoint_index", 0))
+		w.world_pos = Vector2(float(wd.get("px", 0.0)), float(wd.get("py", 0.0)))
+		w.facing = Vector2(float(wd.get("fx", 1.0)), float(wd.get("fy", 0.0)))
+		w.walk_phase = float(wd.get("walk_phase", 0.0))
+		w.skin_variant = int(wd.get("skin_variant", 0))
+		sim.workers[w.id] = w
+
+	sim._next_worker_id = maxi(sim._next_worker_id, max_w_id + 1)
+	# Sanitize any loaded monument that was already completed in an older save (clamp excess & recall in-transit).
+	for b_id in sim.buildings:
+		var b_inst: BuildingInstance = sim.buildings[b_id]
+		if b_inst.data.category == BuildingData.Category.MONUMENT and b_inst.is_monument_complete():
+			b_inst.clamp_delivered_to_requirements()
+			b_inst.throughput_events.clear()
+			sim.persisted_monument_delivered = b_inst.delivered_items.duplicate()
+			sim._cancel_in_transit_deliveries_to(b_inst)
+	sim.notify_state_reloaded()
+	return true
+
+
+static func _migrate_tech_id(tid: StringName) -> StringName:
+	if tid == DataRegistry.LEGACY_TECH_GRAND_MONUMENTS:
+		return DataRegistry.TECH_GRAND_MONUMENTS_1
+	return tid
+
+
+static func _dict_sn_to_str(d: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k in d:
+		out[String(k)] = int(d[k])
+	return out
+
+
+static func _dict_str_to_sn(d: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k in d:
+		out[StringName(str(k))] = int(d[k])
+	return out
+
+
+static func _vec2i_array_to_json(arr: Array[Vector2i]) -> Array:
+	var out: Array = []
+	for v in arr:
+		out.append([v.x, v.y])
+	return out

@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="TechData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tech_data.gd" id="1_tech"]
+
+[resource]
+script = ExtResource("1_tech")
+id = &"copper_prospecting"
+era = 2
+display_name = "Prospection du cuivre"
+description = "Débloque la Mine de cuivre et la Fonderie de cuivre (2 Minerais + 1 Eau → 1 Lingot)."
+cost = {
+&"papyrus_scroll": 110,
+&"brick": 200,
+&"cut_stone": 90
+}
+prerequisites = Array[StringName]([&"logistics"])
+unlocks_buildings = Array[StringName]([&"copper_mine", &"copper_smelter"])
+unlocks_roads = Array[StringName]([])
+unlocks_monuments = Array[StringName]([])
+reveals_deposit_hints = Array[StringName]([&"copper_ore"])
+order_index = 6

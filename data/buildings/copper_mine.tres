@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"copper_mine"
+display_name = "Mine de cuivre"
+short_label = "Cuivre"
+tooltip = "À poser à côté d'un gisement de cuivre. Extrait du minerai de cuivre (9 s)."
+category = 0
+placement_mode = 1
+required_deposit_id = &"copper_ore"
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 12,
+&"cut_stone": 6
+}
+required_tech_id = &"copper_prospecting"
+input_items = {}
+output_items = {
+&"copper_ore": 1
+}
+craft_time = 9.0
+max_input_storage = 0
+max_output_storage = 12
+worker_capacity = 2
+visual_style = &"copper_mine"

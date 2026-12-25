@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_building"]
+
+[resource]
+script = ExtResource("1_building")
+id = &"bronze_foundry"
+display_name = "Fonderie de bronze"
+short_label = "F. Bronze"
+tooltip = "Transforme 1 Lingot de cuivre + 1 Minerai d'étain en 1 Lingot de bronze (14 s)."
+category = 1
+placement_mode = 0
+footprint = Vector2i(2, 2)
+max_count = 0
+build_cost = {
+&"brick": 30,
+&"cut_stone": 18,
+&"copper_ingot": 10
+}
+required_tech_id = &"bronze_alloy"
+input_items = {
+&"copper_ingot": 1,
+&"tin_ore": 1
+}
+output_items = {
+&"bronze_ingot": 1
+}
+craft_time = 14.0
+max_input_storage = 12
+max_output_storage = 12
+worker_capacity = 2
+visual_style = &"bronze_foundry"
