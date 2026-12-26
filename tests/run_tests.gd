@@ -2344,6 +2344,23 @@ func test_building_relocation_preserves_state_and_blocks_monuments() -> void:
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Save after relocation must reload cleanly")
 	_assert(rel.buildings[ws.id].origin == nudge_origin and rel.buildings[ws.id].get_output_count(DataRegistry.ITEM_BRICK) == 5, "Reloaded world must preserve relocated coordinates and stocks")
 
+	# 6. Live Main scene UI relocation flow (guards against invalid HudController method calls!)
+	var main_scene: Main = preload("res://scenes/main.tscn").instantiate() as Main
+	root.add_child(main_scene)
+	await process_frame
+	var m_mon := main_scene.simulation.get_monument_building()
+	var m_base := m_mon.origin + Vector2i(6, 0)
+	_prepare_pad(main_scene.simulation, m_base, Vector2i(8, 6))
+	var m_ws := main_scene.simulation.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, m_base, false, false, true)
+	_assert(m_ws != null, "Live Main workshop must place")
+	main_scene.select_building(m_ws.id)
+	main_scene._on_building_relocate_requested(m_ws.id)
+	_assert(main_scene._active_tool == HudController.TOOL_RELOCATE and main_scene._relocating_building_id == m_ws.id, "Live relocate request must enter TOOL_RELOCATE cleanly")
+	main_scene._apply_primary_tool_at(m_base + Vector2i(1, 0))
+	_assert(m_ws.origin == m_base + Vector2i(1, 0) and main_scene._active_tool == HudController.TOOL_SELECT, "Live left-click must relocate building and return to TOOL_SELECT")
+	main_scene.queue_free()
+	await process_frame
+
 
 func test_terrain_clutter_and_clearing() -> void:
 	var sim := _new_sim(1337)

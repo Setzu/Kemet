@@ -583,8 +583,8 @@ func _on_building_relocate_requested(building_id: int) -> void:
 	var b: BuildingInstance = simulation.buildings[building_id]
 	_relocating_building_id = building_id
 	_active_tool = HudController.TOOL_RELOCATE
-	hud.set_selected_tool(HudController.TOOL_SELECT)
-	_active_tool = HudController.TOOL_RELOCATE
+	hud.set_active_tool(HudController.TOOL_SELECT)
+	select_building(-1)
 	hud.show_toast("Choisissez le nouvel emplacement pour « %s » (Clic droit / Échap pour annuler)." % b.data.display_name, 2.8)
 	UiAudio.play(&"click")
 	_update_hover_preview()
@@ -886,6 +886,8 @@ func _set_tool(tool_id: StringName, keep_copied_template: bool = false) -> void:
 	if tool_id != _active_tool and is_node_ready():
 		UiAudio.play(&"click")
 	_active_tool = tool_id
+	if tool_id != HudController.TOOL_RELOCATE:
+		_relocating_building_id = -1
 	if not keep_copied_template:
 		_copied_building_template.clear()
 	hud.set_active_tool(tool_id)
