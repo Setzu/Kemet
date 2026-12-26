@@ -2,6 +2,7 @@ class_name WorldGrid
 extends RefCounted
 
 const TILE_SIZE: int = 64
+const SPATIAL_CHUNK_SIZE: int = 16
 
 const TERRAIN_SAND: StringName = &"sand"
 const TERRAIN_WATER: StringName = &"water"
@@ -46,6 +47,66 @@ var deposit_max_amounts: Dictionary = {} # Vector2i -> int (initial capacity for
 var decor: Dictionary = {} # Vector2i -> Dictionary
 var roads: Dictionary = {} # Vector2i -> StringName (&"dirt", &"paved", or &"royal")
 var building_cells: Dictionary = {} # Vector2i -> int
+
+# Spatial chunk indices (chunk Vector2i -> Dictionary[Vector2i, true]) for O(visible) rendering & queries
+var deposits_by_chunk: Dictionary = {}
+var roads_by_chunk: Dictionary = {}
+var decor_by_chunk: Dictionary = {}
+
+
+static func cell_to_spatial_chunk(cell: Vector2i) -> Vector2i:
+	return Vector2i(
+		int(floor(float(cell.x) / float(SPATIAL_CHUNK_SIZE))),
+		int(floor(float(cell.y) / float(SPATIAL_CHUNK_SIZE)))
+	)
+
+
+func _chunk_index_add(index: Dictionary, cell: Vector2i) -> void:
+	var ch := cell_to_spatial_chunk(cell)
+	if not index.has(ch):
+		index[ch] = {cell: true}
+	else:
+		(index[ch] as Dictionary)[cell] = true
+
+
+func _chunk_index_remove(index: Dictionary, cell: Vector2i) -> void:
+	var ch := cell_to_spatial_chunk(cell)
+	if index.has(ch):
+		var bucket: Dictionary = index[ch]
+		bucket.erase(cell)
+		if bucket.is_empty():
+			index.erase(ch)
+
+
+func get_cells_in_rect_from_index(index: Dictionary, rect: Rect2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if index.is_empty() or rect.size.x <= 0 or rect.size.y <= 0:
+		return out
+	var min_ch := cell_to_spatial_chunk(rect.position)
+	var max_ch := cell_to_spatial_chunk(rect.end - Vector2i.ONE)
+	for cy in range(min_ch.y, max_ch.y + 1):
+		for cx in range(min_ch.x, max_ch.x + 1):
+			var ch := Vector2i(cx, cy)
+			if not index.has(ch):
+				continue
+			var bucket: Dictionary = index[ch]
+			for cell_key in bucket:
+				var c: Vector2i = cell_key
+				if rect.has_point(c):
+					out.append(c)
+	return out
+
+
+func get_deposits_in_rect(rect: Rect2i) -> Array[Vector2i]:
+	return get_cells_in_rect_from_index(deposits_by_chunk, rect)
+
+
+func get_roads_in_rect(rect: Rect2i) -> Array[Vector2i]:
+	return get_cells_in_rect_from_index(roads_by_chunk, rect)
+
+
+func get_decor_in_rect(rect: Rect2i) -> Array[Vector2i]:
+	return get_cells_in_rect_from_index(decor_by_chunk, rect)
 
 
 func _init(p_bounds: Rect2i = Rect2i(0, 0, 70, 42)) -> void:
@@ -102,8 +163,10 @@ func set_deposit(cell: Vector2i, item_id: StringName, amount: int = -1, max_amou
 		deposits.erase(cell)
 		deposit_amounts.erase(cell)
 		deposit_max_amounts.erase(cell)
+		_chunk_index_remove(deposits_by_chunk, cell)
 	else:
 		deposits[cell] = item_id
+		_chunk_index_add(deposits_by_chunk, cell)
 		if amount >= 0:
 			deposit_amounts[cell] = amount
 			deposit_max_amounts[cell] = maxi(amount, max_amount if max_amount > 0 else amount)
@@ -146,6 +209,7 @@ func consume_deposit_at(cell: Vector2i, qty: int) -> Dictionary:
 		deposits.erase(cell)
 		deposit_amounts.erase(cell)
 		deposit_max_amounts.erase(cell)
+		_chunk_index_remove(deposits_by_chunk, cell)
 		return {"consumed": taken, "depleted": true}
 	deposit_amounts[cell] = remaining
 	return {"consumed": taken, "depleted": false}
@@ -197,6 +261,7 @@ func set_decor(cell: Vector2i, kind: StringName, variant: int = 0, scale: float 
 		"scale": scale,
 		"offset": offset,
 	}
+	_chunk_index_add(decor_by_chunk, cell)
 
 
 func has_decor(cell: Vector2i) -> bool:
@@ -214,6 +279,7 @@ func remove_decor(cell: Vector2i) -> Dictionary:
 		return {}
 	var removed: Dictionary = decor[cell]
 	decor.erase(cell)
+	_chunk_index_remove(decor_by_chunk, cell)
 	return removed
 
 
@@ -254,12 +320,15 @@ func get_road_speed_multiplier(cell: Vector2i) -> float:
 func set_road(cell: Vector2i, road_type: StringName) -> void:
 	if road_type == &"":
 		roads.erase(cell)
+		_chunk_index_remove(roads_by_chunk, cell)
 	else:
 		roads[cell] = road_type
+		_chunk_index_add(roads_by_chunk, cell)
 
 
 func clear_road(cell: Vector2i) -> void:
 	roads.erase(cell)
+	_chunk_index_remove(roads_by_chunk, cell)
 
 
 func has_building(cell: Vector2i) -> bool:

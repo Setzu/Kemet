@@ -169,6 +169,7 @@ func _find_extractor_origin_for_deposit(sim: SimulationEngine, building_id: Stri
 
 func _run_all_tests() -> void:
 	test_data_registry_4_eras_and_obelisk()
+	test_phase1_astar_components_and_spatial_index()
 	test_procedural_world_generation_and_fog()
 	test_survey_obelisk_placement_delivery_and_reveal()
 	test_terrain_clutter_and_clearing()
@@ -211,6 +212,43 @@ func test_data_registry_4_eras_and_obelisk() -> void:
 	var r4 := reg.balance.get_obelisk_survey_cost(4)
 	_assert(int(r1.get(DataRegistry.ITEM_BRICK, 0)) == 20 and int(r1.get(DataRegistry.ITEM_PAPYRUS_SCROLL, 0)) == 8, "Ring 1 obelisk cost should be 20 bricks + 8 scrolls")
 	_assert(int(r4.get(DataRegistry.ITEM_BRICK, 0)) > int(r1.get(DataRegistry.ITEM_BRICK, 0)), "Ring 4 obelisk cost must scale above Ring 1")
+
+
+func test_phase1_astar_components_and_spatial_index() -> void:
+	var sim := _new_sim(1337)
+	var base := sim.world_gen.spawn_cell + Vector2i(8, 0)
+	_prepare_pad(sim, base, Vector2i(16, 8))
+	var b_a := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
+	var b_b := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(10, 0), false, false, true)
+	var b_iso := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(10, 4), false, false, true)
+
+	# Connect b_a to b_b, leave b_iso on a disconnected road stub.
+	_place_road_line(sim, base + Vector2i(2, 0), base + Vector2i(9, 0), WorldGrid.ROAD_DIRT, false)
+	_prepare_road_cell(sim, base + Vector2i(9, 4))
+	sim.place_road(base + Vector2i(9, 4), WorldGrid.ROAD_DIRT, false)
+	sim.tick(0.05)
+
+	_assert(sim.road_network.are_buildings_reachable(b_a, b_b), "Connected buildings must be reachable in O(1)")
+	_assert(not sim.road_network.are_buildings_reachable(b_a, b_iso), "Disconnected road components must reject reachability in O(1)")
+	_assert(sim.road_network.find_path(b_a, b_iso).is_empty(), "Disconnected buildings must return empty path")
+
+	# Add a slightly longer royal bypass (y+2) vs direct dirt road (y+0): A* must pick the cheaper royal path!
+	_place_road_line(sim, base + Vector2i(2, 1), base + Vector2i(2, 2), WorldGrid.ROAD_ROYAL, false)
+	_place_road_line(sim, base + Vector2i(2, 2), base + Vector2i(9, 2), WorldGrid.ROAD_ROYAL, false)
+	_place_road_line(sim, base + Vector2i(9, 1), base + Vector2i(9, 2), WorldGrid.ROAD_ROYAL, false)
+	sim.tick(0.05)
+	var opt_path := sim.road_network.find_path(b_a, b_b)
+	_assert(not opt_path.is_empty(), "A* must find valid path")
+	var used_royal := false
+	for c in opt_path:
+		if sim.grid.get_road_type(c) == WorldGrid.ROAD_ROYAL:
+			used_royal = true
+			break
+	_assert(used_royal, "Weighted A* must prefer faster Royal bypass over slower direct Dirt road")
+
+	# Spatial chunk index must return roads in rect accurately.
+	var rect_roads := sim.grid.get_roads_in_rect(Rect2i(base, Vector2i(12, 4)))
+	_assert(rect_roads.size() >= 10, "WorldGrid spatial chunk index must return visible roads accurately")
 
 
 func test_procedural_world_generation_and_fog() -> void:

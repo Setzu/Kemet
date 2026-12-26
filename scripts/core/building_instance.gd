@@ -21,6 +21,8 @@ enum Priority {
 
 const THROUGHPUT_WINDOW_SEC: float = 60.0
 
+static var storage_mutation_version: int = 0
+
 var id: int = -1
 var data: BuildingData = null
 var origin: Vector2i = Vector2i.ZERO
@@ -187,6 +189,7 @@ func release_reservation(item_id: StringName, amount: int) -> void:
 
 func add_input(item_id: StringName, amount: int) -> void:
 	input_storage[item_id] = get_input_count(item_id) + amount
+	storage_mutation_version += 1
 
 
 func take_stored(item_id: StringName, amount: int) -> bool:
@@ -198,6 +201,7 @@ func take_stored(item_id: StringName, amount: int) -> bool:
 		input_storage.erase(item_id)
 	else:
 		input_storage[item_id] = nxt
+	storage_mutation_version += 1
 	return true
 
 
@@ -205,6 +209,7 @@ func add_output(item_id: StringName, amount: int, storage_mult: float = 1.0) -> 
 	var cap := get_effective_max_output_storage(storage_mult)
 	var current := get_output_count(item_id)
 	output_storage[item_id] = mini(cap, current + amount)
+	storage_mutation_version += 1
 
 
 func take_output(item_id: StringName, amount: int) -> bool:
@@ -212,6 +217,7 @@ func take_output(item_id: StringName, amount: int) -> bool:
 	if current < amount:
 		return false
 	output_storage[item_id] = current - amount
+	storage_mutation_version += 1
 	return true
 
 
@@ -219,6 +225,7 @@ func refund_dispatched_item(item_id: StringName, amount: int, storage_mult: floa
 	if data.category == BuildingData.Category.STORAGE:
 		var cap := data.max_input_storage
 		input_storage[item_id] = mini(cap, get_input_count(item_id) + amount)
+		storage_mutation_version += 1
 	else:
 		add_output(item_id, amount, storage_mult)
 
@@ -249,6 +256,7 @@ func consume_required_inputs() -> bool:
 		var item_id := StringName(key)
 		var required := int(data.input_items[key])
 		input_storage[item_id] = get_input_count(item_id) - required
+	storage_mutation_version += 1
 	return true
 
 

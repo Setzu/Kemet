@@ -436,11 +436,9 @@ func _draw_painted_deposit_tiles(item_id: StringName) -> bool:
 	var scale_mult := 1.78 if is_clay else (1.48 if is_reed else 1.18)
 	var jitter_amp := 5.0 if is_clay else (7.0 if is_reed else 0.0)
 
-	for cell_key in grid.deposits:
-		var cell: Vector2i = cell_key
-		if not vis.has_point(cell):
-			continue
-		if grid.deposits[cell_key] != item_id or not _is_cell_revealed_for_draw(cell):
+	var vis_deposits := grid.get_deposits_in_rect(vis)
+	for cell in vis_deposits:
+		if grid.deposits[cell] != item_id or not _is_cell_revealed_for_draw(cell):
 			continue
 		var c := grid.cell_to_world_center(cell)
 		var sc := _get_deposit_visual_scale(cell)
@@ -765,12 +763,8 @@ func _draw_roads() -> void:
 	var royal_slab_hi := Color(0.99, 0.98, 0.93, 0.95)
 	var royal_mortar := Color(0.82, 0.67, 0.30, 0.85)
 
-	# Collect ONLY visible roads inside camera viewport!
-	var vis_roads: Array[Vector2i] = []
-	for cell_key in grid.roads:
-		var cell: Vector2i = cell_key
-		if _vis_bounds.has_point(cell):
-			vis_roads.append(cell)
+	# Collect ONLY visible roads inside camera viewport via spatial chunk index!
+	var vis_roads := grid.get_roads_in_rect(_vis_bounds)
 	if vis_roads.is_empty():
 		return
 

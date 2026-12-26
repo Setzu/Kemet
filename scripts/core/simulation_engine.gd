@@ -18,6 +18,8 @@ signal resource_delivered(item_id: StringName, world_pos: Vector2, target_catego
 signal economy_changed()
 signal tech_unlocked(tech_id: StringName, tech_name_fr: String)
 
+const SimulationIndexScript := preload("res://scripts/core/systems/simulation_index.gd")
+
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
 const DEFAULT_BOUNDS := Rect2i(0, 0, 70, 42)
@@ -25,6 +27,8 @@ const WAREHOUSE_ROUTE_PENALTY: int = 55
 const PRIORITY_SCORE_STEP: int = 10000
 const MAX_BUILDERS_PER_SITE: int = 2
 const MIN_STARTER_BRICKS_RESERVE: int = 25
+const STATUS_UPDATE_INTERVAL_TICKS: int = 5
+const MAX_ASTAR_CANDIDATES_PER_DISPATCH: int = 12
 
 var registry: DataRegistry
 var balance: GameBalance
@@ -34,6 +38,7 @@ var world_seed: int = 0
 var sector_manager: SectorManager
 var grid: WorldGrid
 var road_network: RoadNetwork
+var sim_index: SimulationIndexScript = SimulationIndexScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 
@@ -55,6 +60,8 @@ var tick_count: int = 0
 var _next_building_id: int = 1
 var _next_worker_id: int = 1
 var _network_dirty: bool = true
+var _status_dirty: bool = true
+var _dispatch_backoff: Dictionary = {} # int building_id -> int next_tick
 var _tick_accumulator: float = 0.0
 var _player_controller: Object = null
 
@@ -82,6 +89,8 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	victory_achieved_flag = false
 	_next_building_id = 1
 	_next_worker_id = 1
+	sim_index.invalidate_all()
+	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0
 	active_monument_id = DataRegistry.BUILDING_MASTABA
@@ -170,6 +179,8 @@ func gather_deposit_tile(cell: Vector2i) -> StringName:
 	if int(result.get("consumed", 0)) <= 0:
 		return &""
 	if bool(result.get("depleted", false)):
+		sim_index.invalidate_deposit_cache()
+		_status_dirty = true
 		deposit_tile_depleted.emit(cell, item_id, grid.cell_to_world_center(cell))
 	map_changed.emit()
 	return item_id
@@ -232,12 +243,8 @@ func get_base_population() -> int:
 
 
 func get_housing_population() -> int:
-	var total := 0
-	for b_id in buildings:
-		var b: BuildingInstance = buildings[b_id]
-		if b.data.category == BuildingData.Category.HOUSING and b.road_connected and not b.is_paused and not b.is_under_construction:
-			total += maxi(0, b.data.housing_capacity)
-	return total
+	sim_index.ensure_population(buildings)
+	return sim_index.housing_population
 
 
 func get_total_population() -> int:
@@ -253,12 +260,8 @@ func get_available_worker_count() -> int:
 
 
 func get_total_worker_demand() -> int:
-	var demand := 0
-	for b_id in buildings:
-		var b: BuildingInstance = buildings[b_id]
-		if not b.is_paused and b.data.worker_capacity > 0:
-			demand += b.data.worker_capacity
-	return demand
+	sim_index.ensure_population(buildings)
+	return sim_index.total_worker_demand
 
 
 func get_population_snapshot() -> Dictionary:
@@ -277,21 +280,13 @@ func get_population_snapshot() -> Dictionary:
 
 
 func get_warehouse_stock(item_id: StringName) -> int:
-	var total := 0
-	for b_id in buildings:
-		var b: BuildingInstance = buildings[b_id]
-		if b.data.category == BuildingData.Category.STORAGE and not b.is_under_construction:
-			total += b.get_stored_count(item_id)
-	return total
+	sim_index.ensure_stock(buildings)
+	return int(sim_index.warehouse_stock_by_item.get(item_id, 0))
 
 
 func get_producer_output_stock(item_id: StringName) -> int:
-	var total := 0
-	for b_id in buildings:
-		var b: BuildingInstance = buildings[b_id]
-		if b.data.category != BuildingData.Category.STORAGE and not b.is_under_construction:
-			total += b.get_output_count(item_id)
-	return total
+	sim_index.ensure_stock(buildings)
+	return int(sim_index.output_stock_by_item.get(item_id, 0))
 
 
 func get_player_pocket_stock(item_id: StringName) -> int:
@@ -600,6 +595,7 @@ func contribute_to_tech(tech_id: StringName) -> Dictionary:
 	var unlocked_now := rem_after.is_empty()
 	if unlocked_now:
 		unlocked_techs[tech_id] = true
+		sim_index.mark_tech_changed()
 		tech_progress.erase(tech_id)
 		if active_research_id == tech_id:
 			active_research_id = &""
@@ -637,43 +633,23 @@ func get_affordable_tech_count() -> int:
 
 
 func get_tech_speed_bonus() -> float:
-	var bonus := 0.0
-	for tid in unlocked_techs:
-		if unlocked_techs[tid]:
-			var tech := registry.get_tech(StringName(tid))
-			if tech != null:
-				bonus += tech.global_worker_speed_bonus
-	return bonus
+	sim_index.ensure_tech_bonuses(unlocked_techs, registry)
+	return sim_index.tech_speed_bonus
 
 
 func get_workshop_storage_multiplier() -> float:
-	var bonus := 0.0
-	for tid in unlocked_techs:
-		if unlocked_techs[tid]:
-			var tech := registry.get_tech(StringName(tid))
-			if tech != null:
-				bonus += tech.workshop_storage_multiplier_bonus
-	return 1.0 + bonus
+	sim_index.ensure_tech_bonuses(unlocked_techs, registry)
+	return sim_index.workshop_storage_mult
 
 
 func get_extractor_speed_multiplier() -> float:
-	var bonus := 0.0
-	for tid in unlocked_techs:
-		if unlocked_techs[tid]:
-			var tech := registry.get_tech(StringName(tid))
-			if tech != null:
-				bonus += tech.extractor_speed_bonus
-	return 1.0 + bonus
+	sim_index.ensure_tech_bonuses(unlocked_techs, registry)
+	return sim_index.extractor_speed_mult
 
 
 func get_processor_speed_multiplier() -> float:
-	var bonus := 0.0
-	for tid in unlocked_techs:
-		if unlocked_techs[tid]:
-			var tech := registry.get_tech(StringName(tid))
-			if tech != null:
-				bonus += tech.processor_speed_bonus
-	return 1.0 + bonus
+	sim_index.ensure_tech_bonuses(unlocked_techs, registry)
+	return sim_index.processor_speed_mult
 
 
 func get_building_production_speed_multiplier(b: BuildingInstance) -> float:
@@ -687,41 +663,23 @@ func get_building_production_speed_multiplier(b: BuildingInstance) -> float:
 
 
 func get_load_time_multiplier() -> float:
-	var reduction := 0.0
-	for tid in unlocked_techs:
-		if unlocked_techs[tid]:
-			var tech := registry.get_tech(StringName(tid))
-			if tech != null:
-				reduction += tech.load_time_reduction
-	return maxf(0.25, 1.0 - reduction)
+	sim_index.ensure_tech_bonuses(unlocked_techs, registry)
+	return sim_index.load_time_mult
 
 
 func get_effective_ration_speed_bonus() -> float:
-	var bonus := balance.ration_speed_bonus
-	for tid in unlocked_techs:
-		if unlocked_techs[tid]:
-			var tech := registry.get_tech(StringName(tid))
-			if tech != null:
-				bonus += tech.ration_bonus_upgrade
-	return bonus
+	sim_index.ensure_tech_bonuses(unlocked_techs, registry)
+	return balance.ration_speed_bonus + sim_index.ration_bonus_upgrade
 
 
 func are_carts_unlocked() -> bool:
-	for tid in unlocked_techs:
-		if unlocked_techs[tid]:
-			var tech := registry.get_tech(StringName(tid))
-			if tech != null and tech.unlocks_carts:
-				return true
-	return false
+	sim_index.ensure_tech_bonuses(unlocked_techs, registry)
+	return sim_index.carts_unlocked
 
 
 func are_tier2_upgrades_unlocked() -> bool:
-	for tid in unlocked_techs:
-		if unlocked_techs[tid]:
-			var tech := registry.get_tech(StringName(tid))
-			if tech != null and tech.unlocks_tier2_upgrades:
-				return true
-	return false
+	sim_index.ensure_tech_bonuses(unlocked_techs, registry)
+	return sim_index.tier2_unlocked
 
 
 func is_ration_buff_active() -> bool:
@@ -797,6 +755,8 @@ func upgrade_building(building_id: int) -> bool:
 	if not spend_cost(cost):
 		return false
 	b.upgrade_in_place(target_data)
+	sim_index.mark_buildings_changed()
+	_status_dirty = true
 	building_upgraded.emit(b)
 	economy_changed.emit()
 	map_changed.emit()
@@ -827,6 +787,8 @@ func set_building_paused(building_id: int, paused: bool) -> bool:
 	if b.is_paused == paused:
 		return false
 	b.is_paused = paused
+	sim_index.mark_buildings_changed()
+	_status_dirty = true
 	if paused:
 		_cancel_in_transit_deliveries_to(b)
 		_cancel_loading_workers_from(b)
@@ -852,6 +814,8 @@ func _cancel_loading_workers_from(home_b: BuildingInstance) -> void:
 			to_erase.append(w_id)
 	for w_id in to_erase:
 		workers.erase(w_id)
+	if not to_erase.is_empty():
+		sim_index.mark_workers_dirty()
 
 
 func set_building_priority(building_id: int, new_priority: int) -> bool:
@@ -862,6 +826,7 @@ func set_building_priority(building_id: int, new_priority: int) -> bool:
 	if b.priority == clamped:
 		return false
 	b.priority = clamped
+	sim_index.mark_priority_changed()
 	map_changed.emit()
 	return true
 
@@ -869,12 +834,8 @@ func set_building_priority(building_id: int, new_priority: int) -> bool:
 # --- MONUMENT QUERIES, UPGRADE & VICTORY ---
 
 func get_building_count(building_id: StringName) -> int:
-	var count := 0
-	for b_id in buildings:
-		var b: BuildingInstance = buildings[b_id]
-		if b.data.id == building_id:
-			count += 1
-	return count
+	sim_index.ensure_population(buildings)
+	return int(sim_index.building_counts_by_type.get(building_id, 0))
 
 
 func get_monument_building() -> BuildingInstance:
@@ -1207,7 +1168,8 @@ func can_place_building(building_id: StringName, origin: Vector2i, check_economy
 	var dep_name := ""
 	if b_data.required_deposit_id != &"":
 		dep_name = registry.get_item_display_name(b_data.required_deposit_id)
-	var grid_check := grid.can_place_building(b_data, origin, get_building_count(building_id), dep_name)
+	var existing_cnt := get_building_count(building_id) if b_data.max_count > 0 else 0
+	var grid_check := grid.can_place_building(b_data, origin, existing_cnt, dep_name)
 	if not grid_check["ok"]:
 		grid_check["cant_afford"] = false
 		return grid_check
@@ -1292,6 +1254,9 @@ func place_building(building_id: StringName, origin: Vector2i, animate_pop: bool
 
 	buildings[b.id] = b
 	grid.occupy_building(b.id, b.occupied_cells)
+	sim_index.mark_buildings_changed()
+	sim_index.extractor_has_deposit.erase(b.id)
+	_status_dirty = true
 	_mark_network_dirty()
 
 	building_placed.emit(b)
@@ -1386,6 +1351,10 @@ func remove_building(building_id: int, refund: bool = true) -> bool:
 
 	grid.release_building(b.occupied_cells)
 	buildings.erase(building_id)
+	sim_index.mark_buildings_changed()
+	sim_index.mark_workers_dirty()
+	sim_index.extractor_has_deposit.erase(building_id)
+	_status_dirty = true
 	_mark_network_dirty()
 
 	building_removed.emit(building_id, center)
@@ -1422,6 +1391,7 @@ func tick(delta: float) -> void:
 
 func _mark_network_dirty() -> void:
 	_network_dirty = true
+	_dispatch_backoff.clear()
 	road_network.invalidate()
 
 
@@ -1430,6 +1400,8 @@ func _refresh_road_network() -> void:
 	for b_id in buildings:
 		var b: BuildingInstance = buildings[b_id]
 		b.road_connected = road_network.is_building_connected(b)
+	sim_index.mark_economy_dirty()
+	_status_dirty = true
 	_validate_active_workers()
 
 
@@ -1440,36 +1412,32 @@ func _run_simulation_tick(step_dt: float) -> void:
 
 	_step_ration_buff(step_dt)
 
-	var ordered_ids: Array[int] = []
-	for b_id in buildings:
-		ordered_ids.append(int(b_id))
-	ordered_ids.sort_custom(func(a: int, b_i: int) -> bool:
-		var ba: BuildingInstance = buildings[a]
-		var bb: BuildingInstance = buildings[b_i]
-		if ba.priority != bb.priority:
-			return ba.priority > bb.priority
-		return a < b_i
-	)
+	sim_index.mark_workers_dirty()
+	sim_index.ensure_worker_counts(workers)
+	var ordered_ids := sim_index.ensure_priority_order(buildings)
 
 	# Phase 1a: Fund HIGH & NORMAL foundations before auto-research so newly laid buildings aren't starved!
-	for b_id in ordered_ids:
-		var b: BuildingInstance = buildings[b_id]
-		if b.is_under_construction and not b.is_paused and b.priority >= BuildingInstance.Priority.NORMAL:
-			if not b.is_construction_funded():
-				_fund_construction_site(b)
+	var sites := sim_index.active_construction_ids
+	if not sites.is_empty():
+		for b_id in sites:
+			var b: BuildingInstance = buildings.get(b_id, null)
+			if b != null and b.is_under_construction and not b.is_paused and b.priority >= BuildingInstance.Priority.NORMAL:
+				if not b.is_construction_funded():
+					_fund_construction_site(b)
 
 	# Auto-research runs after HIGH/NORMAL foundations and before LOW foundations.
 	if active_research_id != &"":
 		contribute_to_tech(active_research_id)
 
 	# Phase 1b: Fund remaining LOW foundations & dispatch builders in strict priority order!
-	for b_id in ordered_ids:
-		var b: BuildingInstance = buildings[b_id]
-		if b.is_under_construction and not b.is_paused:
-			if not b.is_construction_funded():
-				_fund_construction_site(b)
-			if b.is_construction_funded():
-				_try_dispatch_builders(b)
+	if not sites.is_empty():
+		for b_id in sites:
+			var b: BuildingInstance = buildings.get(b_id, null)
+			if b != null and b.is_under_construction and not b.is_paused:
+				if not b.is_construction_funded():
+					_fund_construction_site(b)
+				if b.is_construction_funded():
+					_try_dispatch_builders(b)
 
 	# Phase 2: Step active buildings & dispatch haulers in strict priority order.
 	for b_id in ordered_ids:
@@ -1480,7 +1448,9 @@ func _run_simulation_tick(step_dt: float) -> void:
 		if b.data.worker_capacity > 0 and b.road_connected:
 			_try_dispatch_workers(b)
 
-	_update_building_statuses()
+	if _status_dirty or (tick_count % STATUS_UPDATE_INTERVAL_TICKS) == 0:
+		_status_dirty = false
+		_update_building_statuses()
 
 
 func _step_ration_buff(step_dt: float) -> void:
@@ -1607,7 +1577,11 @@ func _complete_production_outputs(b: BuildingInstance) -> void:
 func _has_extractable_deposit(b: BuildingInstance) -> bool:
 	if b.data.placement_mode != BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT or b.data.required_deposit_id == &"":
 		return true
-	return not grid.get_connected_deposit_cells(b.occupied_cells, b.data.required_deposit_id).is_empty()
+	if sim_index.extractor_has_deposit.has(b.id):
+		return bool(sim_index.extractor_has_deposit[b.id])
+	var has_dep := not grid.get_connected_deposit_cells(b.occupied_cells, b.data.required_deposit_id).is_empty()
+	sim_index.extractor_has_deposit[b.id] = has_dep
+	return has_dep
 
 
 func _consume_deposit_for_extractor(b: BuildingInstance, qty: int) -> void:
@@ -1657,6 +1631,8 @@ func _consume_deposit_for_extractor(b: BuildingInstance, qty: int) -> void:
 			deposit_tile_depleted.emit(chosen, dep_id, grid.cell_to_world_center(chosen))
 
 	if any_depleted:
+		sim_index.invalidate_deposit_cache()
+		_status_dirty = true
 		map_changed.emit()
 
 
@@ -1678,14 +1654,29 @@ func _compute_dispatch_amount(home_b: BuildingInstance, target_b: BuildingInstan
 
 
 func _try_dispatch_workers(home_b: BuildingInstance) -> void:
+	if int(_dispatch_backoff.get(home_b.id, 0)) > tick_count:
+		return
+	var is_storage := home_b.data.category == BuildingData.Category.STORAGE
+	if is_storage:
+		if home_b.input_storage.is_empty():
+			return
+	elif not home_b.has_any_output_ready():
+		return
+
 	var active_count := _count_workers_for_home(home_b.id)
+	if active_count >= home_b.data.worker_capacity or get_active_worker_count() >= get_total_population():
+		return
+
 	var is_cart := home_b.use_carts and are_carts_unlocked()
 	var t_type := WorkerAgent.TransportType.CART if is_cart else WorkerAgent.TransportType.WORKER
 	var carry_cap := balance.cart_carry_capacity if is_cart else balance.worker_carry_capacity
+	var dispatched_any := false
 
 	while active_count < home_b.data.worker_capacity and get_active_worker_count() < get_total_population():
 		var match_result := _pick_next_dispatch_job(home_b)
 		if match_result.is_empty():
+			if not dispatched_any:
+				_dispatch_backoff[home_b.id] = tick_count + 4
 			break
 
 		var item_id: StringName = match_result["item_id"]
@@ -1697,7 +1688,7 @@ func _try_dispatch_workers(home_b: BuildingInstance) -> void:
 			break
 
 		var took := false
-		if home_b.data.category == BuildingData.Category.STORAGE:
+		if is_storage:
 			took = home_b.take_stored(item_id, amount)
 			if took:
 				home_b.record_throughput_event(sim_time, amount)
@@ -1723,7 +1714,11 @@ func _try_dispatch_workers(home_b: BuildingInstance) -> void:
 		worker.set_route(road_path, waypoints, true)
 		worker.start_loading(_get_load_duration(is_cart))
 		workers[worker.id] = worker
+		sim_index.workers_by_home[home_b.id] = int(sim_index.workers_by_home.get(home_b.id, 0)) + 1
+		sim_index.workers_heading_to[target_b.id] = int(sim_index.workers_heading_to.get(target_b.id, 0)) + 1
+		sim_index._cached_worker_count = workers.size()
 		active_count += 1
+		dispatched_any = true
 
 
 func _pick_next_dispatch_job(home_b: BuildingInstance) -> Dictionary:
@@ -1790,15 +1785,12 @@ func _tick_workers(delta: float) -> void:
 
 	for w_id in completed_workers:
 		workers.erase(w_id)
+	if not completed_workers.is_empty():
+		sim_index.mark_workers_dirty()
 
 
 func _count_builders_for_site(site_id: int) -> int:
-	var count := 0
-	for w_id in workers:
-		var w: WorkerAgent = workers[w_id]
-		if w.is_builder() and w.target_building_id == site_id and (w.state == WorkerAgent.State.TO_TARGET or w.state == WorkerAgent.State.BUILDING):
-			count += 1
-	return count
+	return sim_index.get_builders_for_site(workers, site_id)
 
 
 func _find_builder_origin(site: BuildingInstance) -> BuildingInstance:
@@ -1883,6 +1875,10 @@ func _try_dispatch_builders(site: BuildingInstance) -> void:
 			builder.set_route([] as Array[Vector2i], [origin_pos, dest_pt] as Array[Vector2], true)
 
 		workers[builder.id] = builder
+		sim_index.builders_by_site[site.id] = int(sim_index.builders_by_site.get(site.id, 0)) + 1
+		if origin_id >= 0:
+			sim_index.workers_by_home[origin_id] = int(sim_index.workers_by_home.get(origin_id, 0)) + 1
+		sim_index._cached_worker_count = workers.size()
 		assigned += 1
 
 
@@ -1927,6 +1923,9 @@ func _complete_building_construction(site: BuildingInstance) -> void:
 	site.pop_anim_timer = 0.34
 	site.tier_up_timer = 0.75
 	_recall_builders_for_site(site.id)
+	sim_index.mark_buildings_changed()
+	sim_index.mark_workers_dirty()
+	_status_dirty = true
 	_mark_network_dirty()
 	_update_building_statuses()
 	building_constructed.emit(site)
@@ -2087,6 +2086,8 @@ func _deliver_to_obelisk(obelisk: BuildingInstance, item_id: StringName, qty: in
 
 func _complete_obelisk_survey(obelisk: BuildingInstance) -> void:
 	obelisk.survey_completed = true
+	sim_index.mark_consumers_changed()
+	_status_dirty = true
 	obelisk.throughput_events.clear()
 	obelisk.tier_up_timer = 1.8
 	obelisk.pop_anim_timer = 0.34
@@ -2130,12 +2131,14 @@ func _deliver_to_monument(monument: BuildingInstance, item_id: StringName, qty: 
 			persisted_monument_tier = monument.tier
 			monument.tier_up_timer = 1.6
 			monument.pop_anim_timer = 0.32
+			sim_index.mark_consumers_changed()
 			monument_tier_reached.emit(monument.tier, monument.get_tier_name(), monument.get_world_center())
 
 		if monument.is_monument_complete():
 			monument.clamp_delivered_to_requirements()
 			persisted_monument_delivered = monument.delivered_items.duplicate()
 			monument.throughput_events.clear()
+			sim_index.mark_consumers_changed()
 			_cancel_in_transit_deliveries_to(monument)
 			if monument.data.is_victory_monument and not victory_achieved_flag:
 				victory_achieved_flag = true
@@ -2351,21 +2354,11 @@ func _all_outputs_auto_archive(b: BuildingInstance) -> bool:
 
 
 func _count_workers_for_home(home_id: int) -> int:
-	var count := 0
-	for w_id in workers:
-		var w: WorkerAgent = workers[w_id]
-		if w.home_building_id == home_id:
-			count += 1
-	return count
+	return sim_index.get_workers_for_home(workers, home_id)
 
 
 func _count_workers_heading_to(target_id: int) -> int:
-	var count := 0
-	for w_id in workers:
-		var w: WorkerAgent = workers[w_id]
-		if w.target_building_id == target_id and w.is_carrying_to_target():
-			count += 1
-	return count
+	return sim_index.get_workers_heading_to(workers, target_id)
 
 
 func _has_any_reachable_consumer(source_b: BuildingInstance) -> bool:
@@ -2376,40 +2369,79 @@ func _has_any_reachable_consumer(source_b: BuildingInstance) -> bool:
 
 
 func _has_any_reachable_consumer_for_item(source_b: BuildingInstance, item_id: StringName) -> bool:
+	if not source_b.road_connected:
+		return false
 	var source_is_storage := source_b.data.category == BuildingData.Category.STORAGE
-	for b_id in buildings:
+	var consumers := sim_index.get_reachable_consumers_for_item(buildings, road_network, source_b, item_id)
+	for b_id in consumers:
 		if b_id == source_b.id:
 			continue
-		var candidate: BuildingInstance = buildings[b_id]
-		if not candidate.road_connected:
-			continue
-		if source_is_storage and candidate.data.category == BuildingData.Category.STORAGE:
-			continue
-		if not candidate.accepts_delivery_item(item_id):
-			continue
-		if not road_network.find_path(source_b, candidate).is_empty():
+		var candidate: BuildingInstance = buildings.get(b_id, null)
+		if candidate != null and candidate.accepts_delivery_item(item_id):
 			return true
+	if not source_is_storage:
+		for b_id in sim_index.get_reachable_storages(buildings, road_network, source_b):
+			if b_id == source_b.id:
+				continue
+			var candidate: BuildingInstance = buildings.get(b_id, null)
+			if candidate != null and candidate.accepts_delivery_item(item_id):
+				return true
 	return false
 
 
 func _find_best_delivery_target(source_b: BuildingInstance, item_id: StringName) -> Dictionary:
 	var source_is_storage := source_b.data.category == BuildingData.Category.STORAGE
 	var storage_mult := get_workshop_storage_multiplier()
+	var src_orig := source_b.origin
+
+	# Gather reachable candidates with free space from O(1) component-partitioned index!
+	var candidates: Array[BuildingInstance] = []
+	var best_prio := -1
+	var consumer_ids := sim_index.get_reachable_consumers_for_item(buildings, road_network, source_b, item_id)
+	for b_id in consumer_ids:
+		if b_id == source_b.id:
+			continue
+		var cand: BuildingInstance = buildings.get(b_id, null)
+		if cand == null or cand.priority < best_prio:
+			continue
+		if cand.get_free_input_space(item_id, storage_mult) <= 0:
+			continue
+		if cand.priority > best_prio:
+			best_prio = cand.priority
+			candidates.clear()
+		candidates.append(cand)
+
+	if not source_is_storage:
+		for b_id in sim_index.get_reachable_storages(buildings, road_network, source_b):
+			if b_id == source_b.id:
+				continue
+			var cand: BuildingInstance = buildings.get(b_id, null)
+			if cand == null or cand.priority < best_prio:
+				continue
+			if cand.get_free_input_space(item_id, storage_mult) <= 0:
+				continue
+			if cand.priority > best_prio:
+				best_prio = cand.priority
+				candidates.clear()
+			candidates.append(cand)
+
+	if candidates.is_empty():
+		return {}
+
+	# When many candidates exist at the same priority, pre-sort by Manhattan distance and cap A* calls!
+	if candidates.size() > MAX_ASTAR_CANDIDATES_PER_DISPATCH:
+		candidates.sort_custom(func(a: BuildingInstance, b_inst: BuildingInstance) -> bool:
+			var da := absi(a.origin.x - src_orig.x) + absi(a.origin.y - src_orig.y)
+			var db := absi(b_inst.origin.x - src_orig.x) + absi(b_inst.origin.y - src_orig.y)
+			return da < db
+		)
+		candidates.resize(MAX_ASTAR_CANDIDATES_PER_DISPATCH)
+
 	var best_target: BuildingInstance = null
 	var best_path: Array[Vector2i] = []
 	var best_score: int = 9999999
 
-	for b_id in buildings:
-		if b_id == source_b.id:
-			continue
-		var candidate: BuildingInstance = buildings[b_id]
-		if not candidate.road_connected:
-			continue
-		if source_is_storage and candidate.data.category == BuildingData.Category.STORAGE:
-			continue
-		if candidate.get_free_input_space(item_id, storage_mult) <= 0:
-			continue
-
+	for candidate in candidates:
 		var path := road_network.find_path(source_b, candidate)
 		if path.is_empty():
 			continue
@@ -2447,6 +2479,8 @@ func _find_nearest_waypoint_index(pos: Vector2, waypoints: Array[Vector2]) -> in
 
 
 func notify_state_reloaded() -> void:
+	sim_index.invalidate_all()
+	_status_dirty = true
 	_mark_network_dirty()
 	_refresh_road_network()
 	_emit_monument_snapshot()
