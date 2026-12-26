@@ -179,7 +179,7 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		# Knowledge & Research (Labs + 4-Era Science Pack Workshops)
 		_make_house_of_life(&"house_of_life", "Maison de Vie", 12.0, 24, true, &"grand_house_of_life", {&"cut_stone": 30, &"copper_ingot": 12, &"planks": 15}, &"accounting"),
 		_make_house_of_life(&"grand_house_of_life", "Grande Maison de Vie", 24.0, 40, false, &"", {}, &""),
-		_make_science_workshop(&"tablet_workshop", "Atelier de tablettes", &"", {&"brick": 15}, {&"clay": 1, &"papyrus_scroll": 1}, {&"science_tablet": 1}, 8.0, &"scribe_workshop"),
+		_make_science_workshop(&"tablet_workshop", "Atelier de tablettes", &"", {&"brick": 12}, {&"clay": 1, &"papyrus_scroll": 1}, {&"science_tablet": 1}, 7.5, &"scribe_workshop"),
 		_make_science_workshop(&"scriptorium", "Scriptorium savant", &"copper_prospecting", {&"brick": 20, &"cut_stone": 12}, {&"papyrus_scroll": 1, &"cut_stone": 1, &"copper_ingot": 1}, {&"science_manuscript": 1}, 10.0, &"ink_workshop"),
 		_make_science_workshop(&"instrument_workshop", "Atelier d'instruments", &"bronze_alloy", {&"cut_stone": 25, &"planks": 15, &"bronze_ingot": 8}, {&"bronze_ingot": 1, &"planks": 1, &"rope": 1}, {&"science_instrument": 1}, 12.0, &"toolmaker"),
 		_make_building(&"ink_workshop", "Atelier d'encre", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"accounting", {&"brick": 16}, {&"charcoal": 1, &"water": 1}, {&"ink": 2}, 5.5),
@@ -294,7 +294,7 @@ static func _make_irrigation_canal() -> BuildingData:
 
 
 static func _make_royal_depot() -> BuildingData:
-	var b := _make_building(&"royal_depot", "Comptoir royal", BuildingData.Category.STORAGE, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 18}, {}, {}, 0.0, Vector2i(3, 3), 2)
+	var b := _make_building(&"royal_depot", "Comptoir royal", BuildingData.Category.STORAGE, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 12}, {}, {}, 0.0, Vector2i(3, 3), 2)
 	b.max_input_storage = 200
 	b.max_output_storage = 60
 	b.visual_style = &"warehouse"
@@ -312,7 +312,7 @@ static func _make_house_of_life(
 	upg_cost: Dictionary,
 	upg_tech: StringName
 ) -> BuildingData:
-	var b := _make_building(id, display_name, BuildingData.Category.RESEARCH, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 15}, {}, {}, 0.0, Vector2i(3, 3), 0)
+	var b := _make_building(id, display_name, BuildingData.Category.RESEARCH, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 12}, {}, {}, 0.0, Vector2i(3, 3), 0)
 	b.research_rate_per_min = rate_per_min
 	b.max_input_storage = max_in
 	b.buildable_directly = buildable

@@ -88,3 +88,18 @@
 - **Navigation fluviale** : Barque (cap. 20, 165 px/s), Cargo (cap. 45, 140 px/s), Barge (cap. 90, 115 px/s) ; courant aval ×1,12 / amont ×0,92.
 - **Commerce extérieur** : cycles de 45 à 60 s (complète l'industrie sans court-circuiter les chaînes locales), +2,5 prospérité commerciale par échange.
 - **Modes de jeu** : *Paisible* (menaces 0, crues ×0,75, gisements ×1,25), *Standard* (×1,0), *Difficile* (menaces ×1,5, crues ×1,35, gisements ×0,80, recherche ×1,25).
+
+---
+
+## Phase 1 (v0.9.2) — Équilibrage des 30 premières minutes
+
+| Paramètre | Avant | Après | Raison |
+|---|---|---|---|
+| Stock initial (Entrepôt royal) | 65 briques (réserve 0) | **85 briques (réserve protégée 30)** | Empêche le Mastaba de vider les briques de construction initiales |
+| `clay_extractor` / `water_pump` / `reed_harvester` | 6,5 s / 6,0 s / 7,0 s | **4,8 s / 5,0 s / 5,5 s** | Évite la famine des ateliers de briques et de scribes dès les 5 premières minutes |
+| `brick_workshop` (T1 / T2) | 15 br. · 8,0 s / 4,4 s | **12 br. · 6,0 s / 3,3 s** | Premier flux visible à ~10 briques/min (T2 reste ×1,82 plus rapide) |
+| `scribe_workshop` (T1 / T2) | 20 br. · 16,0 s / 8,8 s | **14 br. · 9,0 s / 5,0 s** | Corrige le déséquilibre 2:1 qui étranglait toute la recherche Ère I |
+| `tablet_workshop` / `house_of_life` / `royal_depot` | 15 (8,0 s) / 15 / 18 br. | **12 (7,5 s) / 12 / 12 br.** | Permet d'investir dans science et commandes royales entre 10 et 20 min |
+| `warehouse` | 30 br. + 20 pierres (`masonry`→`logistics`) | **20 briques (`logistics` racine)** | Débloque la logistique dès 5–10 min sans imposer la maçonnerie d'abord |
+| Techs Ère I (`masonry` / `logistics` / `site_planning` / opt.) | 15 / 20 / 25 / 20–25 | **10 / 12 / 15 / 14–18** | 3 ouvertures parallèles dès le début (*Maçonnerie*, *Logistique*, *Tressage*) |
+| Commandes royales Ère I | 40 br. / 25 roul. / 20 rations+25 br. | **25 br. / 12 roul. / 15 br.+8 roul.** | Toutes honorables en Ère I sans nécessiter les rations d'Ère II |

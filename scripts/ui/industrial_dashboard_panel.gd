@@ -511,6 +511,29 @@ func _refresh_commissions() -> void:
 	for child in _comm_list_vbox.get_children():
 		child.queue_free()
 
+	# Phase 1 Optional Intermediate Industrial Milestone (contextual guidance)
+	if _simulation.milestones != null:
+		var nxt := _simulation.milestones.get_next_milestone(_simulation)
+		if not nxt.is_empty():
+			var m_lbl := Label.new()
+			m_lbl.text = "◈ Jalon industriel facultatif (%d/%d) : %s — %s" % [
+				int(nxt["done_count"]),
+				int(nxt["total_count"]),
+				str(nxt["title_fr"]),
+				str(nxt["progress_text"]),
+			]
+			m_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			m_lbl.add_theme_font_size_override("font_size", 12)
+			m_lbl.add_theme_color_override("font_color", Color(0.54, 0.94, 0.72))
+			_comm_list_vbox.add_child(m_lbl)
+			var h_lbl := Label.new()
+			h_lbl.text = "   %s" % str(nxt["hint_fr"])
+			h_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			h_lbl.add_theme_font_size_override("font_size", 11)
+			h_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+			_comm_list_vbox.add_child(h_lbl)
+			_comm_list_vbox.add_child(KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM))
+
 	if not rc.active_commissions.is_empty():
 		var ah := Label.new()
 		ah.text = "Commandes en cours"

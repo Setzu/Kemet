@@ -21,7 +21,7 @@ input_items = {}
 output_items = {
 &"clay": 1
 }
-craft_time = 6.5
+craft_time = 4.8
 max_input_storage = 0
 max_output_storage = 12
 worker_capacity = 2

@@ -124,7 +124,7 @@ static func _apply_science_pack_progression(registry: DataRegistry) -> void:
 			continue
 		match t.era:
 			1:
-				var qty1 := 15 if tid == &"masonry" else (20 if tid in [&"logistics", &"weaving", &"pottery", &"cartography"] else 25)
+				var qty1 := 10 if tid == &"masonry" else (12 if tid == &"logistics" else (14 if tid in [&"weaving", &"pottery", &"cartography"] else (15 if tid == &"site_planning" else 18)))
 				t.cost = {&"science_tablet": qty1}
 			2:
 				if gateway_era2.has(tid):

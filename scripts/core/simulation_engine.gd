@@ -36,6 +36,7 @@ const TradeSystemScript := preload("res://scripts/core/systems/trade_system.gd")
 const RegionalDistrictSystemScript := preload("res://scripts/core/systems/regional_district_system.gd")
 const GameModeConfigScript := preload("res://scripts/data/game_mode_config.gd")
 const NotificationManagerScript := preload("res://scripts/core/systems/notification_manager.gd")
+const IndustrialMilestoneSystemScript := preload("res://scripts/core/systems/industrial_milestone_system.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -67,6 +68,7 @@ var trade: TradeSystemScript = TradeSystemScript.new()
 var regions: RegionalDistrictSystemScript = RegionalDistrictSystemScript.new()
 var game_mode: GameModeConfigScript = GameModeConfigScript.new()
 var notifications: NotificationManagerScript = NotificationManagerScript.new()
+var milestones: IndustrialMilestoneSystemScript = IndustrialMilestoneSystemScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -151,6 +153,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	trade.reset()
 	regions.reset()
 	notifications.reset()
+	milestones.reset()
 	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0
@@ -234,6 +237,8 @@ func _place_starting_depot() -> void:
 			var qty := int(balance.starting_global_stock[k])
 			if qty > 0:
 				wh.add_input(iid, qty)
+		# Protect a 30-brick construction reserve so the Mastaba never drains starter bricks into a softlock!
+		wh.logistics.min_reserve[DataRegistry.ITEM_BRICK] = 30
 
 
 func reveal_around_world_pos(world_pos: Vector2, radius_tiles: float = -1.0) -> int:
@@ -2521,6 +2526,11 @@ func _run_simulation_tick(step_dt: float) -> void:
 		threat_alert.emit(emsg, ewp)
 	river_logistics.tick(self, step_dt)
 	trade.tick(self, step_dt)
+	milestones.tick(self, step_dt)
+	for mal in milestones.pop_alerts():
+		var mmsg := str(mal.get("message_fr", ""))
+		notifications.push(&"milestone", mmsg, NotificationManagerScript.Severity.INFO, Vector2.ZERO, sim_time)
+		threat_alert.emit(mmsg, Vector2.ZERO)
 
 	if _status_dirty or (tick_count % STATUS_UPDATE_INTERVAL_TICKS) == 0:
 		_status_dirty = false

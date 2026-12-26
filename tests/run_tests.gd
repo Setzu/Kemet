@@ -1084,7 +1084,8 @@ func test_ux_dock_categories_alerts_inspector_actions_and_help() -> void:
 	main_node._on_building_delete_confirmed(ws.id)
 	_assert(not main_node.hud.is_delete_confirm_open(), "Confirming deletion must close the modal")
 	_assert(not main_node.simulation.buildings.has(ws.id), "Confirming deletion must remove building")
-	var expected_ws_rec := int(floor(15.0 * main_node.simulation.balance.finished_building_recovery_ratio))
+	var ws_brick_cost := float(ws.data.build_cost.get(DataRegistry.ITEM_BRICK, 12))
+	var expected_ws_rec := int(floor(ws_brick_cost * main_node.simulation.balance.finished_building_recovery_ratio))
 	_assert(main_node.simulation.get_global_stock(DataRegistry.ITEM_BRICK) == bricks_before + expected_ws_rec, "Confirming deletion must physically recover configured fraction")
 
 	var road_cell := ws_pos
@@ -1438,7 +1439,8 @@ func test_physical_logistics_overhaul_all_scenarios() -> void:
 	# 1. New game starts with physical Starter Warehouse (65 bricks) and empty abstract global_stock (zero teleportation!)
 	var sim := _new_sim(1337)
 	_assert(sim.global_stock.is_empty(), "Abstract global_stock must start empty — zero teleportation treasury")
-	_assert(sim.get_warehouse_stock(DataRegistry.ITEM_BRICK) == 65, "Starting 65 bricks must be physically stored in the Starter Warehouse")
+	var expected_start_bricks := int(sim.balance.starting_global_stock.get(DataRegistry.ITEM_BRICK, 85))
+	_assert(sim.get_warehouse_stock(DataRegistry.ITEM_BRICK) == expected_start_bricks, "Starting bricks must be physically stored in the Starter Warehouse")
 
 	# 2. Disconnected remote warehouse CANNOT teleport bricks to a construction site!
 	var base := sim.world_gen.spawn_cell + Vector2i(8, -2)
@@ -1493,7 +1495,8 @@ func test_physical_logistics_overhaul_all_scenarios() -> void:
 	_assert(not pile.is_empty(), "Dismantled finished building must spawn physical salvage pile")
 	var p_items: Dictionary = pile["items"]
 	_assert(int(p_items.get(DataRegistry.ITEM_CLAY, 0)) == 7, "100% of internal input stock (7 clay) must be recovered")
-	_assert(int(p_items.get(DataRegistry.ITEM_BRICK, 0)) == int(floor(15.0 * sim.balance.finished_building_recovery_ratio)) + 5, "70% build cost + 100% output stock must be recovered")
+	var ws_full_cost := float(ws_full.data.build_cost.get(DataRegistry.ITEM_BRICK, 12))
+	_assert(int(p_items.get(DataRegistry.ITEM_BRICK, 0)) == int(floor(ws_full_cost * sim.balance.finished_building_recovery_ratio)) + 5, "70% build cost + 100% output stock must be recovered")
 
 	# 7. Contention between a construction site & Maison de Vie active research + Save v7 round-trip!
 	var hol := sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, base + Vector2i(8, 3), false, false, true)

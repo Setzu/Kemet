@@ -7,14 +7,14 @@ script = ExtResource("1_building")
 id = &"scribe_workshop"
 display_name = "Atelier de scribe"
 short_label = "Atelier de scribe"
-tooltip = "Transforme 2 Roseaux + 1 Eau en 1 Rouleau de papyrus (16 s) pour la recherche et les monuments."
+tooltip = "Transforme 2 Roseaux + 1 Eau en 1 Rouleau de papyrus (9 s) pour la recherche et les monuments."
 category = 1
 placement_mode = 0
 required_deposit_id = &""
 footprint = Vector2i(2, 2)
 max_count = 0
 build_cost = {
-&"brick": 20
+&"brick": 14
 }
 required_tech_id = &""
 input_items = {
@@ -24,7 +24,7 @@ input_items = {
 output_items = {
 &"papyrus_scroll": 1
 }
-craft_time = 16.0
+craft_time = 9.0
 max_input_storage = 12
 max_output_storage = 12
 worker_capacity = 2

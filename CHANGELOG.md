@@ -2,6 +2,17 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.2] — Phase 1 (Rythme & Boucle de Gameplay) : Rééquilibrage des 30 premières minutes & Jalons industriels
+- **Suppression du goulot initial de briques et anti-blocage** (`balance.tres`, `game_balance.gd`, `simulation_engine.gd`) :
+  - Stock initial de l'Entrepôt royal porté de `65` → `85` briques avec **réserve protégée par défaut de 30 briques** (`min_reserve[&"brick"] = 30`) empêchant le Mastaba d'absorber tout le capital de construction initial.
+  - Coûts et cadences harmonisés pour les 30 premières minutes : `clay_extractor` (`6,5s` → `4,8s`), `water_pump` (`6,0s` → `5,0s`), `reed_harvester` (`7,0s` → `5,5s`), `brick_workshop` (`15` → `12` briques, `8,0s` → `6,0s` ; T2 `4,4s` → `3,3s`), `scribe_workshop` (`20` → `14` briques, `16,0s` → `9,0s` ; T2 `8,8s` → `5,0s`), `tablet_workshop` (`15` → `12` briques, `8,0s` → `7,5s`), `house_of_life` (`15` → `12` briques), `royal_depot` (`18` → `12` briques), `warehouse` (`30 briques + 20 pierres` → `20 briques`).
+- **Déverrouillage parallèle de l'Ère I & Commandes royales accessibles** (`logistics.tres`, `tech_expansion.gd`, `royal_commission_system.gd`) :
+  - **`Logistique`** (`logistics`) devient une technologie racine parallèle à **`Maçonnerie`** (`masonry`) sans prérequis obligatoire, permettant 3 ouvertures stratégiques dès l'Ère I (*Maçonnerie*, *Logistique*, *Tressage*).
+  - Coûts scientifiques Ère I recalibrés (`masonry` 15→10, `logistics` 20→12, `site_planning` 25→15, branches optionnelles 20→14, avancées 25→18) et commandes royales Ère I accessibles sans ressources d'Ère II.
+- **Jalons industriels intermédiaires (`IndustrialMilestoneSystem`)** (`scripts/core/systems/industrial_milestone_system.gd`, `industrial_dashboard_panel.gd`, `save_manager.gd`) :
+  - 6 jalons facultatifs contextualisés (briqueterie auto, main-d'œuvre ≥ 16, chaîne scientifique, 1re technologie, 1re commande royale, fondations du Mastaba) avec suivi de progression non intrusif et persistance `SaveManager`.
+- **Simulation 5 profils × 3 graines** (`tests/sim_pacing_benchmark.gd`) & **53/53 tests verts** (`tests/run_tests.gd`).
+
 ## [0.9.1] — Déplacement des structures construites (hors monuments principaux)
 - **Simulation (`SimulationEngine`)** : ajout de `can_relocate_building_start()`, `can_relocate_building()` et `relocate_building()` permettant de repositionner gratuitement n'importe quel bâtiment achevé (y compris par décalage d'une seule case recouvrant son ancienne empreinte) en conservant intact son `id`, ses stocks internes, sa recette, ses priorités, ses routes logistiques/fluviales et ses contrats commerciaux, avec rappel propre des ouvriers en transit (zéro perte ni duplication).
 - **Restrictions cohérentes** : interdit pour tous les monuments (`Category.MONUMENT` : Mastaba, Pyramides, Grand Temple, Palais, Obélisque monumental), les chantiers en cours de construction et les bâtiments en cours d'amélioration ; respecte strictement les règles de terrain, gisements, eau et brouillard.

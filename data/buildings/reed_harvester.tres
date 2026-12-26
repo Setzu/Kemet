@@ -21,7 +21,7 @@ input_items = {}
 output_items = {
 &"papyrus_reed": 1
 }
-craft_time = 7.0
+craft_time = 5.5
 max_input_storage = 0
 max_output_storage = 12
 worker_capacity = 2

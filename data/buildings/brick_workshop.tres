@@ -7,14 +7,14 @@ script = ExtResource("1_building")
 id = &"brick_workshop"
 display_name = "Atelier de briques"
 short_label = "Atelier de briques"
-tooltip = "Transforme 1 Argile + 1 Eau en 1 Brique (8 s), puis l'envoie vers le chantier ou un entrepôt."
+tooltip = "Transforme 1 Argile + 1 Eau en 1 Brique (6 s), puis l'envoie vers le chantier ou un entrepôt."
 category = 1
 placement_mode = 0
 required_deposit_id = &""
 footprint = Vector2i(2, 2)
 max_count = 0
 build_cost = {
-&"brick": 15
+&"brick": 12
 }
 required_tech_id = &""
 input_items = {
@@ -24,7 +24,7 @@ input_items = {
 output_items = {
 &"brick": 1
 }
-craft_time = 8.0
+craft_time = 6.0
 max_input_storage = 12
 max_output_storage = 12
 worker_capacity = 2

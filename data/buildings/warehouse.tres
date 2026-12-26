@@ -14,8 +14,7 @@ required_deposit_id = &""
 footprint = Vector2i(2, 2)
 max_count = 0
 build_cost = {
-&"brick": 30,
-&"cut_stone": 20
+&"brick": 20
 }
 required_tech_id = &"logistics"
 input_items = {}

@@ -23,7 +23,7 @@ royal_road_cost = {
 &"copper_ingot": 1
 }
 starting_global_stock = {
-&"brick": 65,
+&"brick": 85,
 &"cut_stone": 0,
 &"papyrus_scroll": 0,
 &"ration": 0,

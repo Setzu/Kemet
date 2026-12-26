@@ -19,7 +19,7 @@ input_items = {}
 output_items = {
 &"water": 1
 }
-craft_time = 6.0
+craft_time = 5.0
 max_input_storage = 0
 max_output_storage = 12
 worker_capacity = 2

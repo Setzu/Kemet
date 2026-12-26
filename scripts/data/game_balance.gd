@@ -41,7 +41,7 @@ extends Resource
 }
 
 @export var starting_global_stock: Dictionary = {
-	&"brick": 65,
+	&"brick": 85,
 	&"cut_stone": 0,
 	&"papyrus_scroll": 0,
 	&"ration": 0,

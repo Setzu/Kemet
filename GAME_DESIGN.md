@@ -119,3 +119,11 @@ L'ambition de profondeur est comparable à celle de *Factorio*, tout en conserva
 - **Spécialisation régionale (Phase 9)** : `RegionalDistrictSystem` détectant automatiquement les centres industriels, leurs spécialisations, réseaux routiers et boutons de navigation rapide.
 - **Monuments & Endgame (Phase 10)** : projets monumentaux constructibles multi-étapes (**Obélisque monumental** 3×3, **Grand Temple de Rê** 5×5, **Palais royal de Memphis** 5×5) coexistant avec la chaîne de la Grande Pyramide.
 - **Modes de jeu & Notifications (Phases 11–12)** : `GameModeConfig` (*Paisible*, *Standard*, *Difficile*, *Personnalisé*) et `NotificationManager` hiérarchisé anti-spam.
+
+---
+
+## Phase 1 (v0.9.2) — Rythme des 30 premières minutes & Apprentissage naturel
+
+- **Réserve de construction initiale** : l'entrepôt royal de départ protège par défaut 30 briques (modifiable par le joueur) afin d'éviter que le Mastaba n'absorbe tout le stock initial.
+- **Ouvertures parallèles dès l'Ère I** : `Logistique` (Entrepôts & Comptoir commercial), `Maçonnerie` (Taille de pierre & Routes pavées) et `Tressage` sont accessibles en parallèle sans goulot unique.
+- **Jalons industriels facultatifs (`IndustrialMilestoneSystem`)** : 6 jalons progressifs (briqueterie automatisée, main-d'œuvre ≥ 16, chaîne scientifique, première technologie, première commande royale, fondations du Mastaba) affichés discrètement dans le Tableau de bord sans fenêtres intrusives ni tâches forcées.

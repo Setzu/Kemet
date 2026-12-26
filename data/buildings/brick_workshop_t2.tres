@@ -26,7 +26,7 @@ input_items = {
 output_items = {
 &"brick": 1
 }
-craft_time = 4.4
+craft_time = 3.3
 max_input_storage = 18
 max_output_storage = 18
 worker_capacity = 3
