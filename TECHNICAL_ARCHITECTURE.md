@@ -113,4 +113,9 @@ Mesures réelles effectuées via `tests/bench_scale.gd` (Godot 4.7.1 `--headless
 - **`TerrainPathfinder`** (`scripts/core/systems/terrain_pathfinder.gd`) : A* grille à tas binaire min-heap pour les bâtisseurs hors route, interdisant toute traversée du Nil, des bâtiments et des décors infranchissables tout en privilégiant les routes.
 - **Indexation unifiée des destinations** (`SimulationIndex.ensure_consumers`) : indexe en $O(1)$ par `(composante routière, ressource)` les ateliers, monuments, obélisques, **chantiers en construction** et **Maisons de Vie** (`Category.RESEARCH`).
 - **Modèles de configuration prêts pour les blueprints** : `SimulationEngine.export_building_template()` / `apply_building_template()` sérialisent et réappliquent recette, priorité, charrettes et `LogisticsConfig`.
-- **Persistance `SaveManager` v7** : sauvegarde et restaure `salvage_piles`, réservations, marchandises en transit, chantiers, progression des recherches et configurations logistiques avec rétrocompatibilité v1–v6.
+- **Persistance `SaveManager` v7** : sauvegarde et restaure `salvage_piles`, réservations, marchandises en transit, chantiers, améliorations physiques en cours (`is_upgrading`, `upgrade_paid`, `upgrade_progress`), progression des recherches et configurations logistiques, et migre automatiquement les anciens `global_stock` abstraits (v1–v6) vers les entrepôts physiques ou tas récupérables.
+- **Exceptions autorisées de consommation immédiate** :
+  1. `place_road()` (routes pavées et royales) : utilise `spend_cost_local()` qui respecte strictement la composante routière connectée et les réserves protégées (`get_exportable_count()`).
+  2. `_step_ration_buff()` : consomme 1 ration physique exportable sur le réseau principal via `consume_local_physical_stock()`.
+  3. `place_building(..., instant_build=true)` : réservé exclusivement à l'initialisation du monde (`setup_starting_map`) et aux tests unitaires ; jamais utilisé par le joueur en partie.
+  4. `consume_global_stock()` / `spend_cost()` : conservées uniquement pour rétrocompatibilité tests/initialisation ; aucune mécanique de gameplay ne les appelle plus.

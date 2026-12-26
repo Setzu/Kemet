@@ -48,6 +48,13 @@ var construction_time: float = 4.0
 var construction_cost: Dictionary = {} # StringName -> int
 var construction_paid: Dictionary = {} # StringName -> int
 
+var is_upgrading: bool = false
+var upgrade_target_id: StringName = &""
+var upgrade_cost: Dictionary = {} # StringName -> int
+var upgrade_paid: Dictionary = {} # StringName -> int
+var upgrade_progress: float = 0.0
+var upgrade_time: float = 4.0
+
 var road_connected: bool = false
 var has_reachable_target: bool = false
 var status_flag: StatusFlag = StatusFlag.NONE
@@ -193,11 +200,56 @@ func deliver_construction_material(item_id: StringName, amount: int) -> int:
 	return accepted
 
 
+func get_upgrade_delivered(item_id: StringName) -> int:
+	return int(upgrade_paid.get(item_id, 0))
+
+
+func is_upgrade_funded() -> bool:
+	if not is_upgrading:
+		return true
+	for k in upgrade_cost:
+		if get_upgrade_delivered(StringName(k)) < int(upgrade_cost[k]):
+			return false
+	return true
+
+
+func get_upgrade_funding_ratio() -> float:
+	if not is_upgrading or upgrade_cost.is_empty():
+		return 1.0
+	var paid_sum := 0
+	var req_sum := 0
+	for k in upgrade_cost:
+		var req := int(upgrade_cost[k])
+		req_sum += req
+		paid_sum += mini(req, get_upgrade_delivered(StringName(k)))
+	return clampf(float(paid_sum) / float(maxi(req_sum, 1)), 0.0, 1.0)
+
+
+func needs_upgrade_item(item_id: StringName) -> bool:
+	return is_upgrading and not is_paused and upgrade_cost.has(item_id) and get_upgrade_delivered(item_id) < int(upgrade_cost[item_id])
+
+
+func deliver_upgrade_material(item_id: StringName, amount: int) -> int:
+	if not is_upgrading or amount <= 0 or not upgrade_cost.has(item_id):
+		return 0
+	var req := int(upgrade_cost[item_id])
+	var cur := int(upgrade_paid.get(item_id, 0))
+	var accepted := mini(amount, maxi(0, req - cur))
+	if accepted > 0:
+		upgrade_paid[item_id] = cur + accepted
+		storage_mutation_version += 1
+	return accepted
+
+
 func accepts_delivery_item(item_id: StringName) -> bool:
 	if item_id == &"" or is_paused:
 		return false
 	if is_under_construction:
 		return construction_cost.has(item_id) and get_construction_delivered(item_id) < int(construction_cost[item_id])
+	if needs_upgrade_item(item_id):
+		return true
+	if is_upgrading and is_upgrade_funded():
+		return false
 	if data.category == BuildingData.Category.MONUMENT:
 		if is_monument_complete():
 			return false
@@ -231,6 +283,11 @@ func get_free_input_space(item_id: StringName, storage_mult: float = 1.0) -> int
 		var req_c := int(construction_cost[item_id])
 		var used_c := get_construction_delivered(item_id) + get_reserved_count(item_id)
 		return maxi(0, req_c - used_c)
+	if is_upgrading and is_upgrade_funded():
+		return 0
+	var upgrade_rem := 0
+	if needs_upgrade_item(item_id):
+		upgrade_rem = maxi(0, int(upgrade_cost[item_id]) - get_upgrade_delivered(item_id))
 	if data.category == BuildingData.Category.MONUMENT:
 		if is_monument_complete():
 			return 0
@@ -252,16 +309,18 @@ func get_free_input_space(item_id: StringName, storage_mult: float = 1.0) -> int
 			return 0
 		return maxi(0, req_res - get_reserved_count(item_id))
 	if data.category == BuildingData.Category.STORAGE:
-		if not logistics.can_warehouse_receive(item_id):
-			return 0
-		var wh_cap := logistics.get_warehouse_max_for_item(item_id, data.max_input_storage)
-		var used_s := get_input_count(item_id) + get_reserved_count(item_id)
-		return maxi(0, wh_cap - used_s)
-	if not get_active_inputs().has(item_id):
+		var wh_free := 0
+		if logistics.can_warehouse_receive(item_id):
+			var wh_cap := logistics.get_warehouse_max_for_item(item_id, data.max_input_storage)
+			wh_free = maxi(0, wh_cap - get_input_count(item_id))
+		return maxi(0, wh_free + upgrade_rem - get_reserved_count(item_id))
+	var normal_free := 0
+	if get_active_inputs().has(item_id):
+		var eff_cap := logistics.get_building_input_cap(item_id, get_effective_max_input_storage(storage_mult))
+		normal_free = maxi(0, eff_cap - get_input_count(item_id))
+	if normal_free <= 0 and upgrade_rem <= 0:
 		return 0
-	var used := get_input_count(item_id) + get_reserved_count(item_id)
-	var eff_cap := logistics.get_building_input_cap(item_id, get_effective_max_input_storage(storage_mult))
-	return maxi(0, eff_cap - used)
+	return maxi(0, normal_free + upgrade_rem - get_reserved_count(item_id))
 
 
 func reserve_input(item_id: StringName, amount: int) -> void:

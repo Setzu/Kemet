@@ -110,7 +110,7 @@ func ensure_priority_order(buildings: Dictionary) -> Array[int]:
 	)
 	for bid in priority_ordered_ids:
 		var b: BuildingInstance = buildings[bid]
-		if b.is_under_construction and not b.is_paused:
+		if (b.is_under_construction or b.is_upgrading) and not b.is_paused:
 			active_construction_ids.append(bid)
 	return priority_ordered_ids
 
@@ -167,8 +167,16 @@ func ensure_consumers(buildings: Dictionary, road_network: RoadNetwork = null) -
 				if int(b.research_requirements[key]) > 0:
 					_add_consumer(StringName(key), b.id, comps)
 			continue
+		if b.is_upgrading:
+			active_construction_ids.append(b.id)
+			if b.road_connected and not b.is_upgrade_funded():
+				for key in b.upgrade_cost:
+					var iid := StringName(key)
+					if b.get_upgrade_delivered(iid) < int(b.upgrade_cost[key]):
+						_add_consumer(iid, b.id, comps)
 		for key in b.get_active_inputs():
-			_add_consumer(StringName(key), b.id, comps)
+			if not (b.is_upgrading and b.is_upgrade_funded()):
+				_add_consumer(StringName(key), b.id, comps)
 
 
 func _add_consumer(item_id: StringName, building_id: int, comps: Array[int]) -> void:

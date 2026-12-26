@@ -75,6 +75,7 @@ func _ready() -> void:
 	hud.diagnostic_focus_requested.connect(_on_diagnostic_focus_requested)
 	hud.overlay_selected.connect(_on_overlay_selected)
 	hud.building_upgrade_requested.connect(_on_building_upgrade_requested)
+	hud.building_upgrade_cancel_requested.connect(_on_building_upgrade_cancel_requested)
 	hud.building_cart_toggled.connect(_on_building_cart_toggled)
 	hud.building_pause_toggled.connect(_on_building_pause_toggled)
 	hud.building_priority_changed.connect(_on_building_priority_changed)
@@ -599,6 +600,15 @@ func _on_monument_upgraded(new_building: BuildingInstance) -> void:
 
 func _on_building_upgrade_requested(building_id: int) -> void:
 	if simulation.upgrade_building(building_id):
+		has_unsaved_changes = true
+		hud.show_toast("Amélioration planifiée — approvisionnement des matériaux lancé !", 2.4)
+		_sync_inspector()
+
+
+func _on_building_upgrade_cancel_requested(building_id: int) -> void:
+	if simulation.cancel_building_upgrade(building_id):
+		has_unsaved_changes = true
+		hud.show_toast("Amélioration annulée — matériaux livrés restitués au sol (E).", 2.4)
 		_sync_inspector()
 
 

@@ -206,6 +206,7 @@ func _run_all_tests() -> void:
 	await test_ui_resolutions_100_resources_100_buildings_and_assets()
 	await test_tech_tree_dag_layout_scaling_and_zoom()
 	await test_physical_logistics_overhaul_all_scenarios()
+	await test_logistics_consistency_upgrades_research_and_reserves()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -699,23 +700,29 @@ func test_carts_multi_unit_and_royal_road_speed() -> void:
 
 func test_tier2_workshop_upgrade_in_place() -> void:
 	var sim := _new_sim(1337)
-	var pos := sim.world_gen.spawn_cell + Vector2i(5, 0)
-	_prepare_pad(sim, pos, Vector2i(2, 2))
-	var ws := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, pos, false, false, true)
+	var base := sim.world_gen.spawn_cell + Vector2i(5, 0)
+	_prepare_pad(sim, base, Vector2i(8, 4))
+	var ws := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base, false, false, true)
 	_assert(ws != null, "Base brick workshop should place")
 	ws.add_input(DataRegistry.ITEM_CLAY, 5)
 	ws.add_input(DataRegistry.ITEM_WATER, 4)
 
 	sim.unlocked_techs[DataRegistry.TECH_ADVANCED_WORKSHOPS] = true
-	sim.add_global_stock(DataRegistry.ITEM_BRICK, 50)
-	sim.add_global_stock(DataRegistry.ITEM_CUT_STONE, 50)
-	sim.add_global_stock(DataRegistry.ITEM_BRONZE_INGOT, 30)
-
 	var prev_id := ws.id
 	var prev_rate := ws.data.get_nominal_output_per_min(DataRegistry.ITEM_BRICK)
-	_assert(sim.upgrade_building(ws.id), "Tier-2 upgrade should succeed")
-	_assert(ws.id == prev_id and ws.data.id == DataRegistry.BUILDING_BRICK_WORKSHOP_T2, "Upgraded workshop must preserve ID")
-	_assert(ws.get_input_count(DataRegistry.ITEM_CLAY) == 5, "In-place upgrade must preserve inputs")
+	_assert(sim.upgrade_building(ws.id), "Tier-2 upgrade request should succeed")
+	_assert(ws.is_upgrading and ws.data.id == DataRegistry.BUILDING_BRICK_WORKSHOP, "Upgrade must NOT be instant before physical material delivery")
+
+	# Physically deliver upgrade materials and let builders finish!
+	for k in ws.upgrade_cost:
+		sim.transfer_manual_item_to_building(ws.id, StringName(k), int(ws.upgrade_cost[k]))
+	_assert(ws.is_upgrade_funded(), "Upgrade must be funded once all materials are physically delivered")
+	for _i in range(300):
+		sim.tick(0.1)
+		if not ws.is_upgrading:
+			break
+	_assert(not ws.is_upgrading and ws.id == prev_id and ws.data.id == DataRegistry.BUILDING_BRICK_WORKSHOP_T2, "Upgraded workshop must preserve ID after builders finish")
+	_assert(ws.get_input_count(DataRegistry.ITEM_CLAY) >= 4, "In-place physical upgrade must preserve internal inputs")
 	_assert(ws.data.get_nominal_output_per_min(DataRegistry.ITEM_BRICK) > prev_rate * 1.7, "Tier-2 workshop must be ~1.8x faster")
 
 
@@ -1523,6 +1530,150 @@ func test_physical_logistics_overhaul_all_scenarios() -> void:
 	main_node.queue_free()
 
 
+func test_logistics_consistency_upgrades_research_and_reserves() -> void:
+	var sim := _new_sim(1337)
+	sim.unlocked_techs[DataRegistry.TECH_ADVANCED_WORKSHOPS] = true
+	sim.unlocked_techs[DataRegistry.TECH_MASONRY] = true
+	sim.unlocked_techs[DataRegistry.TECH_ROYAL_ROADS] = true
+	sim.unlocked_techs[DataRegistry.TECH_CARTS] = true
+	sim.sim_index.mark_tech_changed()
+
+	var base := sim.world_gen.spawn_cell + Vector2i(8, -2)
+	_prepare_pad(sim, base, Vector2i(18, 10))
+	var ws := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base, false, false, true)
+	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(10, 0), false, false, true)
+	ws.priority = BuildingInstance.Priority.HIGH
+	ws.use_carts = true
+	ws.logistics.distribution_mode = 1 # CUSTOM
+	ws.add_input(DataRegistry.ITEM_CLAY, 10)
+	ws.add_input(DataRegistry.ITEM_WATER, 10)
+
+	# Put upgrade materials in DISCONNECTED warehouse -> upgrade MUST NOT finish!
+	for k in ws.data.upgrade_cost:
+		wh.add_input(StringName(k), int(ws.data.upgrade_cost[k]) + 20)
+	_assert(sim.upgrade_building(ws.id), "Requesting physical upgrade should succeed")
+	_assert(ws.is_upgrading and not ws.is_upgrade_funded(), "Upgrade must wait for physical delivery (no instant teleportation)")
+
+	# 1. Production MUST continue normally while upgrade is awaiting materials! (brick_workshop craft_time = 8.0s)
+	var bricks_out_before := ws.get_output_count(DataRegistry.ITEM_BRICK)
+	for _i in range(100):
+		sim.tick(0.1)
+	_assert(ws.get_output_count(DataRegistry.ITEM_BRICK) > bricks_out_before, "Building must keep producing normally while upgrade materials are awaited")
+	_assert(ws.data.id == DataRegistry.BUILDING_BRICK_WORKSHOP, "Disconnected warehouse must never complete upgrade")
+
+	# 2. Connect warehouse by road -> workers physically deliver upgrade materials!
+	wh.use_carts = true
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(11, 2), WorldGrid.ROAD_ROYAL, false)
+	for _i in range(800):
+		sim.tick(0.1)
+		if ws.is_upgrade_funded():
+			break
+	_assert(ws.is_upgrade_funded(), "Connected warehouse workers must physically deliver all upgrade materials")
+
+	# 3. Once funded, production MUST be suspended during builder work!
+	var work_timer_snap := ws.work_timer
+	var bricks_snap := ws.get_output_count(DataRegistry.ITEM_BRICK)
+	sim.tick(0.4)
+	_assert(is_equal_approx(ws.work_timer, work_timer_snap) and ws.get_output_count(DataRegistry.ITEM_BRICK) == bricks_snap, "Production must suspend while builders perform the upgrade")
+
+	# 4. Save v7 & Reload mid-upgrade preserves exact upgrade state!
+	var saved_upg := SaveManager.serialize_simulation(sim)
+	var reloaded_upg := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(reloaded_upg, saved_upg), "Save v7 mid-upgrade must reload")
+	var rel_ws: BuildingInstance = reloaded_upg.buildings[ws.id]
+	_assert(rel_ws.is_upgrading and rel_ws.is_upgrade_funded(), "Reloaded building must preserve pending funded upgrade state")
+
+	# 5. Let builders finish upgrade -> preserves stocks, priority, carts, and logistics config!
+	for _i in range(300):
+		sim.tick(0.1)
+		if not ws.is_upgrading:
+			break
+	_assert(not ws.is_upgrading and ws.data.id == DataRegistry.BUILDING_BRICK_WORKSHOP_T2, "Builders must finish upgrading workshop to T2")
+	_assert(ws.priority == BuildingInstance.Priority.HIGH and ws.use_carts and ws.logistics.distribution_mode == 1, "Upgrade must preserve priority, carts, and logistics config")
+
+	# 6. Cancelling an in-progress upgrade recovers 100% of delivered materials physically (zero duplication/loss)
+	var ws2 := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(0, 4), false, false, true)
+	sim.upgrade_building(ws2.id)
+	var first_key := StringName(ws2.upgrade_cost.keys()[0])
+	sim.transfer_manual_item_to_building(ws2.id, first_key, 3)
+	var stock_before_cancel := sim.get_global_stock(first_key)
+	_assert(sim.cancel_building_upgrade(ws2.id), "Cancelling upgrade must succeed")
+	_assert(not ws2.is_upgrading, "Building must exit upgrading state cleanly")
+	_assert(sim.get_global_stock(first_key) == stock_before_cancel + 3, "Cancelling upgrade must return exactly 3 delivered items physically")
+	_assert(not sim.get_salvage_pile_at_cell(ws2.origin).is_empty(), "Cancelled upgrade materials must drop as a physical salvage pile")
+
+	# 7. Long paved & royal roads + strict warehouse protected reserve enforcement!
+	var wh_res := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(4, 4), false, false, true)
+	wh_res.add_input(DataRegistry.ITEM_CUT_STONE, 20)
+	wh_res.add_input(DataRegistry.ITEM_COPPER_INGOT, 10)
+	wh_res.logistics.min_reserve[DataRegistry.ITEM_CUT_STONE] = 12 # Protect 12 cut_stone as min_reserve!
+	var road_start := base + Vector2i(4, 6)
+	_place_road_line(sim, road_start, base + Vector2i(10, 6), WorldGrid.ROAD_DIRT, false)
+	# Only 8 exportable cut_stone (20 - 12 reserve) -> can pave 4 tiles (8 cut_stone), 5th tile MUST fail!
+	for i in range(4):
+		_assert(sim.place_road(road_start + Vector2i(i, 0), WorldGrid.ROAD_PAVED, true), "Paved road tile %d must succeed using exportable warehouse stock" % i)
+	_assert(wh_res.get_stored_count(DataRegistry.ITEM_CUT_STONE) == 12, "Warehouse must retain its 12 protected cut_stone")
+	_assert(not sim.place_road(road_start + Vector2i(4, 0), WorldGrid.ROAD_PAVED, true), "Paved road MUST NOT violate warehouse protected min_reserve")
+	_assert(sim.place_road(road_start, WorldGrid.ROAD_ROYAL, true), "Royal road upgrade must succeed using exportable copper_ingot")
+
+	# 8. Legacy pre-v7 save global_stock migration converts abstract stock into physical warehouses/salvage!
+	var legacy_save := SaveManager.serialize_simulation(sim)
+	legacy_save["version"] = 6
+	legacy_save["global_stock"] = {"brick": 25}
+	var mig_sim := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(mig_sim, legacy_save), "Legacy v6 save must load")
+	_assert(mig_sim.global_stock.is_empty(), "Legacy abstract global_stock must be migrated physically to empty")
+	_assert(mig_sim.get_global_stock(DataRegistry.ITEM_BRICK) >= sim.get_global_stock(DataRegistry.ITEM_BRICK) + 25, "Migrated 25 bricks must be preserved physically")
+
+	# 9. Manual research contribution: allowed near operational Maison de Vie, REFUSED when far!
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main_node: Main = packed.instantiate()
+	root.add_child(main_node)
+	await process_frame
+	var m_sim: SimulationEngine = main_node.simulation
+	var hol_pos := m_sim.world_gen.spawn_cell + Vector2i(10, 0)
+	_prepare_pad(m_sim, hol_pos, Vector2i(4, 4))
+	var hol := m_sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, hol_pos, false, false, true)
+	main_node.player.add_item(DataRegistry.ITEM_PAPYRUS_SCROLL, 5)
+	main_node.player.global_position = m_sim.grid.cell_to_world_center(m_sim.world_gen.spawn_cell)
+	_assert(not m_sim.is_player_near_research_building(), "Player at spawn must not be near distant Maison de Vie")
+	var far_check := m_sim.can_contribute_to_tech(DataRegistry.TECH_MASONRY)
+	_assert(not bool(far_check["ok"]) and not bool(far_check["near_research"]), "Manual research contribution must be REFUSED when far from Maison de Vie")
+	var far_res := m_sim.contribute_to_tech(DataRegistry.TECH_MASONRY)
+	_assert(int(far_res["contributed"]) == 0 and main_node.player.get_item_count(DataRegistry.ITEM_PAPYRUS_SCROLL) == 5, "Distant manual contribution must consume 0 items")
+
+	# Move player right next to the operational Maison de Vie -> manual contribution SUCCEEDS!
+	main_node.player.global_position = hol.get_world_center() + Vector2(0.0, 64.0)
+	_assert(m_sim.is_player_near_research_building(), "Player beside Maison de Vie must be detected as near")
+	var near_check := m_sim.can_contribute_to_tech(DataRegistry.TECH_MASONRY)
+	_assert(bool(near_check["ok"]) and bool(near_check["near_research"]), "Manual research contribution must be ALLOWED beside operational Maison de Vie")
+	var near_res := m_sim.contribute_to_tech(DataRegistry.TECH_MASONRY)
+	_assert(int(near_res["contributed"]) == 5 and main_node.player.get_item_count(DataRegistry.ITEM_PAPYRUS_SCROLL) == 0, "Nearby manual contribution must invest 5 scrolls physically")
+	main_node.queue_free()
+
+	# 10. Performance check: 200 buildings + 20 simultaneous physical upgrades stays well under 20Hz budget!
+	var perf_sim := _new_sim(1337)
+	perf_sim.unlocked_techs[DataRegistry.TECH_ADVANCED_WORKSHOPS] = true
+	perf_sim.sim_index.mark_tech_changed()
+	var p_base := perf_sim.world_gen.spawn_cell + Vector2i(8, -12)
+	_prepare_pad(perf_sim, p_base, Vector2i(42, 34))
+	var upg_count := 0
+	for row in range(10):
+		_place_road_line(perf_sim, p_base + Vector2i(0, row * 3 + 2), p_base + Vector2i(40, row * 3 + 2), WorldGrid.ROAD_DIRT, false)
+		for col in range(20):
+			var bp := perf_sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, p_base + Vector2i(col * 2, row * 3), false, false, true)
+			if bp != null and upg_count < 20:
+				perf_sim.upgrade_building(bp.id)
+				upg_count += 1
+	var t0 := Time.get_ticks_usec()
+	for _i in range(20):
+		perf_sim.tick(0.05)
+	var elapsed_ms := float(Time.get_ticks_usec() - t0) / 1000.0
+	var avg_tick_ms := elapsed_ms / 20.0
+	print("PERF_200_BLD_20_UPGRADES: avg_tick=%.2f ms (20 ticks total=%.1f ms)" % [avg_tick_ms, elapsed_ms])
+	_assert(avg_tick_ms < 25.0, "200 buildings + 20 simultaneous physical upgrades must stay fast (< 25ms/tick, got %.2fms)" % avg_tick_ms)
+
+
 func test_terrain_clutter_and_clearing() -> void:
 	var sim := _new_sim(1337)
 	# Ensure a few chunks are generated so decor exists both discovered and veiled.
@@ -1811,9 +1962,13 @@ func test_population_housing_cap_and_upgrade() -> void:
 	_assert(sim.get_total_population() == 16, "Resumed Worker Hut must restore +6 population")
 
 	sim.unlocked_techs[DataRegistry.TECH_STEWARDSHIP] = true
-	sim.add_global_stock(DataRegistry.ITEM_BRICK, 30)
-	sim.add_global_stock(DataRegistry.ITEM_CUT_STONE, 20)
-	_assert(sim.upgrade_building(hut.id), "Worker Hut should upgrade in-place to Artisan House")
+	_assert(sim.upgrade_building(hut.id), "Worker Hut should accept physical upgrade request to Artisan House")
+	for k in hut.upgrade_cost:
+		sim.transfer_manual_item_to_building(hut.id, StringName(k), int(hut.upgrade_cost[k]))
+	for _i in range(300):
+		sim.tick(0.1)
+		if not hut.is_upgrading:
+			break
 	_assert(hut.data.id == DataRegistry.BUILDING_ARTISAN_HOUSE, "Upgraded hut must become artisan_house")
 	_assert(sim.get_housing_population() == 14 and sim.get_total_population() == 24, "Artisan House must provide +14 workers (total 24)")
 

@@ -2,6 +2,22 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.7.1] — Correctifs de Cohérence Logistique (Améliorations Physiques, Proximité Maison de Vie & Réserves)
+- **Améliorations physiques des bâtiments** (`building_instance.gd`, `simulation_index.gd`, `simulation_engine.gd`, `hud_controller.gd`, `main.gd`) :
+  - Demander une amélioration génère désormais une demande logistique physique ; les ouvriers réservent et acheminent les matériaux requis tandis que le bâtiment **continue de produire normalement**.
+  - Une fois les matériaux livrés, les bâtisseurs interviennent et la production est **temporairement suspendue** pendant les travaux, puis reprend automatiquement avec conservation intégrale des stocks internes, de la recette, des priorités, des charrettes et de la configuration logistique.
+  - Annulation d'amélioration (`cancel_building_upgrade`) restituant 100 % des matériaux déjà livrés sous forme de tas physique au sol (zéro duplication/perte).
+  - Inspecteur mis à jour avec suivi par matériau (*livrées / réservées / en transit / manquantes*), progression des travaux et bouton d'annulation.
+- **Proximité Maison de Vie pour les contributions manuelles** (`simulation_engine.gd`, `tech_tree_panel.gd`) :
+  - `is_player_near_research_building()` vérifie que le personnage est à portée d'une *Maison de Vie* opérationnelle avant d'autoriser `contribute_to_tech()`.
+  - Le bouton de contribution manuelle de l'arbre des savoirs est désactivé à distance avec une infobulle explicative ; la sélection de recherche et l'approvisionnement automatique par les ouvriers restent accessibles depuis toute la carte.
+- **Exception volontaire pour les routes & protection des réserves** (`simulation_engine.gd`) :
+  - Les routes en terre restent gratuites et les routes pavées/royales restent instantanées par prélèvement sur le réseau connecté (exception de confort documentée), tout en respectant strictement `get_exportable_count()` (réserves minimales protégées `min_reserve` et mode `IMPORT_ONLY`).
+- **Sécurisation des méthodes globales & migration des sauvegardes** (`save_manager.gd`) :
+  - Persistance complète des améliorations en cours (`is_upgrading`, `upgrade_paid`, `upgrade_progress`) dans `SaveManager` v7.
+  - Migration automatique des anciens `global_stock` abstraits (sauvegardes pré-v7) vers les entrepôts physiques ou tas récupérables.
+- **Tests & performance** (`tests/run_tests.gd`) : ajout de `test_logistics_consistency_upgrades_research_and_reserves` couvrant les 12 scénarios + benchmark **200 bâtiments / 20 améliorations simultanées à 1,93 ms/tick** (**39/39 tests verts**).
+
 ## [0.7.0] — Consolidation Logistique Physique, Contrôles, Maison de Vie & Recyclage
 - **Refonte des interactions et contrôles** (`main.gd`, `hud_controller.gd`, `player.gd`) :
   - Clic gauche en mode Sélection réservé strictement à l'inspection des bâtiments.

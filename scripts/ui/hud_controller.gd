@@ -13,6 +13,7 @@ signal alert_focus_requested(status_flag: int)
 signal diagnostic_focus_requested(building_id: int, world_pos: Vector2)
 signal overlay_selected(overlay_mode: int)
 signal building_upgrade_requested(building_id: int)
+signal building_upgrade_cancel_requested(building_id: int)
 signal building_cart_toggled(building_id: int, enabled: bool)
 signal building_pause_toggled(building_id: int, paused: bool)
 signal building_priority_changed(building_id: int, priority: int)
@@ -1366,20 +1367,47 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 		_insp_upgrade_cost_label.visible = show_upgrade
 		if show_upgrade:
 			var unlocked_upg := bool(upg_check.get("unlocked", false))
+			var is_upg := bool(snapshot.get("is_upgrading", false))
 			var can_upg := bool(upg_check.get("ok", false))
 			var cost: Dictionary = upg_check.get("cost", {})
-			if not unlocked_upg:
+			if is_upg:
+				_insp_upgrade_btn.text = "✕ Annuler l'amélioration"
+				_insp_upgrade_btn.disabled = false
+				_insp_upgrade_btn.tooltip_text = "Annule la demande d'amélioration et restitue au sol les matériaux déjà livrés."
+				_insp_upgrade_btn.add_theme_stylebox_override("normal", _style_normal)
+				_insp_upgrade_btn.add_theme_color_override("font_color", Color(0.98, 0.72, 0.56))
+				var upg_funded := bool(snapshot.get("upgrade_funded", false))
+				var target_nm := str(snapshot.get("upgrade_target_name_fr", "Niv. 2"))
+				if upg_funded:
+					var prog_pct := int(round(float(snapshot.get("upgrade_progress", 0.0)) * 100.0))
+					_insp_upgrade_cost_label.text = "Travaux vers %s : %d %% (production suspendue)" % [target_nm, prog_pct]
+					_insp_upgrade_cost_label.add_theme_color_override("font_color", Color(0.98, 0.84, 0.34))
+				else:
+					var lines: PackedStringArray = ["Approvisionnement vers %s (production active) :" % target_nm]
+					var sup: Dictionary = snapshot.get("upgrade_supply", {})
+					for k in sup:
+						var iid := StringName(k)
+						var st: Dictionary = sup[k]
+						var nm := registry.get_item_display_name(iid)
+						lines.append("• %s : %d/%d livrées • %d rés. • %d transit • %d manq." % [
+							nm, int(st["delivered"]), int(st["required"]), int(st["reserved"]), int(st["in_transit"]), int(st["missing"])
+						])
+					_insp_upgrade_cost_label.text = "\n".join(lines)
+					_insp_upgrade_cost_label.add_theme_color_override("font_color", Color(0.56, 0.88, 0.96))
+			elif not unlocked_upg:
 				_insp_upgrade_btn.text = "🔒 Améliorer (Niv. 2)"
 				_insp_upgrade_btn.disabled = true
+				_insp_upgrade_btn.tooltip_text = str(upg_check.get("reason_fr", ""))
 				_insp_upgrade_btn.add_theme_stylebox_override("disabled", _style_locked)
 				_insp_upgrade_cost_label.text = str(upg_check.get("reason_fr", ""))
 				_insp_upgrade_cost_label.add_theme_color_override("font_color", Color(0.88, 0.64, 0.34))
 			elif can_upg:
-				_insp_upgrade_btn.text = "⬆ Améliorer (Niv. 2)"
+				_insp_upgrade_btn.text = "⬆ Demander amélioration (Niv. 2)"
 				_insp_upgrade_btn.disabled = false
+				_insp_upgrade_btn.tooltip_text = "Lance l'approvisionnement physique des matériaux ; la production continue jusqu'au début des travaux."
 				_insp_upgrade_btn.add_theme_stylebox_override("normal", _style_gold_cta)
 				_insp_upgrade_btn.add_theme_color_override("font_color", Color(1.0, 0.97, 0.84))
-				_insp_upgrade_cost_label.text = "Coût : %s" % (_simulation.format_cost_fr(cost) if _simulation != null else "")
+				_insp_upgrade_cost_label.text = "Coût (livraison physique) : %s" % (_simulation.format_cost_fr(cost) if _simulation != null else "")
 				_insp_upgrade_cost_label.add_theme_color_override("font_color", Color(0.50, 0.90, 0.60))
 			else:
 				_insp_upgrade_btn.text = "⬆ Améliorer (Niv. 2)"
@@ -1392,8 +1420,9 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 		var is_mon := b_data.category == BuildingData.Category.MONUMENT
 		_insp_quick_hbox.visible = not is_mon
 		if not is_mon:
-			var refund_str := _simulation.format_cost_fr(b_data.build_cost) if _simulation != null else ""
-			_insp_delete_btn.tooltip_text = "Supprimer ce bâtiment (remboursement 100 %% : %s)." % refund_str
+			var rec_dict := _simulation.get_building_dismantle_recovery(b) if _simulation != null else {}
+			var refund_str := _simulation.format_cost_fr(rec_dict) if _simulation != null else ""
+			_insp_delete_btn.tooltip_text = "Démanteler ce bâtiment (récupération physique au sol : %s)." % refund_str
 
 
 func _format_recipe_fr(b_data: BuildingData, registry: DataRegistry) -> String:
@@ -2501,8 +2530,12 @@ func _build_inspector_panel(root: Control) -> void:
 	_insp_upgrade_btn.add_theme_stylebox_override("normal", _style_gold_cta)
 	_insp_upgrade_btn.add_theme_stylebox_override("hover", _style_active)
 	_insp_upgrade_btn.pressed.connect(func() -> void:
-		if _inspected_building_id != -1:
-			building_upgrade_requested.emit(_inspected_building_id)
+		if _inspected_building_id != -1 and _simulation != null and _simulation.buildings.has(_inspected_building_id):
+			var cur_b: BuildingInstance = _simulation.buildings[_inspected_building_id]
+			if cur_b.is_upgrading:
+				building_upgrade_cancel_requested.emit(_inspected_building_id)
+			else:
+				building_upgrade_requested.emit(_inspected_building_id)
 	)
 	_insp_actions_section.add_child(_insp_upgrade_btn)
 

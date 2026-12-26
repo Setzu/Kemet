@@ -103,6 +103,12 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 			"construction_time": b.construction_time,
 			"construction_cost": _dict_sn_to_str(b.construction_cost),
 			"construction_paid": _dict_sn_to_str(b.construction_paid),
+			"is_upgrading": b.is_upgrading,
+			"upgrade_target_id": String(b.upgrade_target_id),
+			"upgrade_cost": _dict_sn_to_str(b.upgrade_cost),
+			"upgrade_paid": _dict_sn_to_str(b.upgrade_paid),
+			"upgrade_progress": b.upgrade_progress,
+			"upgrade_time": b.upgrade_time,
 			"delivered_items": _dict_sn_to_str(b.delivered_items),
 			"tier": b.tier,
 			"dispatch_cursor": b.dispatch_cursor,
@@ -377,6 +383,12 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			b.construction_paid = _dict_str_to_sn(bd["construction_paid"])
 		else:
 			b.construction_paid = b.construction_cost.duplicate()
+		b.is_upgrading = bool(bd.get("is_upgrading", false))
+		b.upgrade_target_id = StringName(str(bd.get("upgrade_target_id", "")))
+		b.upgrade_cost = _dict_str_to_sn(bd.get("upgrade_cost", {}))
+		b.upgrade_paid = _dict_str_to_sn(bd.get("upgrade_paid", {}))
+		b.upgrade_progress = float(bd.get("upgrade_progress", 0.0))
+		b.upgrade_time = maxf(1.0, float(bd.get("upgrade_time", 4.0)))
 		b.delivered_items = _dict_str_to_sn(bd.get("delivered_items", {}))
 		b.tier = int(bd.get("tier", 0))
 		b.dispatch_cursor = int(bd.get("dispatch_cursor", 0))
@@ -466,6 +478,32 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			}
 			max_s_id = maxi(max_s_id, sid)
 	sim._next_salvage_id = maxi(int(data.get("next_salvage_id", 1)), max_s_id + 1)
+
+	# Migrate any legacy abstract global_stock (from pre-v7 saves) into physical warehouses or salvage piles!
+	if not sim.global_stock.is_empty():
+		var legacy_leftover: Dictionary = {}
+		for key in sim.global_stock.keys().duplicate():
+			var iid := StringName(key)
+			var rem_qty := int(sim.global_stock[key])
+			if rem_qty <= 0:
+				continue
+			for b_id in sim.buildings:
+				var wh: BuildingInstance = sim.buildings[b_id]
+				if wh.data.category == BuildingData.Category.STORAGE and not wh.is_under_construction:
+					var free_cap := maxi(0, wh.data.max_input_storage - wh.get_input_count(iid))
+					var put := mini(rem_qty, free_cap)
+					if put > 0:
+						wh.add_input(iid, put)
+						rem_qty -= put
+						if rem_qty <= 0:
+							break
+			if rem_qty > 0:
+				legacy_leftover[iid] = rem_qty
+		sim.global_stock.clear()
+		if not legacy_leftover.is_empty():
+			var mon := sim.get_monument_building()
+			var drop_c := mon.origin if mon != null else (sim.world_gen.spawn_cell if sim.world_gen != null else Vector2i.ZERO)
+			sim.spawn_salvage_pile(drop_c, legacy_leftover)
 
 	# Sync physical research building demands with active_research_id
 	sim._sync_research_buildings()

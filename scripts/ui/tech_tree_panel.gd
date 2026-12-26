@@ -1199,22 +1199,33 @@ func _refresh_details_panel() -> void:
 		_detail_auto_btn.visible = true
 		_detail_auto_btn.text = "✦ Recherche auto active (Désactiver)" if is_auto else "✦ Activer la recherche auto"
 		_detail_auto_btn.theme_type_variation = &"GoldAction" if is_auto else &""
+		var near_hol := bool(check.get("near_research", false))
 		if bool(check["can_finish"]):
-			_detail_status_hint.text = "Toutes les ressources sont prêtes !"
+			_detail_status_hint.text = "Toutes les ressources sont prêtes dans votre sac !"
 			_detail_status_hint.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
-			_detail_action_btn.text = "Rechercher maintenant"
+			_detail_action_btn.text = "Déposer et terminer"
+			_detail_action_btn.tooltip_text = "Dépose les ressources de votre sac dans la Maison de Vie proche."
 			_detail_action_btn.disabled = false
 			_detail_action_btn.theme_type_variation = &"GoldAction"
 		elif bool(check["ok"]):
-			_detail_status_hint.text = "Versement progressif disponible."
+			_detail_status_hint.text = "Contribution manuelle disponible près de la Maison de Vie."
 			_detail_status_hint.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
-			_detail_action_btn.text = "Verser les ressources disponibles"
+			_detail_action_btn.text = "Déposer les ressources du sac"
+			_detail_action_btn.tooltip_text = "Dépose les ressources compatibles de votre sac dans la Maison de Vie proche."
 			_detail_action_btn.disabled = false
+			_detail_action_btn.theme_type_variation = &""
+		elif not near_hol:
+			_detail_status_hint.text = str(check["reason_fr"])
+			_detail_status_hint.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+			_detail_action_btn.text = "Approchez-vous d'une Maison de Vie"
+			_detail_action_btn.tooltip_text = "Approchez votre personnage d'une Maison de Vie opérationnelle pour contribuer manuellement (les ouvriers l'approvisionnent automatiquement)."
+			_detail_action_btn.disabled = true
 			_detail_action_btn.theme_type_variation = &""
 		else:
 			_detail_status_hint.text = str(check["reason_fr"])
 			_detail_status_hint.add_theme_color_override("font_color", Color(0.95, 0.62, 0.52))
-			_detail_action_btn.text = "Ressources insuffisantes"
+			_detail_action_btn.text = "Aucune ressource dans votre sac"
+			_detail_action_btn.tooltip_text = "Prenez des ressources compatibles dans votre sac (E) près d'un entrepôt ou atelier."
 			_detail_action_btn.disabled = true
 			_detail_action_btn.theme_type_variation = &""
 

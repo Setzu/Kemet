@@ -255,6 +255,19 @@ func transfer_manual_item_to_building(building_id: int, item_id: StringName, req
 		if accepted > 0 and building.is_construction_funded():
 			sim_index.mark_consumers_changed()
 			_status_dirty = true
+	elif building.needs_upgrade_item(item_id):
+		var upg_acc := building.deliver_upgrade_material(item_id, accepted)
+		var rem_after_upg := accepted - upg_acc
+		if upg_acc > 0 and building.is_upgrade_funded():
+			sim_index.mark_consumers_changed()
+			_status_dirty = true
+		if rem_after_upg > 0 and building.data.category != BuildingData.Category.MONUMENT and building.data.category != BuildingData.Category.EXPLORATION and building.data.category != BuildingData.Category.RESEARCH:
+			if building.data.category == BuildingData.Category.STORAGE or building.get_active_inputs().has(item_id):
+				building.add_input(item_id, rem_after_upg)
+			else:
+				accepted = upg_acc
+		else:
+			accepted = upg_acc
 	elif building.data.category == BuildingData.Category.RESEARCH:
 		accepted = _deliver_to_research_building(building, item_id, accepted, null)
 	elif building.data.category == BuildingData.Category.MONUMENT:
@@ -491,6 +504,8 @@ func _is_player_within_reach_of_cell(anchor_cell: Vector2i) -> bool:
 
 
 func get_network_accessible_stock(item_id: StringName, anchor_cell: Vector2i, include_player_if_in_reach: bool = true) -> int:
+	if _network_dirty:
+		_refresh_road_network()
 	var total := int(global_stock.get(item_id, 0))
 	if include_player_if_in_reach and _is_player_within_reach_of_cell(anchor_cell):
 		total += get_player_pocket_stock(item_id)
@@ -515,7 +530,8 @@ func get_network_accessible_stock(item_id: StringName, anchor_cell: Vector2i, in
 		if not shared:
 			continue
 		if b.data.category == BuildingData.Category.STORAGE:
-			total += b.get_stored_count(item_id)
+			# Respect warehouse protected reserves and IMPORT_ONLY mode!
+			total += b.get_exportable_count(item_id)
 		else:
 			total += b.get_output_count(item_id)
 	return total
@@ -574,7 +590,8 @@ func consume_local_physical_stock(item_id: StringName, amount: int, anchor_cell:
 				if rem <= 0:
 					break
 				if b.data.category == BuildingData.Category.STORAGE:
-					var take_wh := mini(rem, b.get_stored_count(item_id))
+					# Never violate protected warehouse reserves or IMPORT_ONLY mode!
+					var take_wh := mini(rem, b.get_exportable_count(item_id))
 					if take_wh > 0 and b.take_stored(item_id, take_wh):
 						rem -= take_wh
 				else:
@@ -919,21 +936,45 @@ func _deliver_to_research_building(res_b: BuildingInstance, item_id: StringName,
 	return accepted
 
 
+func is_player_near_research_building() -> bool:
+	if _player_controller == null or not is_instance_valid(_player_controller):
+		return false
+	var p_pos: Vector2 = _player_controller.global_position
+	var reach := (float(_player_controller.interaction_radius) if "interaction_radius" in _player_controller else 96.0) + 16.0
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		if b.is_under_construction or b.is_paused or b.data.category != BuildingData.Category.RESEARCH:
+			continue
+		var rect := b.get_world_rect()
+		var closest := Vector2(clampf(p_pos.x, rect.position.x, rect.end.x), clampf(p_pos.y, rect.position.y, rect.end.y))
+		if closest.distance_to(p_pos) <= reach:
+			return true
+	return false
+
+
 func can_contribute_to_tech(tech_id: StringName) -> Dictionary:
 	var tech := registry.get_tech(tech_id)
 	if tech == null:
-		return {"ok": false, "can_finish": false, "reason_fr": "Technologie inconnue"}
+		return {"ok": false, "can_finish": false, "near_research": false, "reason_fr": "Technologie inconnue"}
 	if is_tech_unlocked(tech_id):
-		return {"ok": false, "can_finish": false, "reason_fr": "Déjà débloquée"}
+		return {"ok": false, "can_finish": false, "near_research": true, "reason_fr": "Déjà débloquée"}
 	if not are_tech_prerequisites_met(tech_id):
 		for pre_id in tech.prerequisites:
 			if not is_tech_unlocked(pre_id):
-				return {"ok": false, "can_finish": false, "reason_fr": "Prérequis : %s" % registry.get_tech_display_name(pre_id)}
+				return {"ok": false, "can_finish": false, "near_research": false, "reason_fr": "Prérequis : %s" % registry.get_tech_display_name(pre_id)}
+
+	var near_hol := is_player_near_research_building()
+	if not near_hol:
+		return {
+			"ok": false,
+			"can_finish": false,
+			"near_research": false,
+			"reason_fr": "Approchez-vous d'une Maison de Vie opérationnelle pour contribuer manuellement.",
+		}
 
 	var rem := get_tech_remaining_cost(tech_id)
 	var can_finish := true
 	var has_any := false
-	var blocked_by_reserve := false
 	for key in rem:
 		var item_id := StringName(key)
 		var need := int(rem[key])
@@ -942,13 +983,9 @@ func can_contribute_to_tech(tech_id: StringName) -> Dictionary:
 			can_finish = false
 		if avail > 0:
 			has_any = true
-		elif get_global_stock(item_id) > 0:
-			blocked_by_reserve = true
 	if not has_any and not rem.is_empty():
-		if blocked_by_reserve:
-			return {"ok": false, "can_finish": false, "reason_fr": "Réserve protégée (%d Briques) pour votre premier Atelier de briques" % MIN_STARTER_BRICKS_RESERVE}
-		return {"ok": false, "can_finish": false, "reason_fr": "Ressources requises insuffisantes"}
-	return {"ok": true, "can_finish": can_finish, "reason_fr": ""}
+		return {"ok": false, "can_finish": false, "near_research": true, "reason_fr": "Aucune ressource requise dans votre sac"}
+	return {"ok": true, "can_finish": can_finish, "near_research": true, "reason_fr": ""}
 
 
 func can_research_tech(tech_id: StringName) -> Dictionary:
@@ -1096,13 +1133,25 @@ func get_worker_speed_multiplier_at(cell: Vector2i) -> float:
 
 func can_upgrade_building(building_id: int) -> Dictionary:
 	if not buildings.has(building_id):
-		return {"ok": false, "has_upgrade": false, "unlocked": false, "cant_afford": false, "reason_fr": "Bâtiment introuvable", "target_data": null, "cost": {}}
+		return {"ok": false, "has_upgrade": false, "unlocked": false, "is_upgrading": false, "cant_afford": false, "reason_fr": "Bâtiment introuvable", "target_data": null, "cost": {}}
 	var b: BuildingInstance = buildings[building_id]
 	if b.is_under_construction or b.data.category == BuildingData.Category.MONUMENT or b.data.upgrade_to_id == &"":
-		return {"ok": false, "has_upgrade": false, "unlocked": false, "cant_afford": false, "reason_fr": "", "target_data": null, "cost": {}}
+		return {"ok": false, "has_upgrade": false, "unlocked": false, "is_upgrading": false, "cant_afford": false, "reason_fr": "", "target_data": null, "cost": {}}
 	var target_data := registry.get_building(b.data.upgrade_to_id)
 	if target_data == null:
-		return {"ok": false, "has_upgrade": false, "unlocked": false, "cant_afford": false, "reason_fr": "", "target_data": null, "cost": {}}
+		return {"ok": false, "has_upgrade": false, "unlocked": false, "is_upgrading": false, "cant_afford": false, "reason_fr": "", "target_data": null, "cost": {}}
+
+	if b.is_upgrading:
+		return {
+			"ok": false,
+			"has_upgrade": true,
+			"unlocked": true,
+			"is_upgrading": true,
+			"cant_afford": false,
+			"reason_fr": "Amélioration déjà en cours",
+			"target_data": target_data,
+			"cost": b.upgrade_cost,
+		}
 
 	var tech_ok := is_tech_unlocked(b.data.upgrade_required_tech_id)
 	if not tech_ok:
@@ -1111,19 +1160,9 @@ func can_upgrade_building(building_id: int) -> Dictionary:
 			"ok": false,
 			"has_upgrade": true,
 			"unlocked": false,
+			"is_upgrading": false,
 			"cant_afford": false,
 			"reason_fr": "Recherche requise : %s" % tech_name,
-			"target_data": target_data,
-			"cost": b.data.upgrade_cost,
-		}
-
-	if not can_afford_local(b.data.upgrade_cost, b.origin):
-		return {
-			"ok": false,
-			"has_upgrade": true,
-			"unlocked": true,
-			"cant_afford": true,
-			"reason_fr": "Matériaux non accessibles sur ce réseau : %s" % format_cost_fr(b.data.upgrade_cost),
 			"target_data": target_data,
 			"cost": b.data.upgrade_cost,
 		}
@@ -1132,6 +1171,7 @@ func can_upgrade_building(building_id: int) -> Dictionary:
 		"ok": true,
 		"has_upgrade": true,
 		"unlocked": true,
+		"is_upgrading": false,
 		"cant_afford": false,
 		"reason_fr": "",
 		"target_data": target_data,
@@ -1146,15 +1186,69 @@ func upgrade_building(building_id: int) -> bool:
 	var b: BuildingInstance = buildings[building_id]
 	var target_data: BuildingData = check["target_data"]
 	var cost: Dictionary = check["cost"]
-	if not spend_cost_local(cost, b.origin):
-		return false
-	b.upgrade_in_place(target_data)
+	# Physical upgrade: creates a logistics demand; workers deliver materials while building keeps producing,
+	# then builders suspend production and perform the upgrade!
+	b.is_upgrading = true
+	b.upgrade_target_id = target_data.id
+	b.upgrade_cost = cost.duplicate()
+	b.upgrade_paid = {}
+	b.upgrade_progress = 0.0
+	b.upgrade_time = maxf(2.0, target_data.build_time)
 	sim_index.mark_buildings_changed()
+	_dispatch_backoff.clear()
 	_status_dirty = true
-	building_upgraded.emit(b)
 	economy_changed.emit()
 	map_changed.emit()
 	return true
+
+
+func cancel_building_upgrade(building_id: int) -> bool:
+	if not buildings.has(building_id):
+		return false
+	var b: BuildingInstance = buildings[building_id]
+	if not b.is_upgrading:
+		return false
+	var recovered: Dictionary = b.upgrade_paid.duplicate()
+	# Recall any builders working on this upgrade and cancel incoming deliveries for upgrade items
+	_recall_builders_for_site(b.id)
+	_cancel_in_transit_deliveries_to(b)
+	b.is_upgrading = false
+	b.upgrade_target_id = &""
+	b.upgrade_cost.clear()
+	b.upgrade_paid.clear()
+	b.upgrade_progress = 0.0
+	if not recovered.is_empty():
+		spawn_salvage_pile(b.origin, recovered)
+	sim_index.mark_buildings_changed()
+	_status_dirty = true
+	economy_changed.emit()
+	map_changed.emit()
+	return true
+
+
+func get_building_upgrade_supply_breakdown(b: BuildingInstance) -> Dictionary:
+	var out: Dictionary = {}
+	if b == null or not b.is_upgrading:
+		return out
+	for key in b.upgrade_cost:
+		var iid := StringName(key)
+		var req := int(b.upgrade_cost[key])
+		var deliv := b.get_upgrade_delivered(iid)
+		var resv := b.get_reserved_count(iid)
+		var in_tr := 0
+		for w_id in workers:
+			var w: WorkerAgent = workers[w_id]
+			if not w.is_builder() and w.is_carrying_to_target() and w.target_building_id == b.id and w.carried_resource_id == iid:
+				in_tr += maxi(1, w.carried_amount)
+		var miss := maxi(0, req - deliv - resv)
+		out[iid] = {
+			"required": req,
+			"delivered": deliv,
+			"reserved": resv,
+			"in_transit": in_tr,
+			"missing": miss,
+		}
+	return out
 
 
 func set_building_use_carts(building_id: int, enabled: bool) -> bool:
@@ -1554,6 +1648,12 @@ func get_building_inspection_snapshot(building_id: int) -> Dictionary:
 		"construction_cost": b.construction_cost.duplicate(),
 		"construction_paid": b.construction_paid.duplicate(),
 		"construction_funding_ratio": b.get_construction_funding_ratio(),
+		"is_upgrading": b.is_upgrading,
+		"upgrade_target_name_fr": registry.get_building(b.upgrade_target_id).display_name if (b.is_upgrading and registry.get_building(b.upgrade_target_id) != null) else "",
+		"upgrade_funded": b.is_upgrade_funded(),
+		"upgrade_progress": b.upgrade_progress,
+		"upgrade_funding_ratio": b.get_upgrade_funding_ratio(),
+		"upgrade_supply": get_building_upgrade_supply_breakdown(b),
 		"assigned_builders": _count_builders_for_site(b.id),
 		"max_builders": MAX_BUILDERS_PER_SITE,
 	}
@@ -1753,6 +1853,7 @@ func place_building(building_id: StringName, origin: Vector2i, animate_pop: bool
 
 	var b_data := registry.get_building(building_id)
 	var use_construction := (not instant_build) and b_data.requires_worker_construction()
+	# Authorized exception: instant_build=true is only used by world initialization & automated tests.
 	if not use_construction and charge_cost and not spend_cost(b_data.build_cost):
 		return null
 
@@ -1866,6 +1967,12 @@ func get_building_dismantle_recovery(b: BuildingInstance) -> Dictionary:
 			var qty := int(b.output_storage[k])
 			if qty > 0:
 				out[iid] = int(out.get(iid, 0)) + qty
+		if b.is_upgrading:
+			for k in b.upgrade_paid:
+				var iid := StringName(k)
+				var qty := int(b.upgrade_paid[k])
+				if qty > 0:
+					out[iid] = int(out.get(iid, 0)) + qty
 	return out
 
 
@@ -2007,12 +2114,16 @@ func _run_simulation_tick(step_dt: float) -> void:
 	sim_index.ensure_worker_counts(workers)
 	var ordered_ids := sim_index.ensure_priority_order(buildings)
 
-	# Phase 1: Dispatch builders to physically funded construction sites in strict priority order.
+	# Phase 1: Dispatch builders to physically funded construction & upgrade sites in strict priority order.
 	var sites := sim_index.active_construction_ids
 	if not sites.is_empty():
 		for b_id in sites:
 			var b: BuildingInstance = buildings.get(b_id, null)
-			if b != null and b.is_under_construction and not b.is_paused and b.is_construction_funded():
+			if b == null or b.is_paused:
+				continue
+			if b.is_under_construction and b.is_construction_funded():
+				_try_dispatch_builders(b)
+			elif b.is_upgrading and b.is_upgrade_funded():
 				_try_dispatch_builders(b)
 
 	# Phase 2: Step active buildings & dispatch haulers in strict priority order.
@@ -2020,7 +2131,9 @@ func _run_simulation_tick(step_dt: float) -> void:
 		var b: BuildingInstance = buildings[b_id]
 		if b.is_paused or b.is_under_construction:
 			continue
-		_step_building_production(b, step_dt)
+		# Suspend production ONLY while builders are performing an already-funded upgrade!
+		if not (b.is_upgrading and b.is_upgrade_funded()):
+			_step_building_production(b, step_dt)
 		if b.data.worker_capacity > 0 and b.road_connected:
 			_try_dispatch_workers(b)
 
@@ -2524,7 +2637,9 @@ func _find_builder_origin(site: BuildingInstance) -> BuildingInstance:
 
 
 func _try_dispatch_builders(site: BuildingInstance) -> void:
-	if not site.is_construction_funded():
+	var ready_construct := site.is_under_construction and site.is_construction_funded()
+	var ready_upgrade := site.is_upgrading and site.is_upgrade_funded()
+	if not ready_construct and not ready_upgrade:
 		return
 	var assigned := _count_builders_for_site(site.id)
 	while assigned < MAX_BUILDERS_PER_SITE and get_active_worker_count() < get_total_population():
@@ -2570,14 +2685,23 @@ func _try_dispatch_builders(site: BuildingInstance) -> void:
 func _tick_builder_worker(w: WorkerAgent, delta: float) -> bool:
 	var target_b: BuildingInstance = buildings.get(w.target_building_id, null)
 	if w.state == WorkerAgent.State.BUILDING:
-		if target_b == null or not target_b.is_under_construction or target_b.is_paused or not target_b.is_construction_funded():
+		if target_b == null or target_b.is_paused:
 			_send_builder_home(w)
 			return false
-		w.advance(delta, 1.0)
 		var work_rate := (1.0 + get_effective_ration_speed_bonus()) if is_ration_buff_active() else 1.0
-		target_b.construction_progress = minf(1.0, target_b.construction_progress + (delta * work_rate) / maxf(0.5, target_b.construction_time))
-		if target_b.construction_progress >= 1.0:
-			_complete_building_construction(target_b)
+		if target_b.is_under_construction and target_b.is_construction_funded():
+			w.advance(delta, 1.0)
+			target_b.construction_progress = minf(1.0, target_b.construction_progress + (delta * work_rate) / maxf(0.5, target_b.construction_time))
+			if target_b.construction_progress >= 1.0:
+				_complete_building_construction(target_b)
+			return false
+		if target_b.is_upgrading and target_b.is_upgrade_funded():
+			w.advance(delta, 1.0)
+			target_b.upgrade_progress = minf(1.0, target_b.upgrade_progress + (delta * work_rate) / maxf(0.5, target_b.upgrade_time))
+			if target_b.upgrade_progress >= 1.0:
+				_complete_building_upgrade(target_b)
+			return false
+		_send_builder_home(w)
 		return false
 
 	var current_cell := grid.world_to_cell(w.world_pos)
@@ -2587,7 +2711,11 @@ func _tick_builder_worker(w: WorkerAgent, delta: float) -> bool:
 		return false
 
 	if w.state == WorkerAgent.State.TO_TARGET:
-		if target_b != null and target_b.is_under_construction and not target_b.is_paused:
+		var can_work := target_b != null and not target_b.is_paused and (
+			(target_b.is_under_construction and target_b.is_construction_funded())
+			or (target_b.is_upgrading and target_b.is_upgrade_funded())
+		)
+		if can_work:
 			w.state = WorkerAgent.State.BUILDING
 			var to_center := target_b.get_world_center() - w.world_pos
 			if to_center.length_squared() > 0.01:
@@ -2598,6 +2726,26 @@ func _tick_builder_worker(w: WorkerAgent, delta: float) -> bool:
 
 	# State.RETURNING completed -> return to idle population pool.
 	return true
+
+
+func _complete_building_upgrade(b: BuildingInstance) -> void:
+	if not b.is_upgrading:
+		return
+	var target_data := registry.get_building(b.upgrade_target_id)
+	b.is_upgrading = false
+	b.upgrade_target_id = &""
+	b.upgrade_cost.clear()
+	b.upgrade_paid.clear()
+	b.upgrade_progress = 0.0
+	_recall_builders_for_site(b.id)
+	if target_data != null:
+		b.upgrade_in_place(target_data)
+	sim_index.mark_buildings_changed()
+	sim_index.mark_workers_dirty()
+	_status_dirty = true
+	building_upgraded.emit(b)
+	economy_changed.emit()
+	map_changed.emit()
 
 
 func _complete_building_construction(site: BuildingInstance) -> void:
@@ -2663,6 +2811,21 @@ func _handle_worker_delivery(w: WorkerAgent) -> void:
 				economy_changed.emit()
 			if surplus_c > 0:
 				_refund_surplus_delivery(w.carried_resource_id, surplus_c, home_b)
+		elif target_b.needs_upgrade_item(w.carried_resource_id):
+			target_b.delivery_flash_timer = 0.25
+			var accepted_u := target_b.deliver_upgrade_material(w.carried_resource_id, qty)
+			var rem_u := qty - accepted_u
+			if accepted_u > 0:
+				resource_delivered.emit(w.carried_resource_id, w.world_pos, target_b.data.category)
+				if target_b.is_upgrade_funded():
+					sim_index.mark_consumers_changed()
+					_status_dirty = true
+				economy_changed.emit()
+			if rem_u > 0:
+				if target_b.data.category == BuildingData.Category.STORAGE or target_b.get_active_inputs().has(w.carried_resource_id):
+					target_b.add_input(w.carried_resource_id, rem_u)
+				else:
+					_refund_surplus_delivery(w.carried_resource_id, rem_u, home_b)
 		elif target_b.data.category == BuildingData.Category.RESEARCH:
 			target_b.delivery_flash_timer = 0.25
 			var accepted_r := _deliver_to_research_building(target_b, w.carried_resource_id, qty, home_b)
