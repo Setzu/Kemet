@@ -2,6 +2,14 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.4] — Codex / Wiki Interactif des Ressources et Bâtiments
+- **Refonte de la fenêtre Ressources en Codex hyperlié** (`scripts/ui/resource_inventory_panel.gd`, `scripts/ui/hud_controller.gd`) :
+  - Cliquer sur n'importe quelle ressource dans la fenêtre **Ressources** (`I`) — ou directement sur une pastille favorite dans la barre supérieure du HUD — ouvre sa fiche **Codex** détaillée sur le panneau droit.
+  - **Fiche Ressource** : statistiques temps réel (stock, transit, prod/min, cons/min), sources naturelles et gisements, ateliers & recettes alternatives productrices, offres de commerce extérieur, ateliers consommateurs, bâtiments qui l'utilisent en construction/amélioration, technologies et monuments.
+  - **Fiche Bâtiment** : illustration, catégorie, empreinte, règle de placement, technologie requise, coût de construction, amélioration T2, toutes ses recettes (ingrédients et sorties cliquables), capacité d'habitation/recherche/défense et étapes monumentales.
+  - **Navigation hyperliée complète** : chaque ressource et chaque bâtiment affiché est cliquable, avec bouton **« ← Retour »** pour remonter l'historique de navigation.
+- **Tests (`tests/run_tests.gd`)** : ajout de `test_resource_codex_wiki_navigation` (**55/55 tests verts**).
+
 ## [0.9.3] — Confort de déplacement : Squeak Through, Corner Sliding & Fondations traversables
 - **Collisions fluides du personnage** (`scripts/player.gd`) :
   - **Squeak Through** : marge de collision de `13 px` par bord sur les bâtiments non monumentaux (dégageant un passage de `26 px` entre deux bâtiments collés pour un personnage de `20 px` de diamètre, tout en gardant le cœur des bâtiments, les monuments et le Nil strictement infranchissables).

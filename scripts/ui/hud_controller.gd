@@ -300,6 +300,13 @@ func is_resources_open() -> bool:
 	return _resources_backdrop != null and _resources_backdrop.visible
 
 
+func open_resource_wiki(item_id: StringName) -> void:
+	if item_id == &"" or _resources_panel == null:
+		return
+	set_resources_open(true)
+	_resources_panel.open_item_wiki(item_id, false)
+
+
 func set_resources_open(open: bool) -> void:
 	if open != is_resources_open():
 		UiAudio.play(&"open" if open else &"close")
@@ -763,7 +770,13 @@ func refresh_economy_and_locks() -> void:
 			var cell := HBoxContainer.new()
 			cell.add_theme_constant_override("separation", 5)
 			cell.mouse_filter = Control.MOUSE_FILTER_STOP
-			cell.tooltip_text = "%s (Favori)\nEn stock : %d\nDébit : ~%.1f / min (cap. %.1f / min)\nCliquez sur « Ressources » pour gérer vos favoris." % [item_data.display_name, qty, rate_pm, nom_pm]
+			cell.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			cell.tooltip_text = "%s (Favori)\nEn stock : %d\nDébit : ~%.1f / min (cap. %.1f / min)\nCliquez pour ouvrir sa fiche Codex." % [item_data.display_name, qty, rate_pm, nom_pm]
+			var cap_pill_iid := item_id
+			cell.gui_input.connect(func(ev: InputEvent) -> void:
+				if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+					open_resource_wiki(cap_pill_iid)
+			)
 
 			var ic := TextureRect.new()
 			ic.texture = _get_item_icon(item_data, 20)

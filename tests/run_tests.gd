@@ -230,6 +230,7 @@ func _run_all_tests() -> void:
 	await test_phases12_to_15_long_run_notifications_and_benchmarks()
 	await test_building_relocation_preserves_state_and_blocks_monuments()
 	await test_player_squeak_through_corner_slide_and_foundations()
+	await test_resource_codex_wiki_navigation()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2416,6 +2417,31 @@ func test_player_squeak_through_corner_slide_and_foundations() -> void:
 	_assert(player.global_position.x > start_x, "Corner sliding must nudge off-center player smoothly toward the gap between buildings")
 
 	player.queue_free()
+	await process_frame
+
+
+func test_resource_codex_wiki_navigation() -> void:
+	var sim := _new_sim(1337)
+	var panel := preload("res://scripts/ui/resource_inventory_panel.gd").new()
+	root.add_child(panel)
+	panel.bind(sim, sim.registry, Callable())
+	await process_frame
+
+	# 1. Open Brick resource wiki page
+	panel.open_item_wiki(DataRegistry.ITEM_BRICK)
+	_assert(panel._wiki_panel.visible and panel._current_wiki_entry["kind"] == &"item" and panel._current_wiki_entry["id"] == DataRegistry.ITEM_BRICK, "Opening Brick wiki must show item detail pane")
+	_assert(panel._wiki_content_vbox.get_child_count() >= 6, "Brick wiki page must populate production, usage, construction, and monument sections")
+
+	# 2. Navigate to Brick Workshop building wiki page -> history should allow Back!
+	panel.open_building_wiki(DataRegistry.BUILDING_BRICK_WORKSHOP)
+	_assert(panel._current_wiki_entry["kind"] == &"building" and panel._current_wiki_entry["id"] == DataRegistry.BUILDING_BRICK_WORKSHOP, "Clicking building link must navigate to Building Codex page")
+	_assert(panel._wiki_history.size() == 1 and not panel._wiki_back_btn.disabled, "Wiki navigation must record history and enable Back button")
+
+	# 3. Navigate Back -> returns to Brick resource page cleanly
+	_assert(panel.navigate_wiki_back(), "Navigating Back in Codex must succeed")
+	_assert(panel._current_wiki_entry["kind"] == &"item" and panel._current_wiki_entry["id"] == DataRegistry.ITEM_BRICK, "Back navigation must restore previous Brick resource page")
+
+	panel.queue_free()
 	await process_frame
 
 
