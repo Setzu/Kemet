@@ -231,6 +231,7 @@ func _run_all_tests() -> void:
 	await test_building_relocation_preserves_state_and_blocks_monuments()
 	await test_player_squeak_through_corner_slide_and_foundations()
 	await test_resource_codex_wiki_navigation()
+	await test_fair_consumer_balancing_and_port_trade_inspector()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2442,6 +2443,56 @@ func test_resource_codex_wiki_navigation() -> void:
 	_assert(panel._current_wiki_entry["kind"] == &"item" and panel._current_wiki_entry["id"] == DataRegistry.ITEM_BRICK, "Back navigation must restore previous Brick resource page")
 
 	panel.queue_free()
+	await process_frame
+
+
+func test_fair_consumer_balancing_and_port_trade_inspector() -> void:
+	# 1. Anti-starvation fair balancing: a closer Brick Workshop must NOT starve a farther Tablet Workshop for Clay!
+	var sim := _new_sim(1337)
+	sim.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
+	var base := sim.get_monument_building().origin + Vector2i(6, -6)
+	sim.sector_manager.reveal_circle(base + Vector2i(8, 2), 14.0)
+	_prepare_pad(sim, base, Vector2i(18, 8))
+	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
+	var ws_near := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(4, 0), false, false, true)
+	var ws_far := sim.place_building(DataRegistry.BUILDING_TABLET_WORKSHOP, base + Vector2i(11, 0), false, false, true)
+	_assert(wh != null and ws_near != null and ws_far != null, "Warehouse, near Brick Workshop, and far Tablet Workshop must place")
+	# Straight horizontal road at y=2 touching wh (x=0..1,y=1), ws_near (x=4..5,y=1), and ws_far (x=11..12,y=1)
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(12, 2), WorldGrid.ROAD_DIRT, false)
+	sim.tick(0.05)
+	_assert(wh.road_connected and ws_near.road_connected and ws_far.road_connected, "All three test buildings must be road-connected")
+
+	# Give warehouse 6 clay (and no water/scrolls so both workshops keep their clay in input buffers)
+	wh.add_input(DataRegistry.ITEM_CLAY, 6)
+	for _i in range(400):
+		sim.tick(0.1)
+		if wh.get_input_count(DataRegistry.ITEM_CLAY) == 0 and sim.workers.is_empty():
+			break
+	_assert(ws_near.get_input_count(DataRegistry.ITEM_CLAY) >= 2 and ws_far.get_input_count(DataRegistry.ITEM_CLAY) >= 2,
+		"Anti-starvation balancing must feed BOTH near (%d) and far (%d) consumers fairly instead of starving the far one" % [
+			ws_near.get_input_count(DataRegistry.ITEM_CLAY),
+			ws_far.get_input_count(DataRegistry.ITEM_CLAY),
+		])
+
+	# 2. River Port & Trading Post Inspector controls populate cleanly in live Main scene
+	var main_s: Main = preload("res://scenes/main.tscn").instantiate() as Main
+	root.add_child(main_s)
+	await process_frame
+	main_s.simulation.unlocked_techs[&"carpentry"] = true
+	main_s.simulation.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
+	var mbase := main_s.simulation.get_monument_building().origin + Vector2i(6, -6)
+	_prepare_pad(main_s.simulation, mbase, Vector2i(14, 12))
+	for y in range(10):
+		main_s.simulation.grid.set_terrain(mbase + Vector2i(3, y), WorldGrid.TERRAIN_WATER)
+	var p1 := main_s.simulation.place_building(DataRegistry.BUILDING_RIVER_PORT, mbase + Vector2i(4, 0), false, false, true)
+	var p2 := main_s.simulation.place_building(DataRegistry.BUILDING_RIVER_PORT, mbase + Vector2i(4, 6), false, false, true)
+	var tp := main_s.simulation.place_building(DataRegistry.BUILDING_TRADING_POST, mbase + Vector2i(8, 0), false, false, true)
+	_assert(p1 != null and p2 != null and tp != null, "River Ports and Trading Post must place in Main scene")
+	main_s.select_building(p1.id)
+	_assert(main_s.hud._insp_special_vbox.visible and main_s.hud._insp_special_vbox.get_child_count() >= 2, "River Port inspector must display river route controls")
+	main_s.select_building(tp.id)
+	_assert(main_s.hud._insp_special_vbox.visible and main_s.hud._insp_special_vbox.get_child_count() >= 2, "Trading Post inspector must display trade contract controls")
+	main_s.queue_free()
 	await process_frame
 
 

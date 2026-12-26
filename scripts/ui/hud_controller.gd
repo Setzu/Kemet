@@ -177,6 +177,7 @@ var _insp_actions_section: VBoxContainer
 var _insp_cart_btn: Button
 var _insp_upgrade_btn: Button
 var _insp_upgrade_cost_label: Label
+var _insp_special_vbox: VBoxContainer
 var _insp_quick_hbox: HBoxContainer
 var _insp_duplicate_btn: Button
 var _insp_relocate_btn: Button
@@ -1470,6 +1471,8 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 	if _insp_logistics_section != null and _insp_logistics_section.has_method("sync_building"):
 		_insp_logistics_section.sync_building(_simulation, registry, b)
 
+	_refresh_inspector_special_controls(b, registry)
+
 	# Actions section: Cart toggle + Tier-2 workshop upgrade.
 	var carts_unlocked := bool(snapshot.get("carts_unlocked", false))
 	var show_cart := carts_unlocked and cap_w > 0
@@ -1555,6 +1558,202 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 			var rec_dict := _simulation.get_building_dismantle_recovery(b) if _simulation != null else {}
 			var refund_str := _simulation.format_cost_fr(rec_dict) if _simulation != null else ""
 			_insp_delete_btn.tooltip_text = "Démanteler ce bâtiment (récupération physique au sol : %s)." % refund_str
+
+
+func _refresh_inspector_special_controls(b: BuildingInstance, registry: DataRegistry) -> void:
+	if _insp_special_vbox == null or _simulation == null or b == null or b.is_under_construction:
+		if _insp_special_vbox != null:
+			_insp_special_vbox.visible = false
+		return
+	for c in _insp_special_vbox.get_children():
+		c.queue_free()
+
+	var bid_type := b.data.id
+	if bid_type == DataRegistry.BUILDING_RIVER_PORT and _simulation.river_logistics != null:
+		_insp_special_vbox.visible = true
+		var rl := _simulation.river_logistics
+		var hdr := Label.new()
+		hdr.text = "Navigation fluviale (%d livrés)" % rl.total_cargo_shipped
+		hdr.add_theme_font_size_override("font_size", 11)
+		hdr.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+		_insp_special_vbox.add_child(hdr)
+
+		# Existing routes from/to this port
+		var has_out_route := false
+		for rid in rl.routes:
+			var r: Dictionary = rl.routes[rid]
+			var orig_id := int(r["origin_port_id"])
+			var dst_id := int(r["dest_port_id"])
+			if orig_id != b.id and dst_id != b.id:
+				continue
+			var rrow := HBoxContainer.new()
+			rrow.add_theme_constant_override("separation", 4)
+			var boat_cnt := 0
+			for btid in rl.boats:
+				if int(rl.boats[btid]["route_id"]) == int(rid):
+					boat_cnt += 1
+			var rlbl := Label.new()
+			rlbl.text = "⛵ Ligne #%d : Port #%d → Port #%d (%d nav.)" % [int(rid), orig_id, dst_id, boat_cnt]
+			rlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rlbl.add_theme_font_size_override("font_size", 10)
+			rlbl.add_theme_color_override("font_color", KemetTheme.TURQUOISE)
+			rrow.add_child(rlbl)
+			var del_r := Button.new()
+			del_r.text = "✕"
+			del_r.focus_mode = Control.FOCUS_NONE
+			del_r.custom_minimum_size = Vector2(22, 22)
+			var cap_rid := int(rid)
+			del_r.pressed.connect(func() -> void:
+				rl.remove_route(_simulation, cap_rid)
+				_refresh_inspector_special_controls(b, registry)
+			)
+			rrow.add_child(del_r)
+			_insp_special_vbox.add_child(rrow)
+
+			if orig_id == b.id:
+				has_out_route = true
+				var b_hb := HBoxContainer.new()
+				b_hb.add_theme_constant_override("separation", 4)
+				for bkind in [&"skiff", &"cargo_boat", &"barge"]:
+					var bdef: Dictionary = rl.BOAT_DEFS[bkind]
+					var chk := rl.can_build_boat(_simulation, b.id, bkind, int(rid))
+					var bbtn := Button.new()
+					bbtn.text = "+ %s" % str(bdef["name_fr"]).split(" ")[0]
+					bbtn.disabled = not bool(chk["ok"])
+					bbtn.tooltip_text = "%s (cap. %d) — Coût : %s%s" % [
+						str(bdef["name_fr"]),
+						int(bdef["capacity"]),
+						_simulation.format_cost_fr(bdef["cost"]),
+						"" if bool(chk["ok"]) else "\n" + str(chk["reason_fr"]),
+					]
+					bbtn.focus_mode = Control.FOCUS_NONE
+					bbtn.add_theme_font_size_override("font_size", 10)
+					var cap_bk: StringName = bkind
+					bbtn.pressed.connect(func() -> void:
+						if rl.build_boat(_simulation, b.id, cap_bk, cap_rid) > 0:
+							show_toast("%s armé sur la ligne #%d !" % [str(bdef["name_fr"]), cap_rid], 2.2)
+							_refresh_inspector_special_controls(b, registry)
+					)
+					b_hb.add_child(bbtn)
+				_insp_special_vbox.add_child(b_hb)
+
+		# Create new route to any other operational River Port
+		var other_ports: Array[int] = []
+		for other_id in _simulation.buildings:
+			var ob: BuildingInstance = _simulation.buildings[other_id]
+			if ob.id != b.id and ob.data.id == DataRegistry.BUILDING_RIVER_PORT and not ob.is_under_construction:
+				other_ports.append(ob.id)
+		if other_ports.is_empty():
+			var h_no := Label.new()
+			h_no.text = "Construisez un 2e Port fluvial sur le Nil pour ouvrir une ligne."
+			h_no.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			h_no.add_theme_font_size_override("font_size", 10)
+			h_no.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+			_insp_special_vbox.add_child(h_no)
+		elif not has_out_route:
+			for op_id in other_ports:
+				var mk_btn := Button.new()
+				mk_btn.text = "+ Créer ligne fluviale → Port #%d" % op_id
+				mk_btn.focus_mode = Control.FOCUS_NONE
+				mk_btn.add_theme_font_size_override("font_size", 10)
+				var cap_dst := op_id
+				mk_btn.pressed.connect(func() -> void:
+					var new_rid := rl.create_route(_simulation, b.id, cap_dst, [], 1)
+					if new_rid > 0:
+						show_toast("Ligne fluviale #%d créée vers Port #%d !" % [new_rid, cap_dst], 2.2)
+						_refresh_inspector_special_controls(b, registry)
+				)
+				_insp_special_vbox.add_child(mk_btn)
+
+	elif bid_type == DataRegistry.BUILDING_SHIPYARD and _simulation.river_logistics != null:
+		_insp_special_vbox.visible = true
+		var rl := _simulation.river_logistics
+		var hdr := Label.new()
+		hdr.text = "Armement naval (%d navires actifs)" % rl.boats.size()
+		hdr.add_theme_font_size_override("font_size", 11)
+		hdr.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+		_insp_special_vbox.add_child(hdr)
+		if rl.routes.is_empty():
+			var h_no := Label.new()
+			h_no.text = "Créez d'abord une ligne fluviale depuis un Port fluvial."
+			h_no.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			h_no.add_theme_font_size_override("font_size", 10)
+			h_no.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+			_insp_special_vbox.add_child(h_no)
+		else:
+			var first_rid: int = int(rl.routes.keys()[0])
+			var b_hb := HBoxContainer.new()
+			b_hb.add_theme_constant_override("separation", 4)
+			for bkind in [&"skiff", &"cargo_boat", &"barge"]:
+				var bdef: Dictionary = rl.BOAT_DEFS[bkind]
+				var chk := rl.can_build_boat(_simulation, b.id, bkind, first_rid)
+				var bbtn := Button.new()
+				bbtn.text = "+ %s" % str(bdef["name_fr"]).split(" ")[0]
+				bbtn.disabled = not bool(chk["ok"])
+				bbtn.tooltip_text = "%s (cap. %d) — Coût : %s" % [str(bdef["name_fr"]), int(bdef["capacity"]), _simulation.format_cost_fr(bdef["cost"])]
+				bbtn.focus_mode = Control.FOCUS_NONE
+				bbtn.add_theme_font_size_override("font_size", 10)
+				var cap_bk: StringName = bkind
+				bbtn.pressed.connect(func() -> void:
+					if rl.build_boat(_simulation, b.id, cap_bk, first_rid) > 0:
+						show_toast("%s construit et affecté à la ligne #%d !" % [str(bdef["name_fr"]), first_rid], 2.2)
+						_refresh_inspector_special_controls(b, registry)
+				)
+				b_hb.add_child(bbtn)
+			_insp_special_vbox.add_child(b_hb)
+
+	elif bid_type == DataRegistry.BUILDING_TRADING_POST and _simulation.trade != null:
+		_insp_special_vbox.visible = true
+		var tr := _simulation.trade
+		var hdr := Label.new()
+		hdr.text = "Contrats commerciaux (%d échanges)" % tr.total_exchanges
+		hdr.add_theme_font_size_override("font_size", 11)
+		hdr.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+		_insp_special_vbox.add_child(hdr)
+		for cid in tr.contracts:
+			var c: Dictionary = tr.contracts[cid]
+			if int(c["post_id"]) != b.id:
+				continue
+			var off: Dictionary = tr.TRADE_OFFERS.get(c["offer_id"], {})
+			if off.is_empty():
+				continue
+			var crow := HBoxContainer.new()
+			crow.add_theme_constant_override("separation", 4)
+			var clbl := Label.new()
+			clbl.text = "🐪 %s : %d %s → %d %s" % [
+				str(off["partner_fr"]),
+				int(off["export_qty"]),
+				registry.get_item_display_name(off["export_item"]),
+				int(off["import_qty"]),
+				registry.get_item_display_name(off["import_item"]),
+			]
+			clbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			clbl.add_theme_font_size_override("font_size", 10)
+			clbl.add_theme_color_override("font_color", KemetTheme.TURQUOISE)
+			crow.add_child(clbl)
+			var del_c := Button.new()
+			del_c.text = "✕"
+			del_c.focus_mode = Control.FOCUS_NONE
+			del_c.custom_minimum_size = Vector2(22, 22)
+			var cap_cid := int(cid)
+			del_c.pressed.connect(func() -> void:
+				tr.remove_contract(_simulation, cap_cid)
+				_refresh_inspector_special_controls(b, registry)
+			)
+			crow.add_child(del_c)
+			_insp_special_vbox.add_child(crow)
+		var open_tr_btn := Button.new()
+		open_tr_btn.text = "+ Gérer les offres (Commandes & Commerce)"
+		open_tr_btn.focus_mode = Control.FOCUS_NONE
+		open_tr_btn.add_theme_font_size_override("font_size", 10)
+		open_tr_btn.pressed.connect(func() -> void:
+			set_economy_open(true)
+			if _economy_panel != null and _economy_panel.has_method("set_active_tab"):
+				_economy_panel.set_active_tab(4)
+		)
+		_insp_special_vbox.add_child(open_tr_btn)
+	else:
+		_insp_special_vbox.visible = false
 
 
 func _format_recipe_fr(b_data: BuildingData, registry: DataRegistry) -> String:
@@ -2709,6 +2908,11 @@ func _build_inspector_panel(root: Control) -> void:
 	_insp_upgrade_cost_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_insp_upgrade_cost_label.add_theme_font_size_override("font_size", 11)
 	_insp_actions_section.add_child(_insp_upgrade_cost_label)
+
+	_insp_special_vbox = VBoxContainer.new()
+	_insp_special_vbox.visible = false
+	_insp_special_vbox.add_theme_constant_override("separation", 4)
+	outer_vbox.add_child(_insp_special_vbox)
 
 	_insp_quick_hbox = HBoxContainer.new()
 	_insp_quick_hbox.visible = false

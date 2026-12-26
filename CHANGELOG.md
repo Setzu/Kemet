@@ -2,6 +2,11 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.6] — Équilibrage anti-famine des chaînes parallèles & Inspecteurs Ports / Chantier naval / Comptoir
+- **Logistique équitable anti-famine (`SimulationEngine`)** : revalorisation du poids du niveau de stock interne (`load * 95`) et bonus de priorité naturelle (`-320` si stock vide, `-120` si 1 unité) entre consommateurs de même priorité, empêchant un atelier proche d'affamer une chaîne parallèle plus éloignée (ex. Argile entre Briqueterie et Atelier de tablettes).
+- **Inspecteurs dédiés (`HudController`)** : ajout de contrôles interactifs directement dans l'inspecteur des **Ports fluviaux** (créer/supprimer des lignes fluviales, armer Barque/Cargo/Barge avec coût et état en direct), du **Chantier naval** (armer des navires sur les lignes actives) et du **Comptoir commercial** (contrats actifs et accès rapide aux offres étrangères).
+- **Tests (`tests/run_tests.gd`)** : ajout de `test_fair_consumer_balancing_and_port_trade_inspector` (**56/56 tests verts**).
+
 ## [0.9.5] — Suppression de la mécanique de défrichage et des obstacles de décor
 - **Génération & Sauvegardes (`WorldGenerator`, `SaveManager`)** : suppression complète de la génération des obstacles à défricher (palmiers, rochers, broussailles, ossements, débris) sur la carte ; les anciennes sauvegardes contenant des entrées `decor` sont chargées proprement sans les restaurer.
 - **Interface & Contrôles (`HudController`, `Main`, `WorldRenderer`)** : retrait du bouton **« Défricher »** dans la barre d'outils, du raccourci `C`, de la ligne dédiée dans l'aide (`F1`) et des infobulles de défrichage.

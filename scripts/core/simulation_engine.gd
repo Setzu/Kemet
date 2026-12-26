@@ -3793,7 +3793,12 @@ func _find_best_delivery_target(source_b: BuildingInstance, item_id: StringName)
 			score += WAREHOUSE_ROUTE_PENALTY
 		else:
 			var load := (candidate.get_construction_delivered(item_id) if candidate.is_under_construction else candidate.get_input_count(item_id)) + candidate.get_reserved_count(item_id)
-			score += load * 26
+			# Anti-starvation fair balancing: empty consumers at the same priority get fed before closer full-buffer workshops!
+			score += load * 120
+			if load == 0:
+				score -= 450
+			elif load == 1:
+				score -= 180
 
 		if score < best_score:
 			best_score = score
