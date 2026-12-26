@@ -2,6 +2,11 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.5] — Suppression de la mécanique de défrichage et des obstacles de décor
+- **Génération & Sauvegardes (`WorldGenerator`, `SaveManager`)** : suppression complète de la génération des obstacles à défricher (palmiers, rochers, broussailles, ossements, débris) sur la carte ; les anciennes sauvegardes contenant des entrées `decor` sont chargées proprement sans les restaurer.
+- **Interface & Contrôles (`HudController`, `Main`, `WorldRenderer`)** : retrait du bouton **« Défricher »** dans la barre d'outils, du raccourci `C`, de la ligne dédiée dans l'aide (`F1`) et des infobulles de défrichage.
+- **Tests (`tests/run_tests.gd`)** : `test_terrain_clutter_and_clearing()` mis à jour pour garantir 0 obstacle à défricher à la génération et au chargement (**55/55 tests verts**).
+
 ## [0.9.4] — Codex / Wiki Interactif des Ressources et Bâtiments
 - **Refonte de la fenêtre Ressources en Codex hyperlié** (`scripts/ui/resource_inventory_panel.gd`, `scripts/ui/hud_controller.gd`) :
   - Cliquer sur n'importe quelle ressource dans la fenêtre **Ressources** (`I`) — ou directement sur une pastille favorite dans la barre supérieure du HUD — ouvre sa fiche **Codex** détaillée sur le panneau droit.

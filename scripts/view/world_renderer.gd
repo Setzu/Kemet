@@ -2903,22 +2903,6 @@ func _draw_tool_preview() -> void:
 				var cell_rect := Rect2(grid.cell_to_world_origin(preview_cell), Vector2(ts, ts))
 				draw_rect(cell_rect.grow(-2.0), Color(0.98, 0.86, 0.42, 0.65), false, 2.0)
 				_draw_preview_badge(cell_rect.get_center() + Vector2(0, 44), "%s : %d / %d" % [dep_name, rem, max_a], false)
-			elif grid.has_decor(preview_cell):
-				var cell_rect := Rect2(grid.cell_to_world_origin(preview_cell), Vector2(ts, ts))
-				var obs_name := WorldGrid.get_decor_display_name_fr(grid.get_decor_kind(preview_cell))
-				_draw_preview_badge(cell_rect.get_center() + Vector2(0, 44), "%s (Défricher : C)" % obs_name, false)
-		return
-
-	if preview_tool == &"clear":
-		var cell_rect := Rect2(grid.cell_to_world_origin(preview_cell), Vector2(ts, ts))
-		var fill_c := Color(0.28, 0.78, 0.36, 0.32) if preview_valid else Color(0.75, 0.65, 0.45, 0.14)
-		var border_c := Color(0.32, 0.90, 0.44, 0.95) if preview_valid else Color(0.84, 0.72, 0.48, 0.65)
-		draw_rect(cell_rect, fill_c)
-		draw_rect(cell_rect, border_c, false, 2.6)
-		if preview_valid and not preview_cost_fr.is_empty():
-			_draw_preview_badge(cell_rect.get_center() + Vector2(0, 44), preview_cost_fr, false)
-		elif not preview_valid and not preview_reason_fr.is_empty():
-			_draw_preview_badge(cell_rect.get_center() + Vector2(0, 44), preview_reason_fr, true)
 		return
 
 	if preview_tool == &"erase":

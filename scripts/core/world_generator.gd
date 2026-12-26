@@ -490,46 +490,6 @@ func _is_water_cell(x: int, y: int, local_oases: Array[Dictionary]) -> bool:
 	return false
 
 
-func _maybe_place_decor(cell: Vector2i, x: int, y: int, local_oases: Array[Dictionary], grid: WorldGrid) -> void:
-	# Deterministic per-cell hash in [0, 1)
-	var h := int((x * 374761393 + y * 668265263 + world_seed * 1442695041) & 0x7FFFFFFF)
-	var r := float(h % 10000) / 10000.0
-
-	var east_bank := _get_nile_east_bank(y)
-	var dist_nile := float(x) - east_bank
-	var near_oasis := false
-	for oa in local_oases:
-		var oc: Vector2 = oa["center"]
-		if Vector2(float(x) + 0.5, float(y) + 0.5).distance_to(oc) <= maxf(float(oa["rx"]), float(oa["ry"])) + 4.5:
-			near_oasis = true
-			break
-
-	var rock_n := _noise_rock.get_noise_2d(float(x), float(y))
-	var veg_n := _noise_decor.get_noise_2d(float(x), float(y))
-	var variant := h % 4
-	var ox := float(((h >> 4) % 15) - 7)
-	var oy := float(((h >> 8) % 15) - 7)
-	var sc := 0.82 + float((h >> 12) % 36) / 100.0
-
-	# 1. Lush Palms & Scrub along Nile floodplain & Desert Oases
-	if near_oasis or (dist_nile > 0.8 and dist_nile < 7.5):
-		if veg_n > 0.14 and r < 0.24:
-			grid.set_decor(cell, &"palm", variant, sc, Vector2(ox, oy))
-			return
-		if veg_n > 0.02 and r < 0.10:
-			grid.set_decor(cell, &"scrub", variant, sc * 0.9, Vector2(ox, oy))
-			return
-
-	# 2. Rocky Plateaus: Boulders & Sandstone Rocks clustered naturally
-	if rock_n > 0.26:
-		if r < 0.15:
-			grid.set_decor(cell, &"dune_boulder" if (h % 2 == 0) else &"rock", variant, sc, Vector2(ox, oy))
-			return
-
-	# 3. Open Desert Plains: Sparse Ruins, Bones, and occasional Desert Scrub (keeps space buildable!)
-	if veg_n > 0.34 and r < 0.032:
-		grid.set_decor(cell, &"scrub", variant, sc * 0.85, Vector2(ox, oy))
-	elif r < 0.008:
-		grid.set_decor(cell, &"ruins", variant, sc, Vector2(ox, oy))
-	elif r < 0.013:
-		grid.set_decor(cell, &"bones", variant, sc * 0.9, Vector2(ox, oy))
+func _maybe_place_decor(_cell: Vector2i, _x: int, _y: int, _local_oases: Array[Dictionary], _grid: WorldGrid) -> void:
+	# Clearing mechanic & clearable decor elements removed: desert terrain stays cleanly buildable.
+	return

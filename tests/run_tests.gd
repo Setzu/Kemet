@@ -2447,29 +2447,15 @@ func test_resource_codex_wiki_navigation() -> void:
 
 func test_terrain_clutter_and_clearing() -> void:
 	var sim := _new_sim(1337)
-	# Ensure a few chunks are generated so decor exists both discovered and veiled.
 	sim.world_gen.ensure_chunks_in_radius(sim.world_gen.spawn_cell, 32.0, sim.grid)
+	_assert(sim.grid.decor.is_empty(), "Procedural world must generate zero clearable decor obstacles")
 
-	var disc_decor := Vector2i(-1, -1)
-	var veiled_decor := Vector2i(-1, -1)
-	for cell_key in sim.grid.decor:
-		var c: Vector2i = cell_key
-		if sim.sector_manager.is_cell_discovered(c):
-			if disc_decor == Vector2i(-1, -1):
-				disc_decor = c
-		else:
-			if veiled_decor == Vector2i(-1, -1):
-				veiled_decor = c
-
-	_assert(disc_decor != Vector2i(-1, -1), "Discovered area must contain at least one natural obstacle")
-	_assert(not bool(sim.can_place_road(disc_decor, WorldGrid.ROAD_DIRT)["ok"]), "Road must be blocked by debris before clearing")
-	_assert(sim.clear_decor_at(disc_decor), "Clearing discovered debris must succeed")
-	_assert(not sim.grid.has_decor(disc_decor), "Cleared debris must be removed from grid")
-	_assert(not sim.clear_decor_at(disc_decor), "Clearing an empty sand cell must return false")
-	_assert(sim.place_road(disc_decor, WorldGrid.ROAD_DIRT, false), "Road must place cleanly after debris is cleared")
-
-	_assert(veiled_decor != Vector2i(-1, -1), "Veiled sectors must contain natural obstacles")
-	_assert(not sim.clear_decor_at(veiled_decor), "Clearing an obstacle inside veiled fog must be rejected")
+	# Legacy saves containing decor entries must load cleanly without restoring clearable obstacles
+	var saved := SaveManager.serialize_simulation(sim)
+	saved["decor"] = [{"x": sim.world_gen.spawn_cell.x + 2, "y": sim.world_gen.spawn_cell.y, "kind": "rock", "variant": 0, "scale": 1.0, "ox": 0.0, "oy": 0.0}]
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Legacy save with decor must still deserialize cleanly")
+	_assert(rel.grid.decor.is_empty(), "Deserialized legacy save must skip removed clearable decor obstacles")
 
 
 func test_wild_resources() -> void:

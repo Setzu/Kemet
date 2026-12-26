@@ -271,15 +271,7 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			var def_res := sim.balance.get_deposit_tile_reserve(dep_id)
 			new_grid.set_deposit(dep_cell, dep_id, def_res, def_res)
 
-	for entry in data.get("decor", []):
-		var d: Dictionary = entry
-		new_grid.set_decor(
-			Vector2i(int(d["x"]), int(d["y"])),
-			StringName(str(d["kind"])),
-			int(d["variant"]),
-			float(d["scale"]),
-			Vector2(float(d["ox"]), float(d["oy"]))
-		)
+	# Legacy clearable decor entries are intentionally skipped (clearing mechanic removed).
 
 	for entry in data.get("roads", []):
 		new_grid.set_road(Vector2i(int(entry[0]), int(entry[1])), StringName(str(entry[2])))

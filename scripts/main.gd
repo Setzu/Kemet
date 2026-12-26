@@ -410,9 +410,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		if ke.keycode == KEY_P:
 			apply_pipette_at_cell(_get_mouse_grid_cell())
 			return
-		if ke.keycode == KEY_C:
-			_set_tool(HudController.TOOL_CLEAR)
-			return
 		if ke.keycode == KEY_TAB:
 			hud.cycle_dock_category()
 			return
@@ -968,10 +965,6 @@ func _apply_primary_tool_at(cell: Vector2i) -> void:
 		return
 	if _active_tool == HudController.TOOL_ROYAL_ROAD:
 		simulation.place_road(cell, WorldGrid.ROAD_ROYAL)
-		return
-	if _active_tool == HudController.TOOL_CLEAR:
-		if simulation.clear_decor_at(cell):
-			has_unsaved_changes = true
 		return
 	if _active_tool == HudController.TOOL_ERASE:
 		_request_erase_at_cell(cell, true)

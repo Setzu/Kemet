@@ -594,9 +594,6 @@ func _rebuild_toolbar() -> void:
 	_register_tool_btn(_row2_hbox, TOOL_SELECT, "Sélection", "Sélection", "Cliquez sur un bâtiment pour l'inspecter (Échap).", &"select", {}, &"", "1")
 	ordered_tool_ids.insert(0, TOOL_SELECT)
 
-	_register_tool_btn(_row2_hbox, TOOL_CLEAR, "Défricher", "Défricher", "Enlève palmiers, rochers, broussailles et débris antiques.", &"clear", {}, &"", "C")
-	ordered_tool_ids.append(TOOL_CLEAR)
-
 	_register_tool_btn(_row2_hbox, TOOL_ERASE, "Supprimer", "Supprimer", "Outil dédié pour supprimer une route ou démanteler un bâtiment (X / 0 / Suppr).", &"erase", {}, &"", "0")
 	ordered_tool_ids.append(TOOL_ERASE)
 
@@ -2827,7 +2824,6 @@ func _build_help_modal(root: Control) -> void:
 		"• Caméra : Clic droit glissé (en mode Sélection), Clic molette glissé ou bouton de recentrage en bas à droite.",
 		"• Zoom : Molette de la souris (zoom centré sur votre curseur).",
 		"• Recentrer sur le Monument : touche H ou clic sur la barre du Monument en haut.",
-		"• Défricher : touche C (clic ou glisser pour enlever rochers, palmiers, broussailles et débris).",
 		"• Gisements : les ressources (sauf l'Eau du Nil) s'épuisent et libèrent ensuite un terrain constructible.",
 		"• Pause & Priorité : cliquez sur un bâtiment ou chantier pour le mettre en pause ou régler sa priorité (Basse / Normale / Haute).",
 		"• Population : votre camp royal fournit 10 ouvriers ; posez des Maisons d'ouvriers (+6, améliorables en Demeures d'artisans +14) reliées à une route pour agrandir votre main-d'œuvre.",
