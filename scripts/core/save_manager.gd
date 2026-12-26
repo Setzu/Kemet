@@ -2,7 +2,7 @@ class_name SaveManager
 extends RefCounted
 
 const DEFAULT_SAVE_PATH: String = "user://savegame.json"
-const SAVE_VERSION: int = 8
+const SAVE_VERSION: int = 9
 const LogisticsRouteScript := preload("res://scripts/core/systems/logistics_route.gd")
 
 
@@ -193,6 +193,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"world_gen": {
 			"seed": sim.world_seed,
 			"generated_chunks": gen_chunks,
+			"wild_resources": true,
 			"spawn_cell": [sim.world_gen.spawn_cell.x, sim.world_gen.spawn_cell.y] if sim.world_gen != null else [28, 80],
 			"mastaba_origin": [sim.world_gen.mastaba_origin.x, sim.world_gen.mastaba_origin.y] if sim.world_gen != null else [29, 78],
 		},
@@ -238,6 +239,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"salvage_piles": salvage_list,
 		"next_salvage_id": sim._next_salvage_id,
 		"prosperity": sim.prosperity.to_dict(),
+		"threats": sim.threats.to_dict(),
 	}
 
 
@@ -488,6 +490,13 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			max_s_id = maxi(max_s_id, sid)
 	sim._next_salvage_id = maxi(int(data.get("next_salvage_id", 1)), max_s_id + 1)
 
+	if sim.world_gen != null and not data.get("world_gen", {}).get("wild_resources", false):
+		var reserved := {}
+		for pile in sim.salvage_piles.values():
+			reserved[pile["cell"]] = true
+		for chunk in sim.world_gen.generated_chunks:
+			sim.world_gen.add_wild_resources(new_grid, chunk, reserved)
+
 	# Migrate any legacy abstract global_stock (from pre-v7 saves) into physical warehouses or salvage piles!
 	if not sim.global_stock.is_empty():
 		var legacy_leftover: Dictionary = {}
@@ -518,6 +527,11 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 		sim.prosperity.from_dict(data["prosperity"] as Dictionary)
 	else:
 		sim.prosperity.reset()
+
+	if data.has("threats") and typeof(data["threats"]) == TYPE_DICTIONARY:
+		sim.threats.from_dict(data["threats"] as Dictionary, new_grid)
+	else:
+		sim.threats.generate_procedural_camps(sim)
 
 	# Sync physical research building demands with active_research_id
 	sim._sync_research_buildings()

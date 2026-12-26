@@ -20,6 +20,15 @@ extends Resource
 @export var finished_building_recovery_ratio: float = 0.70
 @export var road_dismantle_recovery_ratio: float = 0.75
 
+# Phase 3 — Configurable Bandits & Automated Defense parameters.
+@export var bandit_camp_count: int = 6
+@export var bandit_min_distance_from_spawn: float = 30.0
+@export var bandit_raid_base_interval_sec: float = 90.0
+@export var bandit_raider_speed: float = 48.0
+@export var bandit_max_steal_qty: int = 3
+@export var defense_wear_per_skirmish: int = 1
+@export var expedition_equipment_cost: int = 3
+
 # Base workforce provided by the royal camp around the Monument before building houses.
 @export var starting_base_population: int = 10
 

@@ -11,6 +11,7 @@ enum InfoOverlay {
 	LOGISTICS_NETWORK = 6,
 	FERTILITY = 7,
 	NATURAL_RESOURCES = 8,
+	DEFENSE_COVERAGE = 9,
 }
 
 const SHADOW_COLOR := Color(0.28, 0.17, 0.08, 0.34)
@@ -35,11 +36,10 @@ var active_info_overlay: int = InfoOverlay.NONE
 
 
 func set_info_overlay(overlay_mode: int) -> void:
-	active_info_overlay = clampi(overlay_mode, InfoOverlay.NONE, InfoOverlay.NATURAL_RESOURCES)
+	active_info_overlay = clampi(overlay_mode, InfoOverlay.NONE, InfoOverlay.DEFENSE_COVERAGE)
 	queue_redraw()
 
-var _sand_texture: Texture2D = null
-var _nile_texture: Texture2D = null
+var _terrain := preload("res://scripts/view/terrain_layer.gd").new()
 var _fog_texture: ImageTexture = null
 var _fog_mask_image: Image = null
 var _fog_mask_tex: ImageTexture = null
@@ -55,10 +55,7 @@ var _ui_font: Font = null
 
 func _ready() -> void:
 	_ui_font = ThemeDB.fallback_font
-	_sand_texture = AssetLibrary.get_tile_texture(&"sand_tile")
-	if _sand_texture == null:
-		_sand_texture = _generate_desert_sand_texture(256)
-	_nile_texture = AssetLibrary.get_tile_texture(&"nile_water_tile")
+	add_child(_terrain)
 	_fog_texture = _generate_sand_fog_texture(256)
 
 
@@ -249,18 +246,18 @@ func _draw() -> void:
 		return
 
 	_vis_bounds = _get_visible_cell_bounds(3)
-	_draw_desert_background()
-	_draw_nile_river()
+	_terrain.refresh(simulation, _vis_bounds)
 	_draw_grid_overlay()
 	_draw_clay_deposits()
 	_draw_limestone_deposits()
 	_draw_reed_deposits()
 	_draw_ore_deposits()
-	_draw_roads()
+	_draw_wild_deposits()
 	_draw_salvage_piles()
 	_draw_shadows()
 	_draw_buildings()
 	_draw_workers()
+	_draw_bandits_and_expeditions()
 	_draw_decor()
 	_draw_sand_fog()
 	_draw_placement_hints()
@@ -301,105 +298,6 @@ func _is_cell_revealed_for_draw(cell: Vector2i) -> bool:
 		return true
 	var sc := simulation.sector_manager.cell_to_sector(cell)
 	return _fog_fade_alphas.has(sc)
-
-
-func _draw_desert_background() -> void:
-	var world_rect := simulation.grid.get_world_pixel_rect()
-	var outer_margin := 768.0
-	var outer_rect := world_rect.grow(outer_margin)
-	draw_rect(outer_rect, Color(0.81, 0.67, 0.44))
-
-	if _sand_texture != null:
-		draw_texture_rect(_sand_texture, world_rect, true)
-	else:
-		draw_rect(world_rect, Color(0.90, 0.78, 0.54))
-
-	draw_rect(world_rect, Color(0.68, 0.51, 0.29, 0.48), false, 4.0)
-
-
-func _draw_nile_river() -> void:
-	var grid := simulation.grid
-	var bounds := grid.playable_bounds
-	var vis := _vis_bounds
-	var ts := float(WorldGrid.TILE_SIZE)
-	var half := ts * 0.5
-
-	var west_margin := Rect2(
-		Vector2(bounds.position.x * ts - 768.0, bounds.position.y * ts - 768.0),
-		Vector2(768.0 + ts * 2.0, bounds.size.y * ts + 1536.0)
-	)
-	if _nile_texture != null:
-		draw_texture_rect(_nile_texture, west_margin, true)
-	else:
-		draw_rect(west_margin, Color(0.17, 0.48, 0.63))
-
-	var bank_wet_sand := Color(0.82, 0.68, 0.43)
-	var shallow_col := Color(0.35, 0.69, 0.77)
-	var mid_nile_col := Color(0.20, 0.54, 0.70)
-	var deep_nile_col := Color(0.15, 0.45, 0.61)
-
-	# Collect ONLY visible water cells inside the camera viewport!
-	var shore_cells: Array[Vector2i] = []
-	var shore_masks: Array[int] = []
-	var deep_cells: Array[Vector2i] = []
-	for y in range(vis.position.y, vis.end.y):
-		for x in range(vis.position.x, vis.end.x):
-			var cell := Vector2i(x, y)
-			if not grid.is_water(cell):
-				continue
-			var mask := _get_terrain_mask(cell, WorldGrid.TERRAIN_WATER)
-			if mask == 15:
-				deep_cells.append(cell)
-			else:
-				shore_cells.append(cell)
-				shore_masks.append(mask)
-
-	# Fast single-rect fill for interior deep water (zero circles!).
-	for cell in deep_cells:
-		var orig := grid.cell_to_world_origin(cell)
-		draw_rect(Rect2(orig.x - 0.5, orig.y - 0.5, ts + 1.0, ts + 1.0), deep_nile_col)
-
-	# Organic layered shoreline ONLY for visible shore tiles!
-	for i in range(shore_cells.size()):
-		var c := grid.cell_to_world_center(shore_cells[i])
-		_draw_organic_blob_tile(c, half, shore_masks[i], 39.0, bank_wet_sand)
-	for i in range(shore_cells.size()):
-		var c := grid.cell_to_world_center(shore_cells[i])
-		_draw_organic_blob_tile(c, half, shore_masks[i], 32.0, shallow_col)
-	for i in range(shore_cells.size()):
-		var c := grid.cell_to_world_center(shore_cells[i])
-		_draw_organic_blob_tile(c, half, shore_masks[i], 25.0, mid_nile_col)
-
-	for i in range(shore_cells.size()):
-		var cell := shore_cells[i]
-		var c := grid.cell_to_world_center(cell)
-		var is_shore_east := not grid.is_water(cell + Vector2i(1, 0))
-		var seed_val := int(cell.x * 29 + cell.y * 47)
-		if is_shore_east:
-			var wave := sin(simulation.sim_time * 2.4 + float(cell.y) * 1.1) * 1.8
-			draw_line(
-				Vector2(c.x + 24.0 + wave, c.y - 20.0),
-				Vector2(c.x + 24.0 - wave, c.y + 20.0),
-				Color(0.84, 0.95, 0.96, 0.35),
-				2.0
-			)
-			if (cell.y % 3) == 1:
-				var reed_pos := Vector2(c.x + 29.0, c.y + float((seed_val % 15) - 7))
-				draw_circle(reed_pos + Vector2(3, 3.5), 5.5, SHADOW_COLOR)
-				draw_circle(reed_pos, 5.2, Color(0.32, 0.56, 0.25))
-				draw_circle(reed_pos + Vector2(-2.5, -3.5), 3.8, Color(0.45, 0.69, 0.30))
-
-	# Gentle animated ripples on a sparse subset of visible deep water cells
-	for cell in deep_cells:
-		if ((cell.x + cell.y) & 1) != 0:
-			continue
-		var c := grid.cell_to_world_center(cell)
-		var seed_val := int(cell.x * 29 + cell.y * 47)
-		var drift := fposmod(simulation.sim_time * 14.0 + float(seed_val % 40), 48.0) - 24.0
-		var rx := c.x + float((seed_val % 17) - 8)
-		var ry := c.y - drift * 0.7
-		var alpha := 0.26 + 0.12 * sin(simulation.sim_time * 2.2 + float(seed_val))
-		draw_line(Vector2(rx, ry + 7.0), Vector2(rx + 2.0, ry - 7.0), Color(0.70, 0.92, 0.97, alpha), 2.2)
 
 
 func _draw_grid_overlay() -> void:
@@ -696,6 +594,54 @@ func _draw_reed_deposits() -> void:
 			draw_circle(top_p + Vector2(-1, -1), 1.8 * lerpf(0.7, 1.0, ratio), Color(0.76, 0.92, 0.50))
 
 
+const WILD_SHEETS := {
+	&"raw_wood": preload("res://assets/tiles/deposit_raw_wood.png"),
+	&"dates": preload("res://assets/tiles/deposit_dates.png"),
+	&"sand": preload("res://assets/tiles/deposit_sand.png"),
+	&"fish": preload("res://assets/tiles/deposit_fish.png"),
+}
+
+
+var _fish_sheet: Texture2D
+
+
+func _get_fish_sheet() -> Texture2D:
+	if _fish_sheet == null:
+		# Fade the translucent wake before the edge of each atlas frame.
+		var img: Image = WILD_SHEETS[&"fish"].get_image()
+		img.clear_mipmaps()
+		var frame := img.get_width() >> 1
+		for y in img.get_height():
+			for x in img.get_width():
+				var edge := mini(mini(x % frame, y % frame), mini(frame - 1 - x % frame, frame - 1 - y % frame))
+				if edge < frame / 5.0:
+					var pixel := img.get_pixel(x, y)
+					pixel.a *= smoothstep(0.0, frame / 5.0, edge)
+					img.set_pixel(x, y, pixel)
+		img.generate_mipmaps()
+		_fish_sheet = ImageTexture.create_from_image(img)
+	return _fish_sheet
+
+
+func _draw_wild_deposits() -> void:
+	var grid := simulation.grid
+	for cell in grid.get_deposits_in_rect(_vis_bounds):
+		var item := grid.get_deposit(cell)
+		if not WILD_SHEETS.has(item) or not _is_cell_revealed_for_draw(cell):
+			continue
+		var sheet: Texture2D = _get_fish_sheet() if item == &"fish" else WILD_SHEETS[item]
+		var frame := sheet.get_size() * 0.5
+		var index := (hash(cell) >> 12) & 3
+		var src := Rect2(Vector2(index & 1, index >> 1) * frame, frame).grow(-1)
+		var side := 76.0 if item in [&"raw_wood", &"dates"] else 62.0
+		var size := Vector2.ONE * side * lerpf(0.78, 1.0, grid.get_deposit_ratio(cell))
+		var rect := Rect2(grid.cell_to_world_center(cell) - size * 0.5, size)
+		if item != &"fish":
+			var shadow := Rect2(rect.position + Vector2(3, 5), size)
+			draw_texture_rect_region(sheet, shadow, src, Color(0.22, 0.11, 0.05, 0.24))
+		draw_texture_rect_region(sheet, rect, src)
+
+
 func _draw_ore_deposits() -> void:
 	_draw_mineral_deposit(
 		DataRegistry.ITEM_COPPER_ORE,
@@ -777,20 +723,6 @@ func _draw_mineral_deposit(
 			draw_circle(p + Vector2(-1.4, -1.4) * sc, 2.1 * lerpf(0.62, 1.0, ratio), g_col)
 
 
-func _get_terrain_mask(cell: Vector2i, terrain_id: StringName) -> int:
-	var mask := 0
-	var bounds := simulation.grid.playable_bounds
-	for i in range(4):
-		var nb := cell + WorldGrid.CARDINAL_DIRS[i]
-		if terrain_id == WorldGrid.TERRAIN_WATER and nb.x < bounds.position.x:
-			mask |= WorldGrid.DIR_BITS[i]
-		elif terrain_id == WorldGrid.TERRAIN_WATER and (nb.y < bounds.position.y or nb.y >= bounds.end.y):
-			mask |= WorldGrid.DIR_BITS[i]
-		elif simulation.grid.get_terrain(nb) == terrain_id:
-			mask |= WorldGrid.DIR_BITS[i]
-	return mask
-
-
 func _get_deposit_mask(cell: Vector2i, item_id: StringName) -> int:
 	if simulation.grid.get_deposit_ratio(cell) < 0.55:
 		return 0
@@ -820,128 +752,6 @@ func _draw_organic_blob_tile(center: Vector2, half: float, mask: int, radius: fl
 		draw_rect(Rect2(center.x, center.y, half, half), color)
 	if (mask & WorldGrid.BIT_SOUTH) != 0 and (mask & WorldGrid.BIT_WEST) != 0:
 		draw_rect(Rect2(center.x - half, center.y, half, half), color)
-
-
-func _draw_roads() -> void:
-	var grid := simulation.grid
-	var net := simulation.road_network
-	if grid.roads.is_empty():
-		return
-
-	var half := float(WorldGrid.TILE_SIZE) * 0.5
-	var dirt_border := Color(0.69, 0.51, 0.30)
-	var dirt_fill := Color(0.83, 0.68, 0.45)
-	var dirt_track := Color(0.89, 0.76, 0.55, 0.85)
-
-	var paved_border := Color(0.58, 0.54, 0.46)
-	var paved_fill := Color(0.85, 0.82, 0.75)
-	var paved_slab_hi := Color(0.92, 0.90, 0.84, 0.85)
-	var paved_mortar := Color(0.67, 0.63, 0.55, 0.78)
-
-	var royal_border := Color(0.72, 0.53, 0.18)
-	var royal_fill := Color(0.96, 0.93, 0.85)
-	var royal_slab_hi := Color(0.99, 0.98, 0.93, 0.95)
-	var royal_mortar := Color(0.82, 0.67, 0.30, 0.85)
-
-	# Collect ONLY visible roads inside camera viewport via spatial chunk index!
-	var vis_roads := grid.get_roads_in_rect(_vis_bounds)
-	if vis_roads.is_empty():
-		return
-
-	# Pass 1: outer borders for visible roads.
-	for cell in vis_roads:
-		var rtype: StringName = grid.roads[cell]
-		var c := grid.cell_to_world_center(cell)
-		var mask := net.get_road_mask(cell) | net.get_building_connection_mask(cell)
-		if rtype == WorldGrid.ROAD_ROYAL:
-			_draw_road_tile_layer(c, half, mask, 22.0, royal_border)
-		elif rtype == WorldGrid.ROAD_PAVED:
-			_draw_road_tile_layer(c, half, mask, 21.0, paved_border)
-		else:
-			_draw_road_tile_layer(c, half, mask, 20.5, dirt_border)
-
-	# Pass 2: road surfaces.
-	for cell in vis_roads:
-		var rtype: StringName = grid.roads[cell]
-		var c := grid.cell_to_world_center(cell)
-		var mask := net.get_road_mask(cell) | net.get_building_connection_mask(cell)
-		if rtype == WorldGrid.ROAD_ROYAL:
-			_draw_road_tile_layer(c, half, mask, 18.5, royal_fill)
-		elif rtype == WorldGrid.ROAD_PAVED:
-			_draw_road_tile_layer(c, half, mask, 17.5, paved_fill)
-		else:
-			_draw_road_tile_layer(c, half, mask, 16.5, dirt_fill)
-
-	# Pass 3: dirt tracks vs paved flagstones vs gilded royal avenues!
-	for cell in vis_roads:
-		var rtype: StringName = grid.roads[cell]
-		var c := grid.cell_to_world_center(cell)
-		var mask := net.get_road_mask(cell) | net.get_building_connection_mask(cell)
-
-		if rtype == WorldGrid.ROAD_ROYAL:
-			_draw_paved_flagstones(c, half, mask, royal_slab_hi, royal_mortar)
-			var diamond := PackedVector2Array([
-				c + Vector2(0, -5.2),
-				c + Vector2(5.2, 0),
-				c + Vector2(0, 5.2),
-				c + Vector2(-5.2, 0),
-			])
-			draw_colored_polygon(diamond, Color(0.16, 0.48, 0.62))
-			draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), Color(0.92, 0.74, 0.24), 1.5)
-		elif rtype == WorldGrid.ROAD_PAVED:
-			_draw_paved_flagstones(c, half, mask, paved_slab_hi, paved_mortar)
-		else:
-			_draw_road_tile_layer(c, half, mask, 7.5, dirt_track)
-			var seed_val := int(cell.x * 19 + cell.y * 37)
-			var p1 := c + Vector2(float((seed_val % 19) - 9), float(((seed_val / 3) % 19) - 9))
-			draw_circle(p1, 1.8, Color(0.65, 0.48, 0.28, 0.45))
-
-
-func _draw_paved_flagstones(c: Vector2, half: float, mask: int, hi_col: Color, mortar_col: Color) -> void:
-	# Center paving slabs.
-	var center_slabs: Array[Rect2] = [
-		Rect2(c + Vector2(-13, -13), Vector2(12, 12)),
-		Rect2(c + Vector2(1, -13), Vector2(12, 12)),
-		Rect2(c + Vector2(-13, 1), Vector2(12, 12)),
-		Rect2(c + Vector2(1, 1), Vector2(12, 12)),
-	]
-	for s_rect in center_slabs:
-		draw_rect(s_rect, hi_col)
-		draw_rect(s_rect, mortar_col, false, 1.1)
-
-	# Arm slabs matching connected directions.
-	if (mask & WorldGrid.BIT_NORTH) != 0:
-		for sx in [-12.0, 1.0]:
-			var r := Rect2(c.x + sx, c.y - half + 1.0, 11.0, half - 15.0)
-			draw_rect(r, hi_col)
-			draw_rect(r, mortar_col, false, 1.0)
-	if (mask & WorldGrid.BIT_SOUTH) != 0:
-		for sx in [-12.0, 1.0]:
-			var r := Rect2(c.x + sx, c.y + 14.0, 11.0, half - 15.0)
-			draw_rect(r, hi_col)
-			draw_rect(r, mortar_col, false, 1.0)
-	if (mask & WorldGrid.BIT_WEST) != 0:
-		for sy in [-12.0, 1.0]:
-			var r := Rect2(c.x - half + 1.0, c.y + sy, half - 15.0, 11.0)
-			draw_rect(r, hi_col)
-			draw_rect(r, mortar_col, false, 1.0)
-	if (mask & WorldGrid.BIT_EAST) != 0:
-		for sy in [-12.0, 1.0]:
-			var r := Rect2(c.x + 14.0, c.y + sy, half - 15.0, 11.0)
-			draw_rect(r, hi_col)
-			draw_rect(r, mortar_col, false, 1.0)
-
-
-func _draw_road_tile_layer(center: Vector2, half: float, mask: int, radius: float, color: Color) -> void:
-	draw_circle(center, radius, color)
-	if (mask & WorldGrid.BIT_NORTH) != 0:
-		draw_rect(Rect2(center.x - radius, center.y - half, radius * 2.0, half), color)
-	if (mask & WorldGrid.BIT_SOUTH) != 0:
-		draw_rect(Rect2(center.x - radius, center.y, radius * 2.0, half), color)
-	if (mask & WorldGrid.BIT_EAST) != 0:
-		draw_rect(Rect2(center.x, center.y - radius, half, radius * 2.0), color)
-	if (mask & WorldGrid.BIT_WEST) != 0:
-		draw_rect(Rect2(center.x - half, center.y - radius, half, radius * 2.0), color)
 
 
 func _draw_shadows() -> void:
@@ -2318,24 +2128,26 @@ func _draw_workers() -> void:
 		if w_sheet != null:
 			var anim_row := AssetLibrary.WORKER_ROW_WALK
 			if w.state == WorkerAgent.State.BUILDING:
-				anim_row = AssetLibrary.WORKER_ROW_MINE
+				anim_row = AssetLibrary.WORKER_ROW_BUILD
 			elif w.is_builder():
 				anim_row = AssetLibrary.WORKER_ROW_BUILDER_WALK
 			elif w.carried_resource_id != &"":
 				anim_row = AssetLibrary.WORKER_ROW_CARRY
 
-			var anim_col := 1
+			var anim_col := 0
 			if w.state != WorkerAgent.State.LOADING and w.state != WorkerAgent.State.UNLOADING:
 				anim_col = int(floor(w.walk_phase * 1.35)) % AssetLibrary.WORKER_COLS
 			var region := AssetLibrary.get_worker_frame_region(anim_row, anim_col)
 			var sprite_sz := 44.0
-			draw_set_transform(pos - Vector2(0, bob * 0.5), dir.angle() - PI * 0.5, Vector2.ONE)
+			var sprite_center := pos - Vector2(0, bob * 0.5)
+			draw_set_transform(sprite_center, dir.angle() - PI * 0.5, Vector2.ONE)
 			draw_texture_rect_region(w_sheet, Rect2(-sprite_sz * 0.5, -sprite_sz * 0.5, sprite_sz, sprite_sz), region)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-			if w.carried_resource_id != &"":
-				var item_pos := pos + dir * 8.0 - Vector2(0, 6.5 + bob * 1.1)
-				_draw_item_by_id(w.carried_resource_id, item_pos, 1.0)
+			if anim_row == AssetLibrary.WORKER_ROW_CARRY:
+				# The basket is 28 pixels below the pivot in each 128 px frame.
+				var item_pos := sprite_center + dir * (sprite_sz * 28.0 / region.size.y)
+				_draw_item_by_id(w.carried_resource_id, item_pos, 0.78)
 			continue
 
 		var left_foot := pos + perp * -3.6 + dir * stride
@@ -3406,36 +3218,6 @@ func _draw_mini_progress_bar(rect: Rect2, ratio: float, fill_color: Color) -> vo
 	draw_rect(Rect2(inner.position, Vector2(inner.size.x * clampf(ratio, 0.0, 1.0), inner.size.y)), fill_color)
 
 
-func _generate_desert_sand_texture(size: int) -> ImageTexture:
-	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	var base := Color(0.90, 0.78, 0.54)
-	var ripple_dark := Color(0.84, 0.71, 0.47)
-	var ripple_light := Color(0.94, 0.84, 0.61)
-
-	for y in range(size):
-		var v := float(y) / float(size)
-		for x in range(size):
-			var u := float(x) / float(size)
-			var wave1 := sin((u * 3.0 + v * 5.0) * TAU + sin(v * 2.0 * TAU) * 0.9)
-			var wave2 := sin((u * 6.0 - v * 2.0) * TAU) * 0.35
-			var ripple := clampf((wave1 + wave2) * 0.5 + 0.5, 0.0, 1.0)
-
-			var h := int((x * 374761393 + y * 668265263) ^ ((x * 1274126177) >> 13))
-			var grain := float(h & 255) / 255.0 - 0.5
-
-			var col := ripple_dark.lerp(ripple_light, ripple * 0.62 + 0.18)
-			col = base.lerp(col, 0.58)
-			col.r = clampf(col.r + grain * 0.032, 0.0, 1.0)
-			col.g = clampf(col.g + grain * 0.028, 0.0, 1.0)
-			col.b = clampf(col.b + grain * 0.022, 0.0, 1.0)
-
-			if (h & 4095) == 17:
-				col = Color(0.73, 0.56, 0.35)
-			img.set_pixel(x, y, col)
-
-	return ImageTexture.create_from_image(img)
-
-
 func _generate_sand_fog_texture(size: int) -> ImageTexture:
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var base := Color(0.84, 0.70, 0.45)
@@ -3552,4 +3334,54 @@ func _draw_info_overlay() -> void:
 				var col := item_d.primary_color if item_d != null else Color.WHITE
 				col.a = 0.48
 				draw_rect(Rect2(grid.cell_to_world_origin(cell), Vector2(ts, ts)), col, true)
+
+		InfoOverlay.DEFENSE_COVERAGE:
+			for b_id in simulation.buildings:
+				var b: BuildingInstance = simulation.buildings[b_id]
+				if b.is_under_construction or b.is_paused or b.data.category != BuildingData.Category.DEFENSE:
+					continue
+				var rad_px := b.data.defense_radius * ts
+				if rad_px > 0.0:
+					var c := b.get_world_center()
+					draw_circle(c, rad_px, Color(0.18, 0.78, 0.68, 0.14))
+					draw_arc(c, rad_px, 0.0, TAU, 48, Color(0.26, 0.90, 0.78, 0.72), 2.0)
+			if simulation.threats != null:
+				for cid in simulation.threats.bandit_camps:
+					var camp: Dictionary = simulation.threats.bandit_camps[cid]
+					if not bool(camp["discovered"]) or bool(camp["neutralized"]):
+						continue
+					var cp: Vector2 = camp["world_pos"]
+					draw_circle(cp, 10.0 * ts, Color(0.92, 0.24, 0.18, 0.16))
+					draw_arc(cp, 10.0 * ts, 0.0, TAU, 36, Color(0.96, 0.34, 0.26, 0.80), 2.2)
+
+
+func _draw_bandits_and_expeditions() -> void:
+	if simulation == null or simulation.threats == null:
+		return
+	var font := KemetTheme.get_body_font()
+	for cid in simulation.threats.bandit_camps:
+		var camp: Dictionary = simulation.threats.bandit_camps[cid]
+		if not bool(camp["discovered"]) or bool(camp["neutralized"]):
+			continue
+		var c: Vector2i = camp["cell"]
+		if not _vis_bounds.has_point(c):
+			continue
+		var wp: Vector2 = camp["world_pos"]
+		# Desert bandit camp tent & crimson banner
+		draw_circle(wp + Vector2(0, 4), 18.0, Color(0.14, 0.08, 0.05, 0.35))
+		draw_colored_polygon(PackedVector2Array([wp + Vector2(0, -16), wp + Vector2(18, 12), wp + Vector2(-18, 12)]), Color(0.58, 0.20, 0.16, 0.96))
+		draw_polyline(PackedVector2Array([wp + Vector2(0, -16), wp + Vector2(18, 12), wp + Vector2(-18, 12), wp + Vector2(0, -16)]), Color(0.92, 0.68, 0.36), 1.8)
+		draw_string(font, wp + Vector2(-28, -20), "⚔ Camp", HORIZONTAL_ALIGNMENT_CENTER, 56.0, 10, Color(1.0, 0.78, 0.72))
+
+	for rid in simulation.threats.bandit_raiders:
+		var r: Dictionary = simulation.threats.bandit_raiders[rid]
+		var rp: Vector2 = r["world_pos"]
+		draw_circle(rp, 7.5, Color(0.86, 0.22, 0.18, 0.95))
+		draw_arc(rp, 8.5, 0.0, TAU, 16, Color(1.0, 0.84, 0.40, 0.95), 1.6)
+
+	for eid in simulation.threats.expeditions:
+		var ex: Dictionary = simulation.threats.expeditions[eid]
+		var ep: Vector2 = ex["world_pos"]
+		draw_circle(ep, 8.0, Color(0.20, 0.76, 0.82, 0.96))
+		draw_arc(ep, 9.0, 0.0, TAU, 16, KemetTheme.GOLD_BRIGHT, 1.8)
 

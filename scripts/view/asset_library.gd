@@ -59,6 +59,10 @@ const RESOURCE_ICON_FALLBACKS: Dictionary = {
 	&"science_tablet": &"papyrus_scroll",
 	&"science_manuscript": &"admin_doc",
 	&"science_instrument": &"copper_tools",
+	&"wood_shield": &"planks",
+	&"copper_weapon": &"copper_tools",
+	&"bronze_weapon": &"bronze_tools",
+	&"bow_arrows": &"rope",
 }
 
 

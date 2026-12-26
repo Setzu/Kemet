@@ -2,6 +2,19 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.2] — Phase 3 (Boucle de Gameplay) : Bandits, Industrie Militaire & Défense Automatisée
+- **Industrie militaire & équipements** (`industrial_expansion.gd`, `data_registry.gd`) :
+  - 4 équipements militaires réutilisant les chaînes existantes : **Bouclier en bois** (`wood_shield`), **Arme en cuivre** (`copper_weapon`), **Arme en bronze** (`bronze_weapon`), **Arc & flèches** (`bow_arrows`).
+  - **Armurerie** (`armory`, 4 recettes sélectionnables par ère) + 4 infrastructures défensives dans le nouvel onglet **« Défense »** (`DOCK_CAT_DEFENSE`) : **Poste de garde** (débloqué dès le début, rayon 10), **Tour de surveillance** (débloquée dès le début, surveillance 18), **Caserne royale** (Ère II, expéditions automatisées), **Muraille de brique** (Ère I).
+- **Module `ThreatDefenseSystem`** (`scripts/core/systems/threat_defense_system.gd`, `game_balance.gd`) :
+  - Camps de bandits procéduraux dans le désert (à distance sûre du départ), découvrables par exploration ou Tour de surveillance.
+  - Pillards ciblant les convois et infrastructures isolées selon la prospérité ; interception entièrement automatique par les postes de garde (**usure uniquement en cas d'interception réelle**, zéro consommation passive).
+  - Expéditions de sécurité automatisées depuis la Caserne royale pour neutraliser durablement un camp et récupérer le butin au sol ; désactivation complète en `peaceful_mode`.
+- **Rendu, calque, interfaces & Save v9** (`world_renderer.gd`, `hud_controller.gd`, `industrial_dashboard_panel.gd`, `save_manager.gd`) :
+  - Rendu des camps découverts, pillards et expéditions + nouveau calque **`DEFENSE_COVERAGE`** (couverture verte + zones dangereuses rouges).
+  - Inspecteur défensif dédié, suivi des camps avec boutons *Localiser* et *Expédition* dans le Tableau de bord, et persistance **`SaveManager` v9**.
+  - Assets manquants consignés dans `MISSING_ASSETS.md` ; ajout de `test_phase3_bandits_defense_and_expeditions` (**43/43 tests verts**, 200 bât./20 amélio. = 2,01 ms/tick).
+
 ## [0.8.1] — Phase 2 (Boucle de Gameplay) : Prospérité et Attractivité du Royaume
 - **Module `ProsperitySystem`** (`scripts/core/systems/prosperity_system.gd`) :
   - Calcul lissé (anti-pics exploitables) de la prospérité du royaume à partir de **7 facteurs réels** : population, infrastructures & niveaux, volume de production/min, richesses précieuses (plafonnées), monuments achevés, territoire exploré et activité commerciale (hook Phase 8).

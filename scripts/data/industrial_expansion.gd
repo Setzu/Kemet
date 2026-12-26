@@ -106,6 +106,11 @@ static func _register_items(reg: DataRegistry) -> void:
 		[&"admin_doc", "Document administratif", "Documents administratifs", false, Color(0.92, 0.84, 0.62), &"knowledge", true, true, 0.0],
 		[&"tech_treatise", "Traité royal", "Traités royaux", false, Color(0.95, 0.78, 0.28), &"knowledge", true, false, 0.0],
 		[&"imperial_archive", "Archive impériale", "Archives impériales", true, Color(0.95, 0.78, 0.28), &"knowledge", true, true, 0.0],
+		# Military & Automated Defense Equipment (Phase 3)
+		[&"wood_shield", "Bouclier en bois", "Boucliers en bois", false, Color(0.68, 0.48, 0.26), &"craft", true, false, 0.0],
+		[&"copper_weapon", "Arme en cuivre", "Armes en cuivre", true, Color(0.84, 0.46, 0.24), &"metallurgy", true, false, 0.0],
+		[&"bronze_weapon", "Arme en bronze", "Armes en bronze", true, Color(0.82, 0.64, 0.26), &"metallurgy", true, false, 0.0],
+		[&"bow_arrows", "Arc & flèches", "Arcs & flèches", false, Color(0.74, 0.56, 0.30), &"craft", true, false, 0.0],
 	]
 	for d in defs:
 		if reg.get_item(d[0]) == null:
@@ -179,6 +184,12 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		_make_science_workshop(&"instrument_workshop", "Atelier d'instruments", &"bronze_alloy", {&"cut_stone": 25, &"planks": 15, &"bronze_ingot": 8}, {&"bronze_ingot": 1, &"planks": 1, &"rope": 1}, {&"science_instrument": 1}, 12.0, &"toolmaker"),
 		_make_building(&"ink_workshop", "Atelier d'encre", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"accounting", {&"brick": 16}, {&"charcoal": 1, &"water": 1}, {&"ink": 2}, 5.5),
 		_make_building(&"academy", "Académie royale", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"imperial_admin", {&"cut_stone": 30, &"polished_stone": 15, &"gold_bar": 8}, {&"papyrus_scroll": 2, &"ink": 1}, {&"tech_treatise": 1}, 12.0, Vector2i(3, 3), 3),
+		# Military Industry & Automated Defense (Phase 3)
+		_make_science_workshop(&"armory", "Armurerie", &"", {&"brick": 15}, {&"raw_wood": 1, &"papyrus_reed": 1}, {&"wood_shield": 1}, 7.0, &"toolmaker"),
+		_make_defense_building(&"guard_post", "Poste de garde", &"", {&"brick": 12}, Vector2i(2, 2), 10.0, 1.2, 10.0, {&"wood_shield": 1, &"copper_weapon": 1, &"bronze_weapon": 1, &"ration": 1}, &"survey_obelisk"),
+		_make_defense_building(&"watchtower", "Tour de surveillance", &"", {&"brick": 10}, Vector2i(2, 2), 12.0, 1.0, 18.0, {&"bow_arrows": 1, &"wood_shield": 1}, &"survey_obelisk"),
+		_make_defense_building(&"barracks", "Caserne royale", &"copper_prospecting", {&"brick": 25, &"cut_stone": 15}, Vector2i(3, 3), 16.0, 2.5, 16.0, {&"copper_weapon": 1, &"bronze_weapon": 1, &"wood_shield": 1, &"bow_arrows": 1, &"ration": 1}, &"artisan_house"),
+		_make_defense_building(&"fortified_wall", "Muraille de brique", &"masonry", {&"brick": 6}, Vector2i(1, 1), 4.0, 0.6, 4.0, {}, &"stone_mason"),
 	]
 	for b in bdefs:
 		if reg.get_building(b.id) == null:
@@ -220,6 +231,28 @@ static func _make_science_workshop(
 ) -> BuildingData:
 	var b := _make_building(id, display_name, BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, req_tech, cost, inputs, outputs, craft_time)
 	b.visual_style = fallback_visual
+	return b
+
+
+static func _make_defense_building(
+	id: StringName,
+	display_name: String,
+	req_tech: StringName,
+	cost: Dictionary,
+	footprint: Vector2i,
+	def_radius: float,
+	def_power: float,
+	surv_radius: float,
+	accepted_equip: Dictionary,
+	fallback_visual: StringName
+) -> BuildingData:
+	var b := _make_building(id, display_name, BuildingData.Category.DEFENSE, BuildingData.PlacementMode.OPEN_SAND, req_tech, cost, accepted_equip, {}, 0.0, footprint, 0)
+	b.defense_radius = def_radius
+	b.defense_power = def_power
+	b.surveillance_radius = surv_radius
+	b.max_input_storage = 10
+	b.visual_style = fallback_visual
+	b.tooltip = "Protection automatisée (rayon %.0f cases, puissance %.1f). Équipements consommés uniquement lors d'une interception réelle." % [def_radius, def_power]
 	return b
 
 
@@ -273,6 +306,11 @@ static func _register_recipes(reg: DataRegistry) -> void:
 		_make_recipe(&"scriptorium_ink", "Manuscrits enluminés (Encre, ×2)", &"scriptorium", {&"papyrus_scroll": 1, &"ink": 1, &"copper_ingot": 1}, {&"science_manuscript": 2}, 9.0, [], &"accounting"),
 		_make_recipe(&"academy_classic", "Traités royaux classiques", &"academy", {&"papyrus_scroll": 2, &"ink": 1}, {&"tech_treatise": 1}, 12.0),
 		_make_recipe(&"academy_gilded", "Traités royaux dorés (Or, ×2)", &"academy", {&"papyrus_scroll": 2, &"ink": 1, &"gold_bar": 1}, {&"tech_treatise": 2}, 10.0, [], &"goldsmithing"),
+		# Armory selectable equipment recipes (Phase 3)
+		_make_recipe(&"armory_shields", "Boucliers en bois", &"armory", {&"raw_wood": 1, &"papyrus_reed": 1}, {&"wood_shield": 1}, 7.0),
+		_make_recipe(&"armory_copper_weapons", "Armes en cuivre", &"armory", {&"copper_ingot": 1, &"raw_wood": 1}, {&"copper_weapon": 1}, 8.0, [], &"copper_prospecting"),
+		_make_recipe(&"armory_bows", "Arcs & flèches", &"armory", {&"planks": 1, &"rope": 1}, {&"bow_arrows": 1}, 8.5, [], &"carpentry"),
+		_make_recipe(&"armory_bronze_weapons", "Armes en bronze", &"armory", {&"bronze_ingot": 1, &"planks": 1}, {&"bronze_weapon": 1}, 9.5, [], &"bronze_alloy"),
 	]
 	for r in recipes:
 		reg.register_recipe(r)

@@ -7,6 +7,8 @@ var simulation: SimulationEngine
 
 @onready var world_renderer: WorldRenderer = $WorldRenderer
 @onready var player: PlayerController = $Player
+var _ambience := preload("res://scripts/view/ambient_audio.gd").new()
+
 @onready var camera_controller: CameraController = $Player/CameraController
 @onready var hud: HudController = $HudController
 @onready var minimap: Minimap = $HudController/Minimap
@@ -38,6 +40,7 @@ var _last_placed_time: float = -999.0
 
 
 func _ready() -> void:
+	add_child(_ambience)
 	simulation = SimulationEngine.new()
 	simulation.monument_progress_changed.connect(_on_monument_progress_changed)
 	simulation.monument_tier_reached.connect(_on_monument_tier_reached)
@@ -51,6 +54,7 @@ func _ready() -> void:
 	simulation.road_changed.connect(_on_road_mutated)
 	simulation.economy_changed.connect(_on_economy_changed)
 	simulation.tech_unlocked.connect(_on_tech_unlocked)
+	simulation.threat_alert.connect(_on_threat_alert)
 	simulation.map_changed.connect(_on_map_changed)
 
 	world_renderer.bind_simulation(simulation)
@@ -102,6 +106,7 @@ func _ready() -> void:
 	if sm != null and bool(sm.pending_load_save):
 		sm.pending_load_save = false
 		var load_res := SaveManager.load_simulation(simulation)
+		UiAudio.play(&"load" if load_res["ok"] else &"denied")
 		if load_res["ok"]:
 			hud.sync_known_unlocked_tools()
 			hud.refresh_economy_and_locks()
@@ -146,6 +151,7 @@ func _process(delta: float) -> void:
 		and not hud.is_delete_confirm_open()
 	)
 	var effective_scale := 0.0 if (_pause_menu_open or _victory_screen_open) else sim_speed_scale
+	_ambience.update_world(delta, simulation, camera_controller, effective_scale == 0.0)
 	var sim_dt := delta * effective_scale
 	if sim_dt > 0.0:
 		simulation.tick(sim_dt)
@@ -187,6 +193,7 @@ func open_pause_menu() -> void:
 	if _pause_menu_open:
 		return
 	_pause_menu_open = true
+	UiAudio.play(&"pause")
 	_is_left_dragging = false
 	_is_right_dragging = false
 	hud.open_pause_menu(has_unsaved_changes)
@@ -196,11 +203,15 @@ func close_pause_menu() -> void:
 	if not _pause_menu_open:
 		return
 	_pause_menu_open = false
+	UiAudio.play(&"resume")
 	hud.close_pause_menu()
 
 
 func set_simulation_speed(scale_val: float) -> void:
+	var previous := sim_speed_scale
 	sim_speed_scale = clampf(scale_val, 0.0, 3.0)
+	if previous != sim_speed_scale:
+		UiAudio.play(&"pause" if sim_speed_scale == 0.0 else (&"resume" if previous == 0.0 else &"speed"))
 	if sim_speed_scale > 0.0:
 		_last_nonzero_speed = sim_speed_scale
 	hud.set_speed_indicator(sim_speed_scale)
@@ -301,6 +312,7 @@ func handle_escape_key() -> void:
 func _on_diagnostic_focus_requested(building_id: int, world_pos: Vector2) -> void:
 	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
 		return
+	UiAudio.play(&"focus")
 	camera_controller.smooth_focus_on(world_pos)
 	if building_id != -1 and simulation.buildings.has(building_id):
 		_set_tool(HudController.TOOL_SELECT)
@@ -310,6 +322,7 @@ func _on_diagnostic_focus_requested(building_id: int, world_pos: Vector2) -> voi
 func _on_overlay_selected(overlay_mode: int) -> void:
 	if world_renderer != null:
 		world_renderer.set_info_overlay(overlay_mode)
+		UiAudio.play(&"toggle")
 
 
 func focus_on_monument() -> void:
@@ -318,6 +331,7 @@ func focus_on_monument() -> void:
 	var mon := simulation.get_monument_building()
 	if mon != null:
 		camera_controller.smooth_focus_on(mon.get_world_center())
+		UiAudio.play(&"focus")
 		select_building(mon.id)
 
 
@@ -342,6 +356,7 @@ func focus_next_alert_building(status_flag: int) -> bool:
 	_set_tool(HudController.TOOL_SELECT)
 	select_building(target_id)
 	camera_controller.smooth_focus_on(b.get_world_center())
+	UiAudio.play(&"focus")
 	return true
 
 
@@ -405,6 +420,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			var candidate_tool := hud.ordered_tool_ids[idx]
 			if _is_tool_unlocked(candidate_tool):
 				_set_tool(candidate_tool)
+			else:
+				UiAudio.play(&"denied")
 			return
 
 	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
@@ -511,17 +528,21 @@ func _on_minimap_focus_requested(world_pos: Vector2) -> void:
 	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
 		return
 	camera_controller.center_on(world_pos)
+	UiAudio.play(&"focus")
 
 
 func _on_camera_recenter_requested() -> void:
 	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
 		return
 	camera_controller.center_on(player.global_position)
+	UiAudio.play(&"focus")
 
 
 func select_building(building_id: int) -> void:
 	if building_id != -1 and not simulation.buildings.has(building_id):
 		building_id = -1
+	if building_id != _selected_building_id:
+		UiAudio.play(&"click" if building_id != -1 else &"close")
 	_selected_building_id = building_id
 	world_renderer.selected_building_id = building_id
 	_sync_inspector()
@@ -535,12 +556,14 @@ func _on_tool_selected(tool_id: StringName) -> void:
 
 
 func _on_inspector_closed() -> void:
+	UiAudio.play(&"close")
 	_selected_building_id = -1
 	world_renderer.selected_building_id = -1
 
 
 func _on_research_requested(tech_id: StringName) -> void:
 	var res := simulation.contribute_to_tech(tech_id)
+	UiAudio.play(&"confirm" if int(res["contributed"]) > 0 else &"denied")
 	if int(res["contributed"]) > 0 and not bool(res["unlocked"]):
 		has_unsaved_changes = true
 		hud.show_toast("Ressources versées dans la recherche !", 2.0)
@@ -549,7 +572,13 @@ func _on_research_requested(tech_id: StringName) -> void:
 
 func _on_active_research_toggled(tech_id: StringName) -> void:
 	simulation.set_active_research(tech_id)
+	UiAudio.play(&"toggle")
 	hud.refresh_research_panel()
+
+
+func _on_threat_alert(title_fr: String, _world_pos: Vector2) -> void:
+	if not title_fr.is_empty():
+		hud.show_toast("⚔ " + title_fr, 3.8)
 
 
 func _on_tech_unlocked(tech_id: StringName, tech_name_fr: String) -> void:
@@ -603,6 +632,7 @@ func _on_monument_upgraded(new_building: BuildingInstance) -> void:
 
 func _on_building_upgrade_requested(building_id: int) -> void:
 	if simulation.upgrade_building(building_id):
+		UiAudio.play(&"confirm")
 		has_unsaved_changes = true
 		hud.show_toast("Amélioration planifiée — approvisionnement des matériaux lancé !", 2.4)
 		_sync_inspector()
@@ -633,6 +663,7 @@ func _on_building_constructed(building: BuildingInstance) -> void:
 
 func _on_building_cart_toggled(building_id: int, enabled: bool) -> void:
 	if simulation.set_building_use_carts(building_id, enabled):
+		UiAudio.play(&"toggle")
 		has_unsaved_changes = true
 		hud.show_toast("Charrettes activées !" if enabled else "Retour aux ouvriers à pied.", 2.2)
 		_sync_inspector()
@@ -640,6 +671,7 @@ func _on_building_cart_toggled(building_id: int, enabled: bool) -> void:
 
 func _on_building_pause_toggled(building_id: int, paused: bool) -> void:
 	if simulation.set_building_paused(building_id, paused):
+		UiAudio.play(&"pause" if paused else &"resume")
 		has_unsaved_changes = true
 		var b: BuildingInstance = simulation.buildings[building_id]
 		hud.show_toast("%s mis en pause." % b.data.display_name if paused else "%s repris." % b.data.display_name, 2.2)
@@ -649,6 +681,7 @@ func _on_building_pause_toggled(building_id: int, paused: bool) -> void:
 
 func _on_building_priority_changed(building_id: int, priority: int) -> void:
 	if simulation.set_building_priority(building_id, priority):
+		UiAudio.play(&"toggle")
 		has_unsaved_changes = true
 		var b: BuildingInstance = simulation.buildings[building_id]
 		hud.show_toast("Priorité de %s : %s" % [b.data.display_name, BuildingInstance.get_priority_label_fr(priority)], 2.2)
@@ -678,6 +711,7 @@ func _on_building_delete_confirmed(building_id: int) -> void:
 	var name_fr := b.data.display_name
 	var recovery := simulation.get_building_dismantle_recovery(b)
 	if simulation.remove_building(building_id, true):
+		UiAudio.play(&"confirm")
 		if not recovery.is_empty():
 			hud.show_toast("%s démantelé — matériaux récupérables au sol (E) : %s" % [name_fr, simulation.format_cost_fr(recovery)], 3.0)
 		else:
@@ -736,6 +770,7 @@ func _on_victory_continue_requested() -> void:
 
 func _on_save_requested() -> void:
 	var res := SaveManager.save_simulation(simulation)
+	UiAudio.play(&"save" if res["ok"] else &"denied")
 	if res["ok"]:
 		has_unsaved_changes = false
 	hud.show_pause_feedback(str(res["message_fr"]), bool(res["ok"]))
@@ -744,6 +779,7 @@ func _on_save_requested() -> void:
 
 func _on_load_requested() -> void:
 	var res := SaveManager.load_simulation(simulation)
+	UiAudio.play(&"load" if res["ok"] else &"denied")
 	if res["ok"]:
 		player.reset_for_world_change(_get_starting_player_spawn_position())
 		has_unsaved_changes = false
@@ -760,6 +796,7 @@ func _on_load_requested() -> void:
 
 
 func _on_new_game_requested() -> void:
+	UiAudio.play(&"load")
 	select_building(-1)
 	hud.set_research_open(false)
 	hud.hide_victory_screen()
@@ -807,6 +844,8 @@ func _on_economy_changed() -> void:
 
 
 func _set_tool(tool_id: StringName, keep_copied_template: bool = false) -> void:
+	if tool_id != _active_tool and is_node_ready():
+		UiAudio.play(&"click")
 	_active_tool = tool_id
 	if not keep_copied_template:
 		_copied_building_template.clear()
@@ -899,11 +938,15 @@ func _apply_primary_tool_at(cell: Vector2i) -> void:
 	var building_data := simulation.registry.get_building(_active_tool)
 	if building_data != null and player.is_building_placement_overlapping_player(cell, building_data):
 		hud.show_toast("Joueur dans la zone.", 1.8)
+		UiAudio.play(&"denied")
 		return
 	if building_data != null and not simulation.is_remote_planning_unlocked() and not player.is_building_placement_in_reach(cell, building_data):
 		hud.show_toast("Hors de portée — recherchez « Planification des chantiers » pour construire à distance.", 2.2)
+		UiAudio.play(&"denied")
 		return
 	var placed := simulation.place_building(_active_tool, cell, true)
+	if placed == null:
+		UiAudio.play(&"denied")
 	if placed != null:
 		_last_placed_building_id = placed.id
 		_last_placed_time = simulation.sim_time

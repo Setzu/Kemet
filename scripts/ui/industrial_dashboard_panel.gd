@@ -22,6 +22,7 @@ const OVERLAY_DEFS: Array[Array] = [
 	[WorldRenderer.InfoOverlay.LOGISTICS_NETWORK, "Réseau logistique", "Affiche toutes les routes logistiques dédiées actives."],
 	[WorldRenderer.InfoOverlay.FERTILITY, "Fertilité des sols", "Met en évidence les terres fertiles irriguées par le Nil."],
 	[WorldRenderer.InfoOverlay.NATURAL_RESOURCES, "Ressources naturelles", "Surligne tous les gisements découverts par couleur."],
+	[WorldRenderer.InfoOverlay.DEFENSE_COVERAGE, "Couverture défensive", "Visualise les zones protégées par vos gardes et les camps de bandits découverts."],
 ]
 
 var _simulation: SimulationEngine = null
@@ -393,6 +394,61 @@ func _refresh_prosperity() -> void:
 		v_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT if val > 0.5 else KemetTheme.TEXT_ON_LAPIS_MUTED)
 		row.add_child(v_lbl)
 		_prosp_factors_vbox.add_child(row)
+
+	# Phase 3 Defense & Bandit Camps section inside Prosperity & Threat tab!
+	if _simulation.threats != null:
+		_prosp_factors_vbox.add_child(KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM))
+		var sec_lbl := Label.new()
+		sec_lbl.text = "Sécurité : %d raids repoussés • %d camps neutralisés" % [_simulation.threats.total_raids_repelled, _simulation.threats.total_camps_neutralized]
+		sec_lbl.add_theme_font_size_override("font_size", 11)
+		sec_lbl.add_theme_color_override("font_color", KemetTheme.TURQUOISE)
+		_prosp_factors_vbox.add_child(sec_lbl)
+
+		var ready_barracks_id := -1
+		for b_id in _simulation.buildings:
+			var bb: BuildingInstance = _simulation.buildings[b_id]
+			if not bb.is_under_construction and not bb.is_paused and bb.data.id == DataRegistry.BUILDING_BARRACKS:
+				ready_barracks_id = bb.id
+				break
+
+		for camp in _simulation.threats.get_active_discovered_camps():
+			var cid := int(camp["id"])
+			var cp: Vector2 = camp["world_pos"]
+			var crow := HBoxContainer.new()
+			crow.add_theme_constant_override("separation", 6)
+			var clbl := Label.new()
+			clbl.text = "⚔ Camp de bandits #%d (force %.1f)" % [cid, float(camp["strength"])]
+			clbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			clbl.add_theme_font_size_override("font_size", 11)
+			clbl.add_theme_color_override("font_color", Color(0.98, 0.62, 0.54))
+			crow.add_child(clbl)
+
+			var loc_btn := Button.new()
+			loc_btn.text = "Localiser"
+			loc_btn.focus_mode = Control.FOCUS_NONE
+			loc_btn.add_theme_font_size_override("font_size", 10)
+			loc_btn.pressed.connect(func() -> void:
+				focus_building_requested.emit(-1, cp)
+				close_requested.emit()
+			)
+			crow.add_child(loc_btn)
+
+			if ready_barracks_id != -1:
+				var exp_btn := Button.new()
+				var exp_check := _simulation.threats.can_launch_expedition(_simulation, ready_barracks_id, cid)
+				exp_btn.text = "Expédition"
+				exp_btn.disabled = not bool(exp_check["ok"])
+				exp_btn.tooltip_text = str(exp_check["reason_fr"]) if not bool(exp_check["ok"]) else "Envoie une expédition automatisée depuis votre Caserne royale."
+				exp_btn.focus_mode = Control.FOCUS_NONE
+				exp_btn.add_theme_font_size_override("font_size", 10)
+				var cap_bid := ready_barracks_id
+				var cap_cid := cid
+				exp_btn.pressed.connect(func() -> void:
+					if _simulation.threats.launch_expedition_against_camp(_simulation, cap_bid, cap_cid):
+						refresh()
+				)
+				crow.add_child(exp_btn)
+			_prosp_factors_vbox.add_child(crow)
 
 
 func _refresh_chart() -> void:

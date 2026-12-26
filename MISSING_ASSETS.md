@@ -13,3 +13,17 @@ Conformément aux consignes de direction artistique, **aucun sprite ou icône d�
 | `assets/sprites/buildings/scriptorium.png` | Sprite zénithal 256×256 (Scriptorium savant) | `ink_workshop.png` |
 | `assets/sprites/buildings/instrument_workshop.png` | Sprite zénithal 256×256 (Atelier d'instruments) | `toolmaker.png` |
 | `assets/sprites/buildings/grand_house_of_life.png` | Sprite zénithal 256×256 (Grande Maison de Vie T2) | `house_of_life.png` |
+
+## Phase 3 — Bandits, Industrie Militaire & Défense Automatisée
+
+| Asset attendu | Type | Fallback temporaire actuel |
+|---|---|---|
+| `assets/icons/resources/wood_shield.png` | Icône ressource 64×64 (Bouclier en bois) | `planks.png` |
+| `assets/icons/resources/copper_weapon.png` | Icône ressource 64×64 (Arme en cuivre) | `copper_tools.png` |
+| `assets/icons/resources/bronze_weapon.png` | Icône ressource 64×64 (Arme en bronze) | `bronze_tools.png` |
+| `assets/icons/resources/bow_arrows.png` | Icône ressource 64×64 (Arc & flèches) | `rope.png` |
+| `assets/sprites/buildings/armory.png` | Sprite zénithal 256×256 (Armurerie) | `toolmaker.png` |
+| `assets/sprites/buildings/guard_post.png` | Sprite zénithal 256×256 (Poste de garde) | `survey_obelisk.png` |
+| `assets/sprites/buildings/watchtower.png` | Sprite zénithal 256×256 (Tour de surveillance) | `survey_obelisk.png` |
+| `assets/sprites/buildings/barracks.png` | Sprite zénithal 256×256 (Caserne royale) | `artisan_house.png` |
+| `assets/sprites/buildings/fortified_wall.png` | Sprite zénithal 256×256 (Muraille de brique) | `stone_mason.png` |

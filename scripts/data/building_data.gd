@@ -9,6 +9,7 @@ enum Category {
 	EXPLORATION,
 	HOUSING,
 	RESEARCH,
+	DEFENSE,
 }
 
 enum PlacementMode {
@@ -45,6 +46,9 @@ enum PlacementMode {
 @export var worker_capacity: int = 2
 @export var housing_capacity: int = 0
 @export var research_rate_per_min: float = 0.0 # Research packs consumed per minute by RESEARCH labs (0 = non-lab)
+@export var defense_radius: float = 0.0 # Protection radius in grid tiles for DEFENSE buildings
+@export var defense_power: float = 0.0 # Base automated guard power for DEFENSE buildings
+@export var surveillance_radius: float = 0.0 # Early-warning reveal radius for Watchtowers
 
 # Generic in-place upgrade (works for Tier-2 workshops and Monument chaining!).
 @export var upgrade_to_id: StringName = &""
@@ -105,6 +109,8 @@ func get_category_label_fr() -> String:
 			return "Habitation"
 		Category.RESEARCH:
 			return "Recherche"
+		Category.DEFENSE:
+			return "Défense"
 	return ""
 
 

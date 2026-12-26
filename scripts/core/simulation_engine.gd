@@ -17,6 +17,7 @@ signal deposit_tile_depleted(cell: Vector2i, item_id: StringName, world_pos: Vec
 signal resource_delivered(item_id: StringName, world_pos: Vector2, target_category: int)
 signal economy_changed()
 signal tech_unlocked(tech_id: StringName, tech_name_fr: String)
+signal threat_alert(title_fr: String, world_pos: Vector2)
 
 const SimulationIndexScript := preload("res://scripts/core/systems/simulation_index.gd")
 const LogisticsConfigScript := preload("res://scripts/core/systems/logistics_config.gd")
@@ -25,6 +26,7 @@ const StatisticsTrackerScript := preload("res://scripts/core/systems/statistics_
 const DiagnosticsAnalyzerScript := preload("res://scripts/core/systems/diagnostics_analyzer.gd")
 const TerrainPathfinderScript := preload("res://scripts/core/systems/terrain_pathfinder.gd")
 const ProsperitySystemScript := preload("res://scripts/core/systems/prosperity_system.gd")
+const ThreatDefenseSystemScript := preload("res://scripts/core/systems/threat_defense_system.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -47,6 +49,7 @@ var road_network: RoadNetwork
 var sim_index: SimulationIndexScript = SimulationIndexScript.new()
 var stats: StatisticsTrackerScript = StatisticsTrackerScript.new()
 var prosperity: ProsperitySystemScript = ProsperitySystemScript.new()
+var threats: ThreatDefenseSystemScript = ThreatDefenseSystemScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -114,6 +117,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	sim_index.invalidate_all()
 	stats.reset()
 	prosperity.reset()
+	threats.reset()
 	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0
@@ -153,6 +157,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	_mark_network_dirty()
 	_refresh_road_network()
 	prosperity.recompute(self, true)
+	threats.generate_procedural_camps(self)
 	_emit_monument_snapshot()
 	economy_changed.emit()
 	map_changed.emit()
@@ -232,11 +237,9 @@ func _nile_bank_x_for_row(y: int) -> int:
 func gather_deposit_tile(cell: Vector2i) -> StringName:
 	if not grid.is_in_bounds(cell):
 		return &""
-	if grid.is_water(cell):
-		return DataRegistry.ITEM_WATER
-	var item_id := grid.get_deposit(cell)
-	if item_id == &"":
-		return &""
+	var item_id := grid.get_gatherable_item(cell)
+	if item_id == &"" or item_id == DataRegistry.ITEM_WATER:
+		return item_id
 	var result := grid.consume_deposit_at(cell, 1)
 	if int(result.get("consumed", 0)) <= 0:
 		return &""
@@ -2363,6 +2366,9 @@ func _run_simulation_tick(step_dt: float) -> void:
 
 	stats.tick(step_dt, self)
 	prosperity.tick(step_dt, self)
+	threats.tick(step_dt, self)
+	for al in threats.pop_alerts():
+		threat_alert.emit(str(al.get("title_fr", "")), al.get("world_pos", Vector2.ZERO))
 
 	if _status_dirty or (tick_count % STATUS_UPDATE_INTERVAL_TICKS) == 0:
 		_status_dirty = false
@@ -2417,7 +2423,7 @@ func _tick_visual_timers(delta: float) -> void:
 func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
 	if b.is_paused:
 		return
-	if b.data.category == BuildingData.Category.MONUMENT or b.data.category == BuildingData.Category.STORAGE or b.data.category == BuildingData.Category.EXPLORATION or b.data.category == BuildingData.Category.HOUSING or b.data.category == BuildingData.Category.RESEARCH:
+	if b.data.category == BuildingData.Category.MONUMENT or b.data.category == BuildingData.Category.STORAGE or b.data.category == BuildingData.Category.EXPLORATION or b.data.category == BuildingData.Category.HOUSING or b.data.category == BuildingData.Category.RESEARCH or b.data.category == BuildingData.Category.DEFENSE:
 		return
 	var active_outputs := b.get_active_outputs()
 	var active_inputs := b.get_active_inputs()
@@ -3457,7 +3463,7 @@ func _update_building_statuses() -> void:
 			else:
 				b.status_flag = BuildingInstance.StatusFlag.NONE
 			continue
-		if b.data.category == BuildingData.Category.MONUMENT or b.data.category == BuildingData.Category.STORAGE or b.data.category == BuildingData.Category.HOUSING:
+		if b.data.category == BuildingData.Category.MONUMENT or b.data.category == BuildingData.Category.STORAGE or b.data.category == BuildingData.Category.HOUSING or b.data.category == BuildingData.Category.DEFENSE:
 			b.has_reachable_target = true
 			b.status_flag = BuildingInstance.StatusFlag.NONE
 			continue
@@ -3651,6 +3657,7 @@ func notify_state_reloaded() -> void:
 	_mark_network_dirty()
 	_refresh_road_network()
 	prosperity.recompute(self, true)
+	threats.generate_procedural_camps(self)
 	_emit_monument_snapshot()
 	economy_changed.emit()
 	map_changed.emit()

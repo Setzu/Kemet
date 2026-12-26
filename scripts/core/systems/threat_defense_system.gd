@@ -1,0 +1,555 @@
+class_name ThreatDefenseSystem
+extends RefCounted
+
+## Phase 3 — Procedural Bandit Camps, Automated Guard Interception & Security Expeditions.
+## Keeps Kemet an industrial automation game (not a military RTS):
+## - Peaceful below Prosperity 100 or when peaceful_mode is enabled.
+## - Equipment is NEVER consumed while guards are idle; wear occurs ONLY on real skirmishes.
+## - Properly defended routes operate sustainably without manual intervention.
+
+const EQUIP_WEIGHTS: Dictionary = {
+	&"bronze_weapon": 1.6,
+	&"copper_weapon": 1.2,
+	&"bow_arrows": 1.1,
+	&"wood_shield": 0.9,
+	&"ration": 0.5,
+}
+
+var bandit_camps: Dictionary = {} # int id -> Dictionary
+var bandit_raiders: Dictionary = {} # int id -> Dictionary
+var expeditions: Dictionary = {} # int id -> Dictionary
+var total_raids_repelled: int = 0
+var total_goods_stolen: int = 0
+var total_camps_neutralized: int = 0
+
+var _next_camp_id: int = 1
+var _next_raider_id: int = 1
+var _next_exp_id: int = 1
+var _eval_accum: float = 0.0
+var _pending_alerts: Array[Dictionary] = []
+
+
+func reset() -> void:
+	bandit_camps.clear()
+	bandit_raiders.clear()
+	expeditions.clear()
+	total_raids_repelled = 0
+	total_goods_stolen = 0
+	total_camps_neutralized = 0
+	_next_camp_id = 1
+	_next_raider_id = 1
+	_next_exp_id = 1
+	_eval_accum = 0.0
+	_pending_alerts.clear()
+
+
+func pop_alerts() -> Array[Dictionary]:
+	if _pending_alerts.is_empty():
+		return [] as Array[Dictionary]
+	var out := _pending_alerts.duplicate()
+	_pending_alerts.clear()
+	return out
+
+
+func generate_procedural_camps(sim: SimulationEngine) -> void:
+	bandit_camps.clear()
+	_next_camp_id = 1
+	if sim == null or sim.grid == null or sim.world_gen == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(sim.world_seed) ^ 0x5A3C19
+	var spawn := sim.world_gen.spawn_cell
+	var bounds := sim.grid.playable_bounds
+	var target_count := maxi(2, sim.balance.bandit_camp_count)
+	var min_dist := maxf(24.0, sim.balance.bandit_min_distance_from_spawn)
+	var attempts := 0
+
+	while bandit_camps.size() < target_count and attempts < 400:
+		attempts += 1
+		var cx := rng.randi_range(bounds.position.x + 8, bounds.end.x - 9)
+		var cy := rng.randi_range(bounds.position.y + 8, bounds.end.y - 9)
+		var c := Vector2i(cx, cy)
+		var dist := Vector2(c - spawn).length()
+		if dist < min_dist or dist > min_dist * 3.2:
+			continue
+		if sim.grid.is_water(c) or sim.grid.has_building(c) or sim.grid.get_deposit(c) != &"":
+			continue
+		# Keep camps spaced apart
+		var too_close := false
+		for cid in bandit_camps:
+			var other_c: Vector2i = bandit_camps[cid]["cell"]
+			if Vector2(c - other_c).length() < 18.0:
+				too_close = true
+				break
+		if too_close:
+			continue
+		var strength := clampf(1.0 + (dist - min_dist) * 0.025, 1.0, 3.5)
+		var camp_id := _next_camp_id
+		_next_camp_id += 1
+		bandit_camps[camp_id] = {
+			"id": camp_id,
+			"cell": c,
+			"world_pos": sim.grid.cell_to_world_center(c),
+			"strength": strength,
+			"max_strength": strength,
+			"discovered": sim.sector_manager.is_cell_discovered(c) if sim.sector_manager != null else false,
+			"neutralized": false,
+			"raid_cooldown": sim.balance.bandit_raid_base_interval_sec * rng.randf_range(0.7, 1.3),
+			"stolen_goods": {},
+		}
+
+
+func sync_camp_discovery(sim: SimulationEngine) -> void:
+	if sim == null or sim.sector_manager == null:
+		return
+	for cid in bandit_camps:
+		var camp: Dictionary = bandit_camps[cid]
+		if bool(camp["discovered"]) or bool(camp["neutralized"]):
+			continue
+		var c: Vector2i = camp["cell"]
+		if sim.sector_manager.is_cell_discovered(c):
+			camp["discovered"] = true
+			_pending_alerts.append({
+				"title_fr": "Camp de bandits repéré !",
+				"world_pos": camp["world_pos"],
+			})
+			continue
+		# Watchtowers also reveal camps within their surveillance_radius!
+		var c_pos: Vector2 = camp["world_pos"]
+		for b_id in sim.buildings:
+			var b: BuildingInstance = sim.buildings[b_id]
+			if b.is_under_construction or b.is_paused or b.data.surveillance_radius <= 0.0:
+				continue
+			var surv_px := b.data.surveillance_radius * float(WorldGrid.TILE_SIZE)
+			if b.get_world_center().distance_to(c_pos) <= surv_px:
+				camp["discovered"] = true
+				_pending_alerts.append({
+					"title_fr": "Tour de surveillance : camp de bandits repéré !",
+					"world_pos": c_pos,
+				})
+				break
+
+
+func tick(step_dt: float, sim: SimulationEngine) -> void:
+	if sim == null:
+		return
+
+	# Always advance active player security expeditions even in peaceful mode
+	_tick_expeditions(step_dt, sim)
+
+	if sim.prosperity != null and sim.prosperity.peaceful_mode:
+		if not bandit_raiders.is_empty():
+			bandit_raiders.clear()
+		return
+
+	_tick_raiders(step_dt, sim)
+
+	_eval_accum += step_dt
+	if _eval_accum < 1.0:
+		return
+	var dt_eval := _eval_accum
+	_eval_accum = 0.0
+	sync_camp_discovery(sim)
+
+	var threat := sim.prosperity.threat_level if sim.prosperity != null else 0.0
+	if threat <= 0.0:
+		return
+
+	# Tick camp cooldowns scaled smoothly by threat level (never overwhelms small colonies!)
+	var rate_mult := clampf(threat / 40.0, 0.25, 2.2)
+	for cid in bandit_camps:
+		var camp: Dictionary = bandit_camps[cid]
+		if bool(camp["neutralized"]):
+			continue
+		camp["raid_cooldown"] = float(camp["raid_cooldown"]) - dt_eval * rate_mult
+		if float(camp["raid_cooldown"]) <= 0.0 and bandit_raiders.size() < 4:
+			var spawned := _try_spawn_raid_from_camp(camp, sim, threat)
+			camp["raid_cooldown"] = sim.balance.bandit_raid_base_interval_sec * (1.2 if spawned else 0.4)
+
+
+func _try_spawn_raid_from_camp(camp: Dictionary, sim: SimulationEngine, threat: float) -> bool:
+	var camp_pos: Vector2 = camp["world_pos"]
+	# Prefer unprotected haulers carrying goods, or isolated outer warehouses/workshops
+	var best_target_pos := Vector2.ZERO
+	var best_target_id := -1
+	var best_is_worker := false
+	var best_score := -INF
+
+	for w_id in sim.workers:
+		var w: WorkerAgent = sim.workers[w_id]
+		if w.is_builder() or not w.is_carrying_to_target():
+			continue
+		var dist := camp_pos.distance_to(w.world_pos)
+		if dist > 48.0 * float(WorldGrid.TILE_SIZE):
+			continue
+		var def_cov := get_defense_power_at(sim, w.world_pos)
+		var score := 120.0 - dist * 0.06 - def_cov * 35.0
+		if score > best_score:
+			best_score = score
+			best_target_pos = w.world_pos
+			best_target_id = w.id
+			best_is_worker = true
+
+	if best_target_id == -1:
+		for b_id in sim.buildings:
+			var b: BuildingInstance = sim.buildings[b_id]
+			if b.is_under_construction or b.data.category == BuildingData.Category.MONUMENT or b.data.category == BuildingData.Category.DEFENSE:
+				continue
+			var b_pos := b.get_world_center()
+			var dist := camp_pos.distance_to(b_pos)
+			if dist > 56.0 * float(WorldGrid.TILE_SIZE):
+				continue
+			var def_cov := get_defense_power_at(sim, b_pos)
+			var score := 80.0 - dist * 0.04 - def_cov * 45.0
+			if score > best_score:
+				best_score = score
+				best_target_pos = b_pos
+				best_target_id = b.id
+				best_is_worker = false
+
+	if best_target_id == -1:
+		return false
+
+	var rid := _next_raider_id
+	_next_raider_id += 1
+	var r_strength := clampf(0.8 + (threat / 100.0) * 1.4, 0.8, 2.4)
+	bandit_raiders[rid] = {
+		"id": rid,
+		"camp_id": int(camp["id"]),
+		"world_pos": camp_pos,
+		"target_pos": best_target_pos,
+		"target_id": best_target_id,
+		"target_is_worker": best_is_worker,
+		"strength": r_strength,
+		"state": "advancing", # advancing | retreating
+		"loot": {},
+	}
+	camp["discovered"] = true
+	_pending_alerts.append({
+		"title_fr": "Alerte : pillards en approche d'une route !",
+		"world_pos": camp_pos,
+	})
+	return true
+
+
+func spawn_test_raid(camp_id: int, target_world_pos: Vector2, target_building_id: int, strength: float = 1.0) -> int:
+	if not bandit_camps.has(camp_id):
+		return -1
+	var camp: Dictionary = bandit_camps[camp_id]
+	var rid := _next_raider_id
+	_next_raider_id += 1
+	bandit_raiders[rid] = {
+		"id": rid,
+		"camp_id": camp_id,
+		"world_pos": camp["world_pos"],
+		"target_pos": target_world_pos,
+		"target_id": target_building_id,
+		"target_is_worker": false,
+		"strength": strength,
+		"state": "advancing",
+		"loot": {},
+	}
+	return rid
+
+
+func _tick_raiders(step_dt: float, sim: SimulationEngine) -> void:
+	var to_remove: Array[int] = []
+	var speed := maxf(20.0, sim.balance.bandit_raider_speed)
+
+	for rid in bandit_raiders:
+		var r: Dictionary = bandit_raiders[rid]
+		var pos: Vector2 = r["world_pos"]
+		var state: String = str(r["state"])
+
+		# 1. Automated guard interception check (active whenever a raider enters a defended zone!)
+		var defender := _find_intercepting_post(sim, pos)
+		if defender != null:
+			var post_power := get_post_effective_power(defender)
+			# Real activity wear: consume 1 equipment unit ONLY during an actual skirmish!
+			_consume_post_skirmish_wear(defender, sim.balance.defense_wear_per_skirmish)
+			if post_power >= float(r["strength"]):
+				# Raider repelled cleanly! Drop any loot as physical salvage!
+				var loot: Dictionary = r.get("loot", {})
+				if not loot.is_empty():
+					sim.spawn_salvage_pile(sim.grid.world_to_cell(pos), loot)
+				total_raids_repelled += 1
+				_pending_alerts.append({
+					"title_fr": "%s a repoussé des pillards !" % defender.data.display_name,
+					"world_pos": defender.get_world_center(),
+				})
+				to_remove.append(int(rid))
+				continue
+			else:
+				# Weakened raider retreats immediately
+				r["strength"] = maxf(0.1, float(r["strength"]) - post_power * 0.7)
+				r["state"] = "retreating"
+				state = "retreating"
+
+		var dest: Vector2 = r["target_pos"]
+		if state == "retreating":
+			var camp: Dictionary = bandit_camps.get(int(r["camp_id"]), {})
+			dest = camp.get("world_pos", pos)
+		elif bool(r["target_is_worker"]):
+			var w: WorkerAgent = sim.workers.get(int(r["target_id"]), null)
+			if w != null:
+				dest = w.world_pos
+				r["target_pos"] = dest
+
+		var diff := dest - pos
+		var step_dist := speed * step_dt
+		if diff.length() <= step_dist + 4.0:
+			r["world_pos"] = dest
+			if state == "advancing":
+				_execute_raid_theft(r, sim)
+				r["state"] = "retreating"
+			else:
+				# Returned to camp -> store stolen goods inside camp (recoverable via expedition!)
+				var camp: Dictionary = bandit_camps.get(int(r["camp_id"]), {})
+				if not camp.is_empty():
+					var camp_loot: Dictionary = camp["stolen_goods"]
+					var r_loot: Dictionary = r["loot"]
+					for k in r_loot:
+						camp_loot[k] = int(camp_loot.get(k, 0)) + int(r_loot[k])
+				to_remove.append(int(rid))
+		else:
+			r["world_pos"] = pos + diff.normalized() * step_dist
+
+	for rid in to_remove:
+		bandit_raiders.erase(rid)
+
+
+func _execute_raid_theft(r: Dictionary, sim: SimulationEngine) -> void:
+	var max_steal := maxi(1, sim.balance.bandit_max_steal_qty)
+	var stolen_any := false
+	if bool(r["target_is_worker"]):
+		var w: WorkerAgent = sim.workers.get(int(r["target_id"]), null)
+		if w != null and w.is_carrying_to_target() and w.carried_amount > 0:
+			var iid := w.carried_resource_id
+			var take := mini(max_steal, w.carried_amount)
+			var tb: BuildingInstance = sim.buildings.get(w.target_building_id, null)
+			if tb != null:
+				tb.release_reservation(iid, take)
+			w.carried_amount -= take
+			if w.carried_amount <= 0:
+				w.carried_resource_id = &""
+				w.state = WorkerAgent.State.RETURNING
+			r["loot"][iid] = int(r["loot"].get(iid, 0)) + take
+			total_goods_stolen += take
+			stolen_any = true
+	else:
+		var b: BuildingInstance = sim.buildings.get(int(r["target_id"]), null)
+		if b != null and not b.is_under_construction:
+			var dict_src := b.input_storage if b.data.category == BuildingData.Category.STORAGE else b.output_storage
+			for k in dict_src.keys().duplicate():
+				var iid := StringName(k)
+				var avail := int(dict_src.get(iid, 0))
+				var take := mini(max_steal, avail)
+				if take > 0:
+					var ok := b.take_stored(iid, take) if b.data.category == BuildingData.Category.STORAGE else b.take_output(iid, take)
+					if ok:
+						r["loot"][iid] = int(r["loot"].get(iid, 0)) + take
+						total_goods_stolen += take
+						stolen_any = true
+						break
+	if stolen_any:
+		sim.economy_changed.emit()
+		_pending_alerts.append({
+			"title_fr": "Des pillards ont dérobé des marchandises ! Sécurisez la zone avec un Poste de garde.",
+			"world_pos": r["world_pos"],
+		})
+
+
+func get_post_effective_power(b: BuildingInstance) -> float:
+	if b == null or b.is_under_construction or b.is_paused or b.data.category != BuildingData.Category.DEFENSE:
+		return 0.0
+	var base_p := b.data.defense_power
+	var best_bonus := 0.0
+	for k in b.input_storage:
+		if int(b.input_storage[k]) > 0:
+			best_bonus = maxf(best_bonus, float(EQUIP_WEIGHTS.get(StringName(k), 0.4)))
+	return base_p + best_bonus
+
+
+func get_defense_power_at(sim: SimulationEngine, world_pos: Vector2) -> float:
+	var total := 0.0
+	for b_id in sim.buildings:
+		var b: BuildingInstance = sim.buildings[b_id]
+		if b.is_under_construction or b.is_paused or b.data.category != BuildingData.Category.DEFENSE:
+			continue
+		var rad_px := b.data.defense_radius * float(WorldGrid.TILE_SIZE)
+		if b.get_world_center().distance_to(world_pos) <= rad_px:
+			total += get_post_effective_power(b)
+	return total
+
+
+func _find_intercepting_post(sim: SimulationEngine, world_pos: Vector2) -> BuildingInstance:
+	var best: BuildingInstance = null
+	var best_p := 0.0
+	for b_id in sim.buildings:
+		var b: BuildingInstance = sim.buildings[b_id]
+		if b.is_under_construction or b.is_paused or b.data.category != BuildingData.Category.DEFENSE:
+			continue
+		if b.data.defense_radius <= 0.0 or b.data.defense_power <= 0.0:
+			continue
+		var rad_px := b.data.defense_radius * float(WorldGrid.TILE_SIZE)
+		if b.get_world_center().distance_to(world_pos) <= rad_px:
+			var p := get_post_effective_power(b)
+			if p > best_p:
+				best_p = p
+				best = b
+	return best
+
+
+func _consume_post_skirmish_wear(b: BuildingInstance, wear_qty: int) -> void:
+	if wear_qty <= 0 or b == null:
+		return
+	for iid: StringName in [&"bronze_weapon", &"copper_weapon", &"bow_arrows", &"wood_shield", &"ration"]:
+		if b.get_input_count(iid) >= wear_qty:
+			b.take_stored(iid, wear_qty)
+			return
+
+
+func can_launch_expedition(sim: SimulationEngine, barracks_id: int, camp_id: int) -> Dictionary:
+	if not sim.buildings.has(barracks_id) or not bandit_camps.has(camp_id):
+		return {"ok": false, "reason_fr": "Caserne ou camp introuvable"}
+	var b: BuildingInstance = sim.buildings[barracks_id]
+	var camp: Dictionary = bandit_camps[camp_id]
+	if b.is_under_construction or b.is_paused or b.data.id != DataRegistry.BUILDING_BARRACKS:
+		return {"ok": false, "reason_fr": "Caserne non opérationnelle"}
+	if bool(camp["neutralized"]) or not bool(camp["discovered"]):
+		return {"ok": false, "reason_fr": "Camp non découvert ou déjà neutralisé"}
+	var req := maxi(1, sim.balance.expedition_equipment_cost)
+	var avail := 0
+	for iid: StringName in [&"bronze_weapon", &"copper_weapon", &"bow_arrows", &"wood_shield"]:
+		avail += b.get_input_count(iid)
+	if avail < req:
+		return {"ok": false, "reason_fr": "Équipement insuffisant (%d / %d armes ou boucliers)" % [avail, req]}
+	return {"ok": true, "reason_fr": ""}
+
+
+func launch_expedition_against_camp(sim: SimulationEngine, barracks_id: int, camp_id: int) -> bool:
+	var check := can_launch_expedition(sim, barracks_id, camp_id)
+	if not bool(check["ok"]):
+		return false
+	var b: BuildingInstance = sim.buildings[barracks_id]
+	var camp: Dictionary = bandit_camps[camp_id]
+	var rem := maxi(1, sim.balance.expedition_equipment_cost)
+	for iid: StringName in [&"bronze_weapon", &"copper_weapon", &"bow_arrows", &"wood_shield"]:
+		if rem <= 0:
+			break
+		var take := mini(rem, b.get_input_count(iid))
+		if take > 0 and b.take_stored(iid, take):
+			rem -= take
+	var eid := _next_exp_id
+	_next_exp_id += 1
+	expeditions[eid] = {
+		"id": eid,
+		"barracks_id": barracks_id,
+		"camp_id": camp_id,
+		"world_pos": b.get_world_center(),
+		"target_pos": camp["world_pos"],
+	}
+	sim.economy_changed.emit()
+	_pending_alerts.append({
+		"title_fr": "Expédition de sécurité envoyée contre le camp de bandits !",
+		"world_pos": b.get_world_center(),
+	})
+	return true
+
+
+func _tick_expeditions(step_dt: float, sim: SimulationEngine) -> void:
+	var done: Array[int] = []
+	var speed := maxf(30.0, sim.balance.worker_base_speed * 1.15)
+	for eid in expeditions:
+		var ex: Dictionary = expeditions[eid]
+		var pos: Vector2 = ex["world_pos"]
+		var dest: Vector2 = ex["target_pos"]
+		var diff := dest - pos
+		var step_d := speed * step_dt
+		if diff.length() <= step_d + 6.0:
+			var cid := int(ex["camp_id"])
+			if bandit_camps.has(cid):
+				var camp: Dictionary = bandit_camps[cid]
+				if not bool(camp["neutralized"]):
+					camp["neutralized"] = true
+					total_camps_neutralized += 1
+					var reward: Dictionary = (camp.get("stolen_goods", {}) as Dictionary).duplicate()
+					reward[DataRegistry.ITEM_COPPER_INGOT] = int(reward.get(DataRegistry.ITEM_COPPER_INGOT, 0)) + 10
+					camp["stolen_goods"] = {}
+					sim.spawn_salvage_pile(camp["cell"] as Vector2i, reward)
+					_pending_alerts.append({
+						"title_fr": "Camp de bandits neutralisé ! Butin récupérable au sol (E).",
+						"world_pos": camp["world_pos"],
+					})
+			done.append(int(eid))
+		else:
+			ex["world_pos"] = pos + diff.normalized() * step_d
+	for eid in done:
+		expeditions.erase(eid)
+
+
+func get_active_discovered_camps() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for cid in bandit_camps:
+		var c: Dictionary = bandit_camps[cid]
+		if bool(c["discovered"]) and not bool(c["neutralized"]):
+			out.append(c)
+	return out
+
+
+func to_dict() -> Dictionary:
+	var camps_arr: Array = []
+	for cid in bandit_camps:
+		var c: Dictionary = bandit_camps[cid]
+		var cell: Vector2i = c["cell"]
+		var loot_s: Dictionary = {}
+		for k in c["stolen_goods"]:
+			loot_s[String(k)] = int(c["stolen_goods"][k])
+		camps_arr.append({
+			"id": int(c["id"]),
+			"x": cell.x,
+			"y": cell.y,
+			"strength": float(c["strength"]),
+			"max_strength": float(c["max_strength"]),
+			"discovered": bool(c["discovered"]),
+			"neutralized": bool(c["neutralized"]),
+			"raid_cooldown": float(c["raid_cooldown"]),
+			"stolen_goods": loot_s,
+		})
+	return {
+		"camps": camps_arr,
+		"total_raids_repelled": total_raids_repelled,
+		"total_goods_stolen": total_goods_stolen,
+		"total_camps_neutralized": total_camps_neutralized,
+		"next_camp_id": _next_camp_id,
+	}
+
+
+func from_dict(d: Dictionary, grid: WorldGrid) -> void:
+	reset()
+	total_raids_repelled = int(d.get("total_raids_repelled", 0))
+	total_goods_stolen = int(d.get("total_goods_stolen", 0))
+	total_camps_neutralized = int(d.get("total_camps_neutralized", 0))
+	var max_id := 0
+	for entry in d.get("camps", []):
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var cd: Dictionary = entry
+		var cid := int(cd.get("id", 0))
+		var cell := Vector2i(int(cd.get("x", 0)), int(cd.get("y", 0)))
+		var loot: Dictionary = {}
+		for k in cd.get("stolen_goods", {}):
+			loot[StringName(str(k))] = int(cd["stolen_goods"][k])
+		bandit_camps[cid] = {
+			"id": cid,
+			"cell": cell,
+			"world_pos": grid.cell_to_world_center(cell) if grid != null else Vector2.ZERO,
+			"strength": float(cd.get("strength", 1.0)),
+			"max_strength": float(cd.get("max_strength", 1.0)),
+			"discovered": bool(cd.get("discovered", false)),
+			"neutralized": bool(cd.get("neutralized", false)),
+			"raid_cooldown": float(cd.get("raid_cooldown", 60.0)),
+			"stolen_goods": loot,
+		}
+		max_id = maxi(max_id, cid)
+	_next_camp_id = maxi(int(d.get("next_camp_id", 1)), max_id + 1)

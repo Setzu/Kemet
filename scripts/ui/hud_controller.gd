@@ -47,12 +47,14 @@ const DOCK_CAT_EXTRACTION: StringName = &"extraction"
 const DOCK_CAT_PRODUCTION: StringName = &"production"
 const DOCK_CAT_LOGISTICS: StringName = &"logistics"
 const DOCK_CAT_KNOWLEDGE: StringName = &"knowledge"
+const DOCK_CAT_DEFENSE: StringName = &"defense"
 const DOCK_CAT_ORDER: Array[StringName] = [
 	DOCK_CAT_ROADS,
 	DOCK_CAT_EXTRACTION,
 	DOCK_CAT_PRODUCTION,
 	DOCK_CAT_LOGISTICS,
 	DOCK_CAT_KNOWLEDGE,
+	DOCK_CAT_DEFENSE,
 	DOCK_CAT_ALL,
 ]
 const DOCK_CAT_LABELS: Dictionary = {
@@ -61,6 +63,7 @@ const DOCK_CAT_LABELS: Dictionary = {
 	DOCK_CAT_PRODUCTION: "Ateliers",
 	DOCK_CAT_LOGISTICS: "Logistique",
 	DOCK_CAT_KNOWLEDGE: "Savoirs",
+	DOCK_CAT_DEFENSE: "Défense",
 	DOCK_CAT_ALL: "Tout",
 }
 
@@ -564,6 +567,7 @@ func _rebuild_toolbar() -> void:
 		BuildingData.Category.HOUSING,
 		BuildingData.Category.EXPLORATION,
 		BuildingData.Category.RESEARCH,
+		BuildingData.Category.DEFENSE,
 	]):
 		var bd := _registry.get_building(b_id)
 		var short_txt := _compact_button_name(bd)
@@ -615,6 +619,16 @@ func _compact_button_name(bd: BuildingData) -> String:
 			return "Scriptorium"
 		DataRegistry.BUILDING_INSTRUMENT_WORKSHOP:
 			return "Instruments"
+		DataRegistry.BUILDING_ARMORY:
+			return "Armurerie"
+		DataRegistry.BUILDING_GUARD_POST:
+			return "Poste garde"
+		DataRegistry.BUILDING_WATCHTOWER:
+			return "Tour guet"
+		DataRegistry.BUILDING_BARRACKS:
+			return "Caserne"
+		DataRegistry.BUILDING_FORTIFIED_WALL:
+			return "Muraille"
 		DataRegistry.BUILDING_COPPER_MINE:
 			return "Cuivre"
 		DataRegistry.BUILDING_TIN_MINE:
@@ -897,6 +911,8 @@ func _tool_matches_dock_category(tid: StringName, cat_id: StringName) -> bool:
 		BuildingData.Category.EXTRACTION:
 			return cat_id == DOCK_CAT_EXTRACTION
 		BuildingData.Category.PRODUCTION:
+			if bd.id == DataRegistry.BUILDING_ARMORY:
+				return cat_id == DOCK_CAT_PRODUCTION or cat_id == DOCK_CAT_DEFENSE
 			if bd.id in [DataRegistry.BUILDING_SCRIBE_WORKSHOP, DataRegistry.BUILDING_TABLET_WORKSHOP, DataRegistry.BUILDING_SCRIPTORIUM, DataRegistry.BUILDING_INSTRUMENT_WORKSHOP, &"ink_workshop", &"academy"]:
 				return cat_id == DOCK_CAT_PRODUCTION or cat_id == DOCK_CAT_KNOWLEDGE
 			return cat_id == DOCK_CAT_PRODUCTION
@@ -904,6 +920,8 @@ func _tool_matches_dock_category(tid: StringName, cat_id: StringName) -> bool:
 			return cat_id == DOCK_CAT_LOGISTICS
 		BuildingData.Category.RESEARCH:
 			return cat_id == DOCK_CAT_KNOWLEDGE
+		BuildingData.Category.DEFENSE:
+			return cat_id == DOCK_CAT_DEFENSE
 	return false
 
 
@@ -1320,6 +1338,18 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 				stock_lines.append("• %s : %d/%d étudiées • %d en labo • %d transit • %d manq." % [
 					nm, int(st["delivered"]), int(st["required"]), in_lab, int(st["in_transit"]), int(st["missing"])
 				])
+	elif b_data.category == BuildingData.Category.DEFENSE:
+		var eff_p := _simulation.threats.get_post_effective_power(b) if (_simulation != null and _simulation.threats != null) else b_data.defense_power
+		stock_lines.append("Couverture : %.0f cases • Puissance : %.1f" % [b_data.defense_radius, eff_p])
+		if b_data.surveillance_radius > b_data.defense_radius:
+			stock_lines.append("Surveillance avancée : %.0f cases (détecte les camps)." % b_data.surveillance_radius)
+		stock_lines.append("• Équipements stockés (usure uniquement en interception réelle) :")
+		for k in b_data.input_items:
+			var iid := StringName(k)
+			stock_lines.append("  • %s : %d / %d" % [registry.get_item_display_name(iid), b.get_input_count(iid), b_data.max_input_storage])
+		if b_data.id == DataRegistry.BUILDING_BARRACKS and _simulation != null and _simulation.threats != null:
+			var camps := _simulation.threats.get_active_discovered_camps()
+			stock_lines.append("• Camps de bandits découverts : %d (expéditions disponibles dans l'onglet Prospérité & Menace)." % camps.size())
 	elif b_data.category == BuildingData.Category.MONUMENT:
 		var reqs := b.get_current_tier_requirements()
 		if b.is_monument_complete():

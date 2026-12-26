@@ -177,6 +177,7 @@ func _run_all_tests() -> void:
 	test_procedural_world_generation_and_fog()
 	test_survey_obelisk_placement_delivery_and_reveal()
 	test_terrain_clutter_and_clearing()
+	test_wild_resources()
 	test_exhaustible_deposits_constructible_and_infinite_water()
 	test_manual_gathering_and_building_transfers()
 	test_player_build_overlap_and_unstuck()
@@ -210,6 +211,7 @@ func _run_all_tests() -> void:
 	await test_new_game_maison_de_vie_catalog_to_first_research()
 	await test_phase1_science_packs_labs_and_research_queue()
 	await test_phase2_prosperity_smoothing_tiers_and_ui()
+	await test_phase3_bandits_defense_and_expeditions()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -1697,6 +1699,7 @@ func test_new_game_maison_de_vie_catalog_to_first_research() -> void:
 		HudController.DOCK_CAT_PRODUCTION,
 		HudController.DOCK_CAT_LOGISTICS,
 		HudController.DOCK_CAT_KNOWLEDGE,
+		HudController.DOCK_CAT_DEFENSE,
 	]
 	for bid in reg.get_buildable_building_ids():
 		var bd := reg.get_building(bid)
@@ -1808,7 +1811,7 @@ func test_phase1_science_packs_labs_and_research_queue() -> void:
 
 	# Save v8 round-trip preserves research_queue & research_paused!
 	var saved_v8 := SaveManager.serialize_simulation(sim)
-	_assert(int(saved_v8.get("version", 0)) == 8, "SaveManager must emit version 8")
+	_assert(int(saved_v8.get("version", 0)) == SaveManager.SAVE_VERSION, "SaveManager must emit current SAVE_VERSION")
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved_v8), "Save v8 must reload cleanly")
 	_assert(rel.research_paused and rel.research_queue.size() == sim.research_queue.size(), "Save v8 must preserve research_queue and research_paused")
@@ -1881,8 +1884,73 @@ func test_phase2_prosperity_smoothing_tiers_and_ui() -> void:
 	main_node.hud.set_economy_open(true)
 	main_node.hud._economy_panel.set_active_tab(3)
 	await process_frame
-	_assert(main_node.hud._economy_panel._prosp_factors_vbox.get_child_count() == 7, "Prosperity Dashboard tab must display all 7 contributing factors")
+	_assert(main_node.hud._economy_panel._prosp_factors_vbox.get_child_count() >= 7, "Prosperity Dashboard tab must display all 7 contributing factors")
 	main_node.queue_free()
+
+
+func test_phase3_bandits_defense_and_expeditions() -> void:
+	var sim := _new_sim(1337)
+	# 1. Procedural desert bandit camps generated safely away from spawn
+	_assert(sim.threats.bandit_camps.size() >= 2, "Procedural world must generate desert bandit camps")
+	var spawn := sim.world_gen.spawn_cell
+	var first_camp_id := -1
+	for cid in sim.threats.bandit_camps:
+		var camp: Dictionary = sim.threats.bandit_camps[cid]
+		var dist := Vector2((camp["cell"] as Vector2i) - spawn).length()
+		_assert(dist >= 24.0, "Bandit camp must never spawn inside the starter village (dist=%.1f)" % dist)
+		if first_camp_id == -1:
+			first_camp_id = int(cid)
+
+	# 2. Early defense buildings & Armory unlocked at start (before first threat!)
+	_assert(sim.is_building_unlocked(DataRegistry.BUILDING_GUARD_POST), "Guard Post must be unlocked at game start")
+	_assert(sim.is_building_unlocked(DataRegistry.BUILDING_WATCHTOWER), "Watchtower must be unlocked at game start")
+	_assert(sim.is_building_unlocked(DataRegistry.BUILDING_ARMORY), "Armory must be unlocked at game start")
+
+	# 3. Zero passive consumption while guards are idle!
+	var base := spawn + Vector2i(8, -2)
+	_prepare_pad(sim, base, Vector2i(14, 10))
+	var gp := sim.place_building(DataRegistry.BUILDING_GUARD_POST, base, false, false, true)
+	gp.add_input(DataRegistry.ITEM_WOOD_SHIELD, 5)
+	for _i in range(60):
+		sim.tick(0.2)
+	_assert(gp.get_input_count(DataRegistry.ITEM_WOOD_SHIELD) == 5, "Guard Post MUST NOT consume equipment while idle")
+
+	# 4. Automated guard interception repels raider & consumes 1 equipment unit on real skirmish!
+	var rid := sim.threats.spawn_test_raid(first_camp_id, gp.get_world_center(), gp.id, 1.5)
+	_assert(rid > 0, "Test raid should spawn")
+	# Place raider inside guard post radius to verify immediate automated interception
+	sim.threats.bandit_raiders[rid]["world_pos"] = gp.get_world_center() + Vector2(64.0, 0.0)
+	sim.tick(0.1)
+	_assert(not sim.threats.bandit_raiders.has(rid), "Automated Guard Post must repel raider entering its defense radius")
+	_assert(sim.threats.total_raids_repelled == 1, "Repelled raid counter must increment")
+	_assert(gp.get_input_count(DataRegistry.ITEM_WOOD_SHIELD) == 4, "Real skirmish must consume exactly 1 equipment unit")
+
+	# 5. Automated Security Expedition from Barracks permanently neutralizes discovered camp!
+	sim.unlocked_techs[DataRegistry.TECH_COPPER_PROSPECTING] = true
+	var brk := sim.place_building(DataRegistry.BUILDING_BARRACKS, base + Vector2i(4, 0), false, false, true)
+	brk.add_input(DataRegistry.ITEM_COPPER_WEAPON, 5)
+	sim.threats.bandit_camps[first_camp_id]["discovered"] = true
+	_assert(sim.threats.launch_expedition_against_camp(sim, brk.id, first_camp_id), "Barracks with equipment must launch automated expedition")
+	_assert(brk.get_input_count(DataRegistry.ITEM_COPPER_WEAPON) == 2, "Expedition must consume 3 weapons")
+	# Fast-forward expedition to target camp
+	for eid in sim.threats.expeditions:
+		sim.threats.expeditions[eid]["world_pos"] = sim.threats.bandit_camps[first_camp_id]["world_pos"]
+	sim.tick(0.1)
+	_assert(bool(sim.threats.bandit_camps[first_camp_id]["neutralized"]), "Expedition must permanently neutralize bandit camp")
+	_assert(sim.threats.total_camps_neutralized == 1, "Neutralized camp counter must increment")
+
+	# 6. Peaceful mode disables raids cleanly!
+	sim.prosperity.peaceful_mode = true
+	sim.threats.spawn_test_raid(first_camp_id, gp.get_world_center(), gp.id, 1.0)
+	sim.tick(0.1)
+	_assert(sim.threats.bandit_raiders.is_empty(), "Peaceful mode must clear/suppress all active bandit raids")
+
+	# 7. Save v9 round-trip preserves bandit camps & defense stats!
+	var saved_v9 := SaveManager.serialize_simulation(sim)
+	_assert(int(saved_v9.get("version", 0)) == SaveManager.SAVE_VERSION, "SaveManager must emit current SAVE_VERSION")
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved_v9), "Save v9 must reload cleanly")
+	_assert(rel.threats.total_raids_repelled == 1 and rel.threats.total_camps_neutralized == 1, "Save v9 must preserve defense stats and camps")
 
 
 func test_terrain_clutter_and_clearing() -> void:
@@ -1910,6 +1978,27 @@ func test_terrain_clutter_and_clearing() -> void:
 
 	_assert(veiled_decor != Vector2i(-1, -1), "Veiled sectors must contain natural obstacles")
 	_assert(not sim.clear_decor_at(veiled_decor), "Clearing an obstacle inside veiled fog must be rejected")
+
+
+func test_wild_resources() -> void:
+	var sim := SimulationEngine.new()
+	sim.setup_starting_map(1337)
+	var cells := {}
+	for cell: Vector2i in sim.grid.deposits:
+		if cell.distance_to(sim.world_gen.spawn_cell) <= sim.world_gen_config.starting_reveal_radius:
+			cells[sim.grid.get_deposit(cell)] = cell
+	for item in [&"raw_wood", &"dates", &"sand", &"fish"]:
+		_assert(cells.has(item), "Missing starting resource %s" % item)
+		if not cells.has(item):
+			return
+		var cell: Vector2i = cells[item]
+		for i in sim.grid.get_deposit_amount(cell):
+			_assert(sim.gather_deposit_tile(cell) == item, "Manual harvest of %s" % item)
+	var saved := SaveManager.serialize_simulation(sim)
+	_assert(SaveManager.deserialize_simulation(sim, saved), "Reload depleted deposits")
+	for item in [&"raw_wood", &"dates", &"sand", &"fish"]:
+		_assert(sim.grid.get_deposit(cells[item]) == &"", "Depleted %s stays depleted" % item)
+	_assert(sim.gather_deposit_tile(cells[&"fish"]) == DataRegistry.ITEM_WATER, "Water after fishing")
 
 
 func test_exhaustible_deposits_constructible_and_infinite_water() -> void:
