@@ -1058,7 +1058,8 @@ func refresh() -> void:
 
 
 func _update_highlights() -> void:
-	var focus_id := _hovered_tech_id if _hovered_tech_id != &"" else _selected_tech_id
+	# Highlight strictly on clicked selection (zero hover highlight).
+	var focus_id := _selected_tech_id
 	var prereq_set: Dictionary = {}
 	var dep_set: Dictionary = {}
 	if focus_id != &"" and _registry != null:
@@ -1067,13 +1068,13 @@ func _update_highlights() -> void:
 
 	for tid in _cards:
 		var card: TechTreeCard = _cards[tid]
-		if tid == _selected_tech_id or tid == _hovered_tech_id:
+		if tid == _selected_tech_id:
 			card.set_highlight_mode(TechTreeCard.HighlightMode.SELECTED)
 		elif prereq_set.has(tid):
 			card.set_highlight_mode(TechTreeCard.HighlightMode.PREREQ)
 		elif dep_set.has(tid):
 			card.set_highlight_mode(TechTreeCard.HighlightMode.DEPENDENT)
-		elif _hovered_tech_id != &"":
+		elif _selected_tech_id != &"":
 			card.set_highlight_mode(TechTreeCard.HighlightMode.DIMMED)
 		else:
 			card.set_highlight_mode(TechTreeCard.HighlightMode.NORMAL)
@@ -1440,17 +1441,13 @@ func _on_card_activated(tid: StringName) -> void:
 		research_requested.emit(tid)
 
 
-func _on_card_hovered(tid: StringName) -> void:
-	_hovered_tech_id = tid
-	_update_highlights()
-	_lines_layer.update_states(_simulation, _registry, _hovered_tech_id, _selected_tech_id)
+func _on_card_hovered(_tid: StringName) -> void:
+	# Hover highlight intentionally disabled: highlights activate only on click.
+	pass
 
 
-func _on_card_unhovered(tid: StringName) -> void:
-	if _hovered_tech_id == tid:
-		_hovered_tech_id = &""
-		_update_highlights()
-		_lines_layer.update_states(_simulation, _registry, _hovered_tech_id, _selected_tech_id)
+func _on_card_unhovered(_tid: StringName) -> void:
+	pass
 
 
 func _on_canvas_gui_input(event: InputEvent) -> void:
@@ -1520,7 +1517,7 @@ class _TechTreeLinesLayer extends Control:
 			draw_line(Vector2(0.0, y), Vector2(sz.x, y), grid_col, 1.0)
 			y += step
 
-		var focus_id := _hovered_id if _hovered_id != &"" else _selected_id
+		var focus_id := _selected_id
 		var ancestor_nodes: Dictionary = {}
 		var dependent_nodes: Dictionary = {}
 		if focus_id != &"" and _reg != null:
@@ -1548,41 +1545,41 @@ class _TechTreeLinesLayer extends Control:
 				var to_avail := _sim != null and _sim.are_tech_prerequisites_met(to_id)
 
 				var col: Color
-				var width := 2.0
+				var width := 1.1
 				if is_prereq_edge:
 					col = KemetTheme.TURQUOISE if not to_done else Color(0.42, 0.92, 0.64)
-					width = 3.2
+					width = 1.8
 				elif is_dep_edge:
 					col = KemetTheme.GOLD_BRIGHT
-					width = 3.0
+					width = 1.7
 				elif from_done and to_done:
-					col = Color(0.42, 0.88, 0.60, 0.85)
-					width = 2.4
+					col = Color(0.42, 0.88, 0.60, 0.78)
+					width = 1.3
 				elif from_done and to_avail:
-					col = KemetTheme.GOLD_BRIGHT
-					width = 2.2
+					col = Color(KemetTheme.GOLD_BRIGHT.r, KemetTheme.GOLD_BRIGHT.g, KemetTheme.GOLD_BRIGHT.b, 0.82)
+					width = 1.2
 				elif from_done:
-					col = Color(KemetTheme.GOLD_BASE.r, KemetTheme.GOLD_BASE.g, KemetTheme.GOLD_BASE.b, 0.72)
-					width = 2.0
+					col = Color(KemetTheme.GOLD_BASE.r, KemetTheme.GOLD_BASE.g, KemetTheme.GOLD_BASE.b, 0.62)
+					width = 1.1
 				else:
-					col = Color(0.32, 0.45, 0.58, 0.44)
-					width = 1.6
+					col = Color(0.32, 0.45, 0.58, 0.36)
+					width = 1.0
 
-				# Strongly attenuate unrelated connections when hovering or selecting a tech!
+				# Attenuate unrelated connections when a tech is clicked/selected
 				if focus_id != &"" and not is_hl:
-					col.a *= 0.20
+					col.a *= 0.22
 
 				if is_hl:
-					var glow_col := Color(col.r, col.g, col.b, col.a * 0.18)
-					draw_polyline(pts, glow_col, width + 3.0, true)
+					var glow_col := Color(col.r, col.g, col.b, col.a * 0.12)
+					draw_polyline(pts, glow_col, width + 1.6, true)
 
 				draw_polyline(pts, col, width, true)
-				draw_circle(pts[0], 3.0 if is_hl else 2.2, col)
+				draw_circle(pts[0], 1.8 if is_hl else 1.4, col)
 				var tip := pts[pts.size() - 1]
 				var arrow := PackedVector2Array([
 					tip,
-					tip + Vector2(-4.5, -7.0),
-					tip + Vector2(4.5, -7.0),
+					tip + Vector2(-2.8, -4.6),
+					tip + Vector2(2.8, -4.6),
 				])
 				draw_colored_polygon(arrow, col)
 

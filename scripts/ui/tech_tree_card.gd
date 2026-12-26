@@ -65,20 +65,20 @@ static func _ensure_styles() -> void:
 	if _styles_ready:
 		return
 	_styles_ready = true
-	_style_locked = KemetTheme.make_box(Color(0.055, 0.118, 0.180, 0.92), Color(0.24, 0.34, 0.44, 0.72), 9, 2, 7, 5, 4, Vector2(0, 2))
-	_style_insufficient = KemetTheme.make_box(Color(0.075, 0.190, 0.295, 0.96), KemetTheme.GOLD_DIM, 9, 2, 7, 5, 5, Vector2(0, 2))
-	_style_available = KemetTheme.make_box(Color(0.095, 0.245, 0.375, 0.98), KemetTheme.GOLD_BASE, 9, 2, 7, 5, 6, Vector2(0, 3))
-	_style_ready = KemetTheme.make_box(Color(0.120, 0.285, 0.415, 0.98), KemetTheme.GOLD_BRIGHT, 9, 2, 7, 5, 8, Vector2(0, 3))
-	_style_active = KemetTheme.make_box(Color(0.082, 0.275, 0.365, 0.99), KemetTheme.TURQUOISE, 9, 3, 7, 5, 10, Vector2(0, 3))
-	_style_unlocked = KemetTheme.make_box(Color(0.068, 0.235, 0.245, 0.97), Color(0.36, 0.84, 0.58, 0.98), 9, 2, 7, 5, 6, Vector2(0, 2))
-	_style_selected_ring = KemetTheme.make_box(Color(0.135, 0.310, 0.445, 0.99), KemetTheme.GOLD_BRIGHT, 9, 3, 7, 5, 12, Vector2(0, 4))
-	_style_prereq_ring = KemetTheme.make_box(Color(0.090, 0.265, 0.360, 0.98), KemetTheme.TURQUOISE, 9, 3, 7, 5, 8, Vector2(0, 3))
-	_style_dependent_ring = KemetTheme.make_box(Color(0.140, 0.240, 0.340, 0.98), Color(0.98, 0.78, 0.30, 0.98), 9, 3, 7, 5, 8, Vector2(0, 3))
+	_style_locked = KemetTheme.make_box(Color(0.055, 0.118, 0.180, 0.92), Color(0.24, 0.34, 0.44, 0.65), 8, 1, 7, 5, 2, Vector2(0, 1))
+	_style_insufficient = KemetTheme.make_box(Color(0.075, 0.190, 0.295, 0.96), KemetTheme.GOLD_DIM, 8, 1, 7, 5, 3, Vector2(0, 1))
+	_style_available = KemetTheme.make_box(Color(0.095, 0.245, 0.375, 0.98), KemetTheme.GOLD_BASE, 8, 1, 7, 5, 3, Vector2(0, 2))
+	_style_ready = KemetTheme.make_box(Color(0.120, 0.285, 0.415, 0.98), KemetTheme.GOLD_BRIGHT, 8, 1, 7, 5, 4, Vector2(0, 2))
+	_style_active = KemetTheme.make_box(Color(0.082, 0.275, 0.365, 0.99), KemetTheme.TURQUOISE, 8, 2, 7, 5, 5, Vector2(0, 2))
+	_style_unlocked = KemetTheme.make_box(Color(0.068, 0.235, 0.245, 0.97), Color(0.36, 0.84, 0.58, 0.92), 8, 1, 7, 5, 3, Vector2(0, 1))
+	_style_selected_ring = KemetTheme.make_box(Color(0.135, 0.310, 0.445, 0.99), KemetTheme.GOLD_BRIGHT, 8, 2, 7, 5, 6, Vector2(0, 2))
+	_style_prereq_ring = KemetTheme.make_box(Color(0.090, 0.265, 0.360, 0.98), KemetTheme.TURQUOISE, 8, 2, 7, 5, 4, Vector2(0, 2))
+	_style_dependent_ring = KemetTheme.make_box(Color(0.140, 0.240, 0.340, 0.98), Color(0.98, 0.78, 0.30, 0.95), 8, 2, 7, 5, 4, Vector2(0, 2))
 
-	_style_icon_frame_normal = KemetTheme.make_box(Color(0.04, 0.09, 0.15, 1.0), KemetTheme.GOLD_DIM, 7, 1, 2, 2, 2, Vector2(0, 1))
-	_style_icon_frame_gold = KemetTheme.make_box(Color(0.06, 0.13, 0.20, 1.0), KemetTheme.GOLD_BRIGHT, 7, 2, 2, 2, 3, Vector2(0, 1))
-	_style_icon_frame_emerald = KemetTheme.make_box(Color(0.05, 0.16, 0.15, 1.0), Color(0.36, 0.84, 0.58, 1.0), 7, 2, 2, 2, 3, Vector2(0, 1))
-	_style_icon_frame_locked = KemetTheme.make_box(Color(0.04, 0.08, 0.13, 0.95), Color(0.24, 0.33, 0.42, 0.7), 7, 1, 2, 2, 0)
+	_style_icon_frame_normal = KemetTheme.make_box(Color(0.04, 0.09, 0.15, 1.0), KemetTheme.GOLD_DIM, 6, 1, 2, 2, 1, Vector2(0, 1))
+	_style_icon_frame_gold = KemetTheme.make_box(Color(0.06, 0.13, 0.20, 1.0), KemetTheme.GOLD_BRIGHT, 6, 1, 2, 2, 2, Vector2(0, 1))
+	_style_icon_frame_emerald = KemetTheme.make_box(Color(0.05, 0.16, 0.15, 1.0), Color(0.36, 0.84, 0.58, 0.95), 6, 1, 2, 2, 2, Vector2(0, 1))
+	_style_icon_frame_locked = KemetTheme.make_box(Color(0.04, 0.08, 0.13, 0.95), Color(0.24, 0.33, 0.42, 0.65), 6, 1, 2, 2, 0)
 
 
 func _init(p_tech_id: StringName = &"") -> void:
@@ -415,10 +415,8 @@ func _apply_visual_styles() -> void:
 			_set_pill("Bloqué", Color(0.10, 0.15, 0.21, 0.92), Color(0.62, 0.68, 0.76))
 			_title_lbl.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
 
-	if highlight_mode == HighlightMode.DIMMED and not _is_hovered:
-		modulate = Color(0.72, 0.78, 0.85, 0.58)
-	elif _is_hovered:
-		modulate = Color(1.06, 1.05, 1.02, 1.0)
+	if highlight_mode == HighlightMode.DIMMED:
+		modulate = Color(0.76, 0.81, 0.87, 0.64)
 	else:
 		modulate = Color(1.0, 1.0, 1.0, 1.0)
 
@@ -439,16 +437,12 @@ func _process(delta: float) -> void:
 
 
 func _on_mouse_entered() -> void:
-	UiAudio.play(&"hover")
+	# No visual hover highlight: highlighting activates strictly on click selection.
 	_is_hovered = true
-	_apply_visual_styles()
-	card_hovered.emit(tech_id)
 
 
 func _on_mouse_exited() -> void:
 	_is_hovered = false
-	_apply_visual_styles()
-	card_unhovered.emit(tech_id)
 
 
 func _gui_input(event: InputEvent) -> void:
