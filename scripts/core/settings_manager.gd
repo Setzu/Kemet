@@ -3,6 +3,15 @@ extends Node
 signal settings_changed()
 
 const DEFAULT_SETTINGS_PATH: String = "user://settings.cfg"
+const DEFAULT_PINNED_RESOURCES: Array[StringName] = [
+	&"brick",
+	&"cut_stone",
+	&"papyrus_scroll",
+	&"ration",
+	&"copper_ingot",
+	&"bronze_ingot",
+	&"gold_bar",
+]
 
 var fullscreen: bool = false
 var master_volume: float = 0.85
@@ -11,6 +20,7 @@ var sfx_volume: float = 0.85
 var camera_pan_speed: float = 640.0
 var autosave_enabled: bool = true
 var minimap_collapsed: bool = false
+var pinned_resources: Array[StringName] = DEFAULT_PINNED_RESOURCES.duplicate()
 
 # Session transition flags set by MainMenu before loading scenes/main.tscn.
 var pending_load_save: bool = false
@@ -45,6 +55,15 @@ func load_settings(path: String = DEFAULT_SETTINGS_PATH) -> bool:
 	camera_pan_speed = clampf(float(cfg.get_value("camera", "pan_speed", 640.0)), 320.0, 1100.0)
 	autosave_enabled = bool(cfg.get_value("gameplay", "autosave_enabled", true))
 	minimap_collapsed = bool(cfg.get_value("interface", "minimap_collapsed", false))
+	var saved_pins: Variant = cfg.get_value("interface", "pinned_resources", [])
+	if saved_pins is Array and not (saved_pins as Array).is_empty():
+		pinned_resources.clear()
+		for p in (saved_pins as Array):
+			var sn := StringName(str(p))
+			if sn != &"" and not pinned_resources.has(sn):
+				pinned_resources.append(sn)
+	else:
+		pinned_resources = DEFAULT_PINNED_RESOURCES.duplicate()
 	return true
 
 
@@ -57,6 +76,10 @@ func save_settings(path: String = DEFAULT_SETTINGS_PATH) -> bool:
 	cfg.set_value("camera", "pan_speed", camera_pan_speed)
 	cfg.set_value("gameplay", "autosave_enabled", autosave_enabled)
 	cfg.set_value("interface", "minimap_collapsed", minimap_collapsed)
+	var pin_strs: Array[String] = []
+	for p in pinned_resources:
+		pin_strs.append(String(p))
+	cfg.set_value("interface", "pinned_resources", pin_strs)
 	return cfg.save(path) == OK
 
 
@@ -103,6 +126,32 @@ func set_autosave_enabled(enabled: bool) -> void:
 # UI-only preference: no settings_changed emission (nothing else depends on it).
 func set_minimap_collapsed(collapsed: bool) -> void:
 	minimap_collapsed = collapsed
+
+
+func is_resource_pinned(item_id: StringName) -> bool:
+	return pinned_resources.has(item_id)
+
+
+func set_resource_pinned(item_id: StringName, pinned: bool) -> void:
+	if item_id == &"":
+		return
+	if pinned:
+		if not pinned_resources.has(item_id):
+			pinned_resources.append(item_id)
+	else:
+		pinned_resources.erase(item_id)
+
+
+func toggle_resource_pinned(item_id: StringName) -> bool:
+	var now_pinned := not is_resource_pinned(item_id)
+	set_resource_pinned(item_id, now_pinned)
+	save_settings()
+	return now_pinned
+
+
+func reset_pinned_resources() -> void:
+	pinned_resources = DEFAULT_PINNED_RESOURCES.duplicate()
+	save_settings()
 
 
 func _apply_display() -> void:

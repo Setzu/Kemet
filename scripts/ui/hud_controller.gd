@@ -10,6 +10,8 @@ signal active_research_toggled(tech_id: StringName)
 signal monument_upgrade_requested()
 signal monument_focus_requested()
 signal alert_focus_requested(status_flag: int)
+signal diagnostic_focus_requested(building_id: int, world_pos: Vector2)
+signal overlay_selected(overlay_mode: int)
 signal building_upgrade_requested(building_id: int)
 signal building_cart_toggled(building_id: int, enabled: bool)
 signal building_pause_toggled(building_id: int, paused: bool)
@@ -27,6 +29,9 @@ signal main_menu_requested()
 signal quit_requested()
 
 const PAUSE_MENU_SCENE := preload("res://scenes/ui/pause_menu.tscn")
+const ResourceInventoryPanelScript := preload("res://scripts/ui/resource_inventory_panel.gd")
+const IndustrialDashboardPanelScript := preload("res://scripts/ui/industrial_dashboard_panel.gd")
+const InspectorLogisticsSectionScript := preload("res://scripts/ui/inspector_logistics_section.gd")
 
 const TOOL_SELECT: StringName = &"select"
 const TOOL_ROAD: StringName = &"road"
@@ -77,7 +82,9 @@ var _stock_qty_cache: Dictionary = {} # StringName -> int
 var _top_title_label: Label
 var _top_reqs_flow: HFlowContainer
 var _top_progress_bar: ProgressBar
+var _global_stock_clip: Control
 var _global_stock_hbox: HBoxContainer
+var _resources_toggle_btn: Button
 var _pop_btn: Button
 var _pop_cache: Vector2i = Vector2i(-1, -1)
 var _ration_buff_panel: PanelContainer
@@ -104,9 +111,11 @@ var _windows_layer: CanvasLayer = null
 var _tooltip_layer: CanvasLayer = null
 var _modal_layer: CanvasLayer = null
 var _research_backdrop: ColorRect = null
+var _resources_backdrop: ColorRect = null
 var _help_backdrop: ColorRect = null
 
 var _research_panel: TechTreePanel
+var _resources_panel: PanelContainer
 var _economy_panel: PanelContainer
 var _economy_list_vbox: VBoxContainer
 var _help_panel: PanelContainer
@@ -124,6 +133,8 @@ var _tooltip_panel: PanelContainer
 var _tooltip_label: Label
 var _dock_cat_hbox: HBoxContainer
 var _dock_cat_buttons: Dictionary = {} # StringName -> Button
+var _dock_search_edit: LineEdit = null
+var _dock_scroll: ScrollContainer = null
 var _row1_hbox: HBoxContainer
 var _row2_hbox: HBoxContainer
 var _tool_buttons: Dictionary = {} # StringName -> Button
@@ -150,6 +161,7 @@ var _insp_stocks_label: Label
 var _insp_workers_label: Label
 var _insp_throughput_label: Label
 var _insp_buff_label: Label
+var _insp_logistics_section: VBoxContainer = null
 var _insp_actions_section: VBoxContainer
 var _insp_cart_btn: Button
 var _insp_upgrade_btn: Button
@@ -191,6 +203,10 @@ func configure_from_simulation(sim: SimulationEngine) -> void:
 	sync_known_unlocked_tools()
 	if _research_panel != null:
 		_research_panel.bind(_simulation, _registry, Callable(self, "_get_item_icon"))
+	if _resources_panel != null and _resources_panel.has_method("bind"):
+		_resources_panel.bind(_simulation, _registry, Callable(self, "_get_item_icon"))
+	if _economy_panel != null and _economy_panel.has_method("bind"):
+		_economy_panel.bind(_simulation, _registry, Callable(self, "_get_item_icon"))
 	refresh_economy_and_locks()
 	refresh_research_panel()
 	set_active_tool(TOOL_SELECT)
@@ -255,6 +271,7 @@ func set_research_open(open: bool) -> void:
 	hide_floating_tooltip()
 	if open:
 		set_economy_open(false)
+		set_resources_open(false)
 		set_help_open(false)
 		_research_panel.visible = true
 		_research_panel.on_opened()
@@ -263,6 +280,27 @@ func set_research_open(open: bool) -> void:
 		_research_panel.on_closed()
 		_research_backdrop.visible = false
 		_research_panel.visible = false
+
+
+func is_resources_open() -> bool:
+	return _resources_backdrop != null and _resources_backdrop.visible
+
+
+func set_resources_open(open: bool) -> void:
+	if _resources_backdrop == null or _resources_panel == null:
+		return
+	hide_floating_tooltip()
+	if open:
+		set_research_open(false)
+		set_economy_open(false)
+		set_help_open(false)
+		if _resources_panel.has_method("refresh"):
+			_resources_panel.refresh()
+		_resources_panel.visible = true
+		KemetTheme.animate_show(_resources_backdrop, 0.16)
+	else:
+		_resources_backdrop.visible = false
+		_resources_panel.visible = false
 
 
 func is_economy_open() -> bool:
@@ -275,6 +313,7 @@ func set_economy_open(open: bool) -> void:
 	hide_floating_tooltip()
 	if open:
 		set_research_open(false)
+		set_resources_open(false)
 		set_help_open(false)
 		refresh_economy_panel()
 		KemetTheme.animate_show(_economy_panel, 0.16)
@@ -294,6 +333,7 @@ func set_help_open(open: bool) -> void:
 	hide_floating_tooltip()
 	if open:
 		set_research_open(false)
+		set_resources_open(false)
 		set_economy_open(false)
 		_help_panel.visible = true
 		KemetTheme.animate_show(_help_backdrop, 0.16)
@@ -307,7 +347,7 @@ func is_delete_confirm_open() -> bool:
 
 
 func is_any_modal_open() -> bool:
-	return is_research_open() or is_help_open() or is_pause_menu_open() or is_delete_confirm_open() or is_victory_open()
+	return is_research_open() or is_resources_open() or is_help_open() or is_pause_menu_open() or is_delete_confirm_open() or is_victory_open()
 
 
 func is_pointer_over_ui(screen_pos: Vector2) -> bool:
@@ -325,6 +365,7 @@ func is_pointer_over_ui(screen_pos: Vector2) -> bool:
 		_pocket_panel,
 		_alerts_hbox,
 		_research_panel,
+		_resources_panel,
 		_economy_panel,
 		_help_panel,
 		_inspector_panel,
@@ -380,6 +421,7 @@ func open_pause_menu(has_unsaved_changes: bool) -> void:
 	if _pause_menu == null:
 		return
 	set_research_open(false)
+	set_resources_open(false)
 	set_economy_open(false)
 	set_help_open(false)
 	_pause_menu.open_menu(has_unsaved_changes)
@@ -622,14 +664,34 @@ func refresh_economy_and_locks() -> void:
 	if _simulation == null or _registry == null:
 		return
 
-	# Update top global stock strip with hand-painted icons, detailed tooltips, and delta pulse.
+	# Update top pinned-favorites stock strip dynamically fitted to viewport width (never overflows!).
 	if _global_stock_hbox != null:
 		for c in _global_stock_hbox.get_children():
 			c.queue_free()
 
+		var sm := get_node_or_null("/root/SettingsManager")
+		var pinned_ids: Array[StringName] = []
+		if sm != null and "pinned_resources" in sm:
+			pinned_ids = (sm.pinned_resources as Array[StringName]).duplicate()
+		else:
+			pinned_ids = [&"brick", &"cut_stone", &"papyrus_scroll", &"ration", &"copper_ingot", &"bronze_ingot", &"gold_bar"]
+
+		var view_w := _root_control.size.x if (_root_control != null and _root_control.size.x > 100.0) else 1280.0
+		var reserved_w := 610.0
+		if _ration_buff_panel != null and _ration_buff_panel.visible:
+			reserved_w += 155.0
+		var avail_w := maxf(84.0, view_w - reserved_w)
+		var max_visible_pins := clampi(int(floor(avail_w / 78.0)), 1, maxi(1, pinned_ids.size()))
+
 		var econ_snap: Dictionary = _simulation.get_global_economy_snapshot()
-		for item_id in _registry.get_global_stock_item_ids():
+		var shown_count := 0
+		for item_id in pinned_ids:
+			if shown_count >= max_visible_pins:
+				break
 			var item_data := _registry.get_item(item_id)
+			if item_data == null:
+				continue
+			shown_count += 1
 			var qty := _simulation.get_global_stock(item_id)
 			var prev_qty: int = int(_stock_qty_cache.get(item_id, qty))
 			_stock_qty_cache[item_id] = qty
@@ -640,12 +702,13 @@ func refresh_economy_and_locks() -> void:
 			var cell := HBoxContainer.new()
 			cell.add_theme_constant_override("separation", 5)
 			cell.mouse_filter = Control.MOUSE_FILTER_STOP
-			cell.tooltip_text = "%s\nEn stock : %d\nDébit : ~%.1f / min (cap. %.1f / min)" % [item_data.display_name, qty, rate_pm, nom_pm]
+			cell.tooltip_text = "%s (Favori)\nEn stock : %d\nDébit : ~%.1f / min (cap. %.1f / min)\nCliquez sur « Ressources » pour gérer vos favoris." % [item_data.display_name, qty, rate_pm, nom_pm]
 
 			var ic := TextureRect.new()
 			ic.texture = _get_item_icon(item_data, 20)
 			ic.custom_minimum_size = Vector2(20, 20)
-			ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			cell.add_child(ic)
 
@@ -659,6 +722,10 @@ func refresh_economy_and_locks() -> void:
 
 			if qty > prev_qty:
 				KemetTheme.pulse_node(val, 1.18, KemetTheme.GOLD_BRIGHT)
+
+		if _resources_toggle_btn != null:
+			var hidden_pins := maxi(0, pinned_ids.size() - shown_count)
+			_resources_toggle_btn.text = "Ressources (+%d)" % hidden_pins if hidden_pins > 0 else "Ressources"
 
 	# Live Population counter pill.
 	refresh_population_pill()
@@ -698,6 +765,8 @@ func refresh_economy_and_locks() -> void:
 		refresh_research_panel()
 	if is_economy_open():
 		refresh_economy_panel()
+	if is_resources_open() and _resources_panel != null and _resources_panel.has_method("refresh"):
+		_resources_panel.refresh()
 	refresh_alerts()
 
 
@@ -816,6 +885,12 @@ func _refresh_toolbar_styles() -> void:
 		_known_unlocked_tools[tid] = unlocked
 
 		var show_btn := unlocked and _tool_matches_dock_category(tid, active_dock_category)
+		if show_btn and _dock_search_edit != null:
+			var q := _dock_search_edit.text.strip_edges().to_lower()
+			if not q.is_empty() and tid != TOOL_SELECT and tid != TOOL_CLEAR and tid != TOOL_ERASE:
+				var hay := (str(meta.get("full_name", "")) + " " + str(meta.get("base_label", "")) + " " + String(tid)).to_lower()
+				if not hay.contains(q):
+					show_btn = false
 		btn.visible = show_btn
 		if not show_btn:
 			continue
@@ -835,30 +910,8 @@ func is_tool_button_visible(tool_id: StringName) -> bool:
 
 
 func refresh_economy_panel() -> void:
-	if _economy_list_vbox == null or _simulation == null or _registry == null:
-		return
-
-	for c in _economy_list_vbox.get_children():
-		c.queue_free()
-
-	var stats := _simulation.get_global_economy_snapshot()
-	var finished_ids: Array[StringName] = []
-	var raw_ids: Array[StringName] = []
-	for item_id in _registry.get_all_item_ids():
-		var item_data := _registry.get_item(item_id)
-		if item_data != null and item_data.contributes_to_global_stock:
-			finished_ids.append(item_id)
-		else:
-			raw_ids.append(item_id)
-
-	_economy_list_vbox.add_child(_make_section_header("Ressources transformées (Stock global)"))
-	for item_id in finished_ids:
-		_add_economy_stat_row(item_id, stats[item_id], true)
-
-	_economy_list_vbox.add_child(_make_section_divider())
-	_economy_list_vbox.add_child(_make_section_header("Matières premières"))
-	for item_id in raw_ids:
-		_add_economy_stat_row(item_id, stats[item_id], false)
+	if _economy_panel != null and _economy_panel.has_method("refresh"):
+		_economy_panel.refresh()
 
 
 func _add_economy_stat_row(item_id: StringName, entry: Dictionary, show_stock: bool) -> void:
@@ -1285,6 +1338,9 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 		_insp_buff_label.text = "Bonus transport : %s" % " • ".join(bonuses)
 		_insp_buff_label.add_theme_color_override("font_color", Color(0.99, 0.84, 0.34))
 
+	if _insp_logistics_section != null and _insp_logistics_section.has_method("sync_building"):
+		_insp_logistics_section.sync_building(_simulation, registry, b)
+
 	# Actions section: Cart toggle + Tier-2 workshop upgrade.
 	var carts_unlocked := bool(snapshot.get("carts_unlocked", false))
 	var show_cart := carts_unlocked and cap_w > 0
@@ -1388,7 +1444,11 @@ func _build_ui() -> void:
 	root.theme = KemetTheme.get_theme()
 	add_child(root)
 	_root_control = root
-	root.resized.connect(_queue_bottom_layout)
+	root.resized.connect(func() -> void:
+		_queue_bottom_layout()
+		if _simulation != null:
+			refresh_economy_and_locks()
+	)
 
 	# ==========================================================================
 	# 1. FULL-WIDTH TOP LAPIS-LAZULI BAR (KEMET | Resources | Workers | Speed)
@@ -1416,10 +1476,27 @@ func _build_ui() -> void:
 
 	_add_dock_separator(top_hbox)
 
+	_global_stock_clip = Control.new()
+	_global_stock_clip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_global_stock_clip.custom_minimum_size = Vector2(60, 28)
+	_global_stock_clip.clip_contents = true
+	top_hbox.add_child(_global_stock_clip)
+
 	_global_stock_hbox = HBoxContainer.new()
-	_global_stock_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_global_stock_hbox.add_theme_constant_override("separation", 14)
-	top_hbox.add_child(_global_stock_hbox)
+	_global_stock_hbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_global_stock_hbox.add_theme_constant_override("separation", 12)
+	_global_stock_clip.add_child(_global_stock_hbox)
+
+	_resources_toggle_btn = Button.new()
+	_resources_toggle_btn.text = "Ressources"
+	_resources_toggle_btn.tooltip_text = "Ouvrir l'inventaire complet des ressources et gérer vos favoris"
+	_resources_toggle_btn.focus_mode = Control.FOCUS_NONE
+	_resources_toggle_btn.add_theme_font_size_override("font_size", 12)
+	KemetTheme.bind_button_feel(_resources_toggle_btn)
+	_resources_toggle_btn.pressed.connect(func() -> void:
+		set_resources_open(not is_resources_open())
+	)
+	top_hbox.add_child(_resources_toggle_btn)
 
 	_ration_buff_panel = PanelContainer.new()
 	_ration_buff_panel.visible = false
@@ -1755,6 +1832,16 @@ func _build_ui() -> void:
 		_dock_cat_hbox.add_child(cbtn)
 		_dock_cat_buttons[cat_id] = cbtn
 
+	_dock_search_edit = LineEdit.new()
+	_dock_search_edit.placeholder_text = "Rechercher..."
+	_dock_search_edit.custom_minimum_size = Vector2(126, 26)
+	_dock_search_edit.clear_button_enabled = true
+	_dock_search_edit.add_theme_font_size_override("font_size", 11)
+	_dock_search_edit.text_changed.connect(func(_txt: String) -> void:
+		_refresh_toolbar_styles()
+	)
+	_dock_cat_hbox.add_child(_dock_search_edit)
+
 	var dock_center := CenterContainer.new()
 	dock_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom_vbox.add_child(dock_center)
@@ -1770,10 +1857,26 @@ func _build_ui() -> void:
 	dock_inner.add_theme_constant_override("separation", 10)
 	dock_panel.add_child(dock_inner)
 
+	_dock_scroll = ScrollContainer.new()
+	_dock_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_dock_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_dock_scroll.custom_minimum_size = Vector2(360, 108)
+	_dock_scroll.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed:
+			var mb := ev as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_dock_scroll.scroll_horizontal = maxi(0, _dock_scroll.scroll_horizontal - 96)
+				_dock_scroll.accept_event()
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				_dock_scroll.scroll_horizontal += 96
+				_dock_scroll.accept_event()
+	)
+	dock_inner.add_child(_dock_scroll)
+
 	_row1_hbox = HBoxContainer.new()
-	_row1_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_row1_hbox.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_row1_hbox.add_theme_constant_override("separation", 8)
-	dock_inner.add_child(_row1_hbox)
+	_dock_scroll.add_child(_row1_hbox)
 
 	_add_dock_separator(dock_inner)
 
@@ -1795,6 +1898,7 @@ func _build_ui() -> void:
 	_windows_layer.add_child(windows_root)
 
 	_build_economy_panel(windows_root)
+	_build_resources_modal(windows_root)
 	_build_research_modal(windows_root)
 	_build_help_modal(windows_root)
 
@@ -1894,24 +1998,37 @@ func _layout_bottom_area() -> void:
 	if _minimap == null or _bottom_vbox == null or _dock_panel == null or _root_control == null:
 		return
 	var view_w := _root_control.size.x
-	var dock_size := _dock_panel.get_combined_minimum_size()
+	if view_w <= 10.0:
+		view_w = 1280.0
 	var mm_size := _minimap.get_combined_minimum_size()
-	var right_w := 172.0
+	var right_w := 178.0
 	var left_reserved := SIDE_MARGIN + mm_size.x + MINIMAP_DOCK_GAP
 
-	var dock_offset_left := 0.0
-	var dock_offset_right := 0.0
+	# Clamp the horizontal ScrollContainer inside the dock so the dock NEVER overflows
+	# into the minimap (left) or the Recherche/Économie/Menu stack (right), even with 100+ buildings!
+	var free_center_w := maxf(320.0, view_w - left_reserved - right_w - 8.0)
+	if _dock_scroll != null and _row1_hbox != null and _row2_hbox != null:
+		var vis_cards := 0
+		for ch in _row1_hbox.get_children():
+			if ch is Control and (ch as Control).visible:
+				vis_cards += 1
+		var fixed_tools_w := _row2_hbox.get_combined_minimum_size().x + 56.0
+		var max_scroll_w := maxf(140.0, free_center_w - fixed_tools_w)
+		var natural_cards_w := maxf(96.0, float(vis_cards) * 100.0)
+		var target_scroll_w := minf(natural_cards_w, max_scroll_w)
+		if absf(_dock_scroll.custom_minimum_size.x - target_scroll_w) > 1.0:
+			_dock_scroll.custom_minimum_size = Vector2(target_scroll_w, 108.0)
+
+	var dock_size := _dock_panel.get_combined_minimum_size()
 	var minimap_bottom := -BOTTOM_MARGIN
 	_minimap_raised = false
 
-	var free_center_w := view_w - left_reserved - right_w
+	var dock_offset_left := left_reserved
+	var dock_offset_right := -right_w
 	if (view_w - dock_size.x) * 0.5 >= maxf(left_reserved, right_w):
 		dock_offset_left = 0.0
 		dock_offset_right = 0.0
-	elif free_center_w >= dock_size.x:
-		dock_offset_left = left_reserved
-		dock_offset_right = -right_w
-	else:
+	elif dock_size.x > free_center_w:
 		_minimap_raised = true
 		minimap_bottom = -(BOTTOM_MARGIN + dock_size.y + 44.0)
 		dock_offset_left = 0.0
@@ -2130,55 +2247,56 @@ func _build_research_modal(root: Control) -> void:
 	_research_backdrop.add_child(_research_panel)
 
 
+func _build_resources_modal(root: Control) -> void:
+	_resources_backdrop = ColorRect.new()
+	_resources_backdrop.visible = false
+	_resources_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_resources_backdrop.color = Color(0.02, 0.06, 0.11, 0.68)
+	_resources_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_resources_backdrop.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			if _resources_panel != null and not _resources_panel.get_global_rect().has_point(get_viewport().get_mouse_position()):
+				set_resources_open(false)
+	)
+	root.add_child(_resources_backdrop)
+
+	_resources_panel = ResourceInventoryPanelScript.new()
+	_resources_panel.visible = false
+	_resources_panel.anchor_left = 0.08
+	_resources_panel.anchor_top = 0.08
+	_resources_panel.anchor_right = 0.92
+	_resources_panel.anchor_bottom = 0.90
+	_resources_panel.offset_left = 0.0
+	_resources_panel.offset_top = 0.0
+	_resources_panel.offset_right = 0.0
+	_resources_panel.offset_bottom = 0.0
+	_resources_panel.close_requested.connect(func() -> void:
+		set_resources_open(false)
+	)
+	_resources_panel.pins_changed.connect(func() -> void:
+		refresh_economy_and_locks()
+	)
+	_resources_backdrop.add_child(_resources_panel)
+
+
 func _build_economy_panel(root: Control) -> void:
-	_economy_panel = PanelContainer.new()
+	_economy_panel = IndustrialDashboardPanelScript.new()
 	_economy_panel.visible = false
 	_economy_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_economy_panel.offset_left = 12
 	_economy_panel.offset_top = 62
-	_economy_panel.offset_right = 442
-	_economy_panel.offset_bottom = 492
-	_economy_panel.theme_type_variation = &"LapisModal"
-	root.add_child(_economy_panel)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
-	_economy_panel.add_child(vbox)
-
-	var hdr := HBoxContainer.new()
-	vbox.add_child(hdr)
-
-	var title := Label.new()
-	title.text = "Économie — Débits de production"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_color_override("font_color", Color(0.99, 0.92, 0.72))
-	title.add_theme_font_size_override("font_size", 15)
-	hdr.add_child(title)
-
-	var close_btn := Button.new()
-	close_btn.text = "✕"
-	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.custom_minimum_size = Vector2(26, 26)
-	close_btn.add_theme_stylebox_override("normal", _style_normal)
-	close_btn.add_theme_stylebox_override("hover", _style_hover)
-	close_btn.add_theme_color_override("font_color", Color(0.98, 0.90, 0.75))
-	close_btn.pressed.connect(func() -> void:
+	_economy_panel.offset_right = 560
+	_economy_panel.offset_bottom = 540
+	_economy_panel.close_requested.connect(func() -> void:
 		set_economy_open(false)
 	)
-	hdr.add_child(close_btn)
-
-	vbox.add_child(_make_section_divider())
-
-	var econ_scroll := ScrollContainer.new()
-	econ_scroll.custom_minimum_size = Vector2(400, 360)
-	econ_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	econ_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vbox.add_child(econ_scroll)
-
-	_economy_list_vbox = VBoxContainer.new()
-	_economy_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_economy_list_vbox.add_theme_constant_override("separation", 5)
-	econ_scroll.add_child(_economy_list_vbox)
+	_economy_panel.focus_building_requested.connect(func(bid: int, wpos: Vector2) -> void:
+		diagnostic_focus_requested.emit(bid, wpos)
+	)
+	_economy_panel.overlay_selected.connect(func(mode: int) -> void:
+		overlay_selected.emit(mode)
+	)
+	root.add_child(_economy_panel)
 
 
 func _build_inspector_panel(root: Control) -> void:
@@ -2347,6 +2465,13 @@ func _build_inspector_panel(root: Control) -> void:
 	_insp_buff_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_insp_buff_label.add_theme_font_size_override("font_size", 11)
 	vbox.add_child(_insp_buff_label)
+
+	_insp_logistics_section = InspectorLogisticsSectionScript.new()
+	_insp_logistics_section.visible = false
+	_insp_logistics_section.config_changed.connect(func(msg: String) -> void:
+		show_toast(msg, 2.2)
+	)
+	vbox.add_child(_insp_logistics_section)
 
 	_insp_actions_section = VBoxContainer.new()
 	_insp_actions_section.visible = false

@@ -41,15 +41,26 @@ static func get_worker_frame_region(row: int, col: int) -> Rect2:
 	return Rect2(Vector2(float(c) * fw, float(r) * fh), Vector2(fw, fh))
 
 
+static func _load_texture_with_fallback(res_path: String) -> Texture2D:
+	if ResourceLoader.exists(res_path):
+		var loaded := load(res_path) as Texture2D
+		if loaded != null:
+			return loaded
+	var abs_path := ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_path):
+		var img := Image.load_from_file(abs_path)
+		if img != null and not img.is_empty():
+			return ImageTexture.create_from_image(img)
+	return null
+
+
 static func get_resource_icon(item_id: StringName) -> Texture2D:
 	if item_id == &"":
 		return null
 	if _resource_icons.has(item_id):
 		return _resource_icons[item_id]
 	var path := RESOURCE_ICON_DIR + String(item_id) + ".png"
-	var tex: Texture2D = null
-	if ResourceLoader.exists(path):
-		tex = load(path) as Texture2D
+	var tex := _load_texture_with_fallback(path)
 	_resource_icons[item_id] = tex
 	return tex
 
@@ -60,9 +71,7 @@ static func get_building_sprite(visual_style: StringName) -> Texture2D:
 	if _building_sprites.has(visual_style):
 		return _building_sprites[visual_style]
 	var path := BUILDING_SPRITE_DIR + String(visual_style) + ".png"
-	var tex: Texture2D = null
-	if ResourceLoader.exists(path):
-		tex = load(path) as Texture2D
+	var tex := _load_texture_with_fallback(path)
 	_building_sprites[visual_style] = tex
 	return tex
 

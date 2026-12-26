@@ -19,12 +19,14 @@ static func _make_item(
 	plural: String,
 	is_fem: bool,
 	col: Color,
+	category: StringName = &"raw",
 	global_stock: bool = true,
 	auto_archive: bool = false,
 	buff_sec: float = 0.0
 ) -> ItemData:
 	var it := ItemData.new()
 	it.id = id
+	it.category = category
 	it.display_name = display_name
 	it.display_name_plural = plural
 	it.is_feminine = is_fem
@@ -38,50 +40,73 @@ static func _make_item(
 
 
 static func _register_items(reg: DataRegistry) -> void:
+	# Assign categories to the 15 base .tres items
+	var base_cats: Dictionary = {
+		&"clay": &"raw",
+		&"water": &"raw",
+		&"limestone": &"raw",
+		&"papyrus_reed": &"raw",
+		&"copper_ore": &"raw",
+		&"tin_ore": &"raw",
+		&"gold_ore": &"raw",
+		&"brick": &"construction",
+		&"cut_stone": &"construction",
+		&"wheat": &"food",
+		&"ration": &"food",
+		&"copper_ingot": &"metallurgy",
+		&"bronze_ingot": &"metallurgy",
+		&"gold_bar": &"metallurgy",
+		&"papyrus_scroll": &"knowledge",
+	}
+	for bid in base_cats:
+		var bi := reg.get_item(bid)
+		if bi != null:
+			bi.category = base_cats[bid]
+
 	var defs: Array[Array] = [
 		# Construction
-		[&"sand", "Sable", "Sables", false, Color(0.92, 0.82, 0.56), false, false, 0.0],
-		[&"fired_brick", "Brique cuite", "Briques cuites", true, Color(0.76, 0.30, 0.18), true, false, 0.0],
-		[&"polished_stone", "Pierre polie", "Pierres polies", true, Color(0.93, 0.91, 0.84), true, false, 0.0],
-		[&"granite", "Granite", "Blocs de granite", false, Color(0.56, 0.44, 0.44), true, false, 0.0],
-		[&"mortar", "Mortier", "Mortiers", false, Color(0.78, 0.75, 0.68), true, false, 0.0],
-		[&"plaster", "Plâtre", "Plâtres", false, Color(0.95, 0.94, 0.90), true, true, 0.0],
+		[&"sand", "Sable", "Sables", false, Color(0.92, 0.82, 0.56), &"raw", false, false, 0.0],
+		[&"fired_brick", "Brique cuite", "Briques cuites", true, Color(0.76, 0.30, 0.18), &"construction", true, false, 0.0],
+		[&"polished_stone", "Pierre polie", "Pierres polies", true, Color(0.93, 0.91, 0.84), &"construction", true, false, 0.0],
+		[&"granite", "Granite", "Blocs de granite", false, Color(0.56, 0.44, 0.44), &"construction", true, false, 0.0],
+		[&"mortar", "Mortier", "Mortiers", false, Color(0.78, 0.75, 0.68), &"construction", true, false, 0.0],
+		[&"plaster", "Plâtre", "Plâtres", false, Color(0.95, 0.94, 0.90), &"construction", true, true, 0.0],
 		# Wood
-		[&"raw_wood", "Bois brut", "Bois bruts", false, Color(0.52, 0.34, 0.18), true, false, 0.0],
-		[&"planks", "Planche", "Planches", true, Color(0.70, 0.49, 0.27), true, false, 0.0],
-		[&"beams", "Poutre", "Poutres", true, Color(0.58, 0.39, 0.20), true, false, 0.0],
-		[&"charcoal", "Charbon de bois", "Charbons de bois", false, Color(0.22, 0.21, 0.20), true, false, 0.0],
-		[&"carpentry_parts", "Pièce de menuiserie", "Pièces de menuiserie", true, Color(0.75, 0.54, 0.30), true, false, 0.0],
-		[&"wheels", "Roue", "Roues", true, Color(0.66, 0.44, 0.22), true, false, 0.0],
-		[&"ship_parts", "Élément naval", "Éléments navals", false, Color(0.62, 0.46, 0.28), true, false, 0.0],
+		[&"raw_wood", "Bois brut", "Bois bruts", false, Color(0.52, 0.34, 0.18), &"wood", true, false, 0.0],
+		[&"planks", "Planche", "Planches", true, Color(0.70, 0.49, 0.27), &"wood", true, false, 0.0],
+		[&"beams", "Poutre", "Poutres", true, Color(0.58, 0.39, 0.20), &"wood", true, false, 0.0],
+		[&"charcoal", "Charbon de bois", "Charbons de bois", false, Color(0.22, 0.21, 0.20), &"wood", true, false, 0.0],
+		[&"carpentry_parts", "Pièce de menuiserie", "Pièces de menuiserie", true, Color(0.75, 0.54, 0.30), &"wood", true, false, 0.0],
+		[&"wheels", "Roue", "Roues", true, Color(0.66, 0.44, 0.22), &"craft", true, false, 0.0],
+		[&"ship_parts", "Élément naval", "Éléments navals", false, Color(0.62, 0.46, 0.28), &"wood", true, false, 0.0],
 		# Textile
-		[&"flax", "Lin", "Lins", false, Color(0.56, 0.72, 0.42), false, false, 0.0],
-		[&"plant_fiber", "Fibre végétale", "Fibres végétales", true, Color(0.68, 0.72, 0.40), false, true, 0.0],
-		[&"rope", "Cordage", "Cordages", false, Color(0.78, 0.66, 0.42), true, false, 0.0],
-		[&"linen_cloth", "Tissu de lin", "Tissus de lin", false, Color(0.94, 0.92, 0.85), true, false, 0.0],
-		[&"sails", "Voile", "Voiles", true, Color(0.97, 0.95, 0.88), true, false, 0.0],
-		[&"baskets", "Panier", "Paniers", false, Color(0.80, 0.65, 0.38), true, false, 0.0],
+		[&"flax", "Lin", "Lins", false, Color(0.56, 0.72, 0.42), &"textile", false, false, 0.0],
+		[&"plant_fiber", "Fibre végétale", "Fibres végétales", true, Color(0.68, 0.72, 0.40), &"textile", false, true, 0.0],
+		[&"rope", "Cordage", "Cordages", false, Color(0.78, 0.66, 0.42), &"textile", true, false, 0.0],
+		[&"linen_cloth", "Tissu de lin", "Tissus de lin", false, Color(0.94, 0.92, 0.85), &"textile", true, false, 0.0],
+		[&"sails", "Voile", "Voiles", true, Color(0.97, 0.95, 0.88), &"textile", true, false, 0.0],
+		[&"baskets", "Panier", "Paniers", false, Color(0.80, 0.65, 0.38), &"craft", true, false, 0.0],
 		# Metallurgy
-		[&"copper_tools", "Outil en cuivre", "Outils en cuivre", false, Color(0.84, 0.47, 0.26), true, false, 0.0],
-		[&"bronze_tools", "Outil en bronze", "Outils en bronze", false, Color(0.78, 0.60, 0.26), true, false, 0.0],
-		[&"metal_parts", "Composant métallique", "Composants métalliques", false, Color(0.66, 0.62, 0.54), true, false, 0.0],
-		[&"precious_goods", "Objet précieux", "Objets précieux", false, Color(0.98, 0.84, 0.26), true, true, 0.0],
+		[&"copper_tools", "Outil en cuivre", "Outils en cuivre", false, Color(0.84, 0.47, 0.26), &"craft", true, false, 0.0],
+		[&"bronze_tools", "Outil en bronze", "Outils en bronze", false, Color(0.78, 0.60, 0.26), &"craft", true, false, 0.0],
+		[&"metal_parts", "Composant métallique", "Composants métalliques", false, Color(0.66, 0.62, 0.54), &"metallurgy", true, false, 0.0],
+		[&"precious_goods", "Objet précieux", "Objets précieux", false, Color(0.98, 0.84, 0.26), &"craft", true, true, 0.0],
 		# Food
-		[&"barley", "Orge", "Orges", true, Color(0.86, 0.74, 0.36), false, false, 0.0],
-		[&"flour", "Farine", "Farines", true, Color(0.96, 0.93, 0.82), false, false, 0.0],
-		[&"bread", "Pain", "Pains", false, Color(0.82, 0.58, 0.28), true, false, 18.0],
-		[&"dates", "Datte", "Dattes", true, Color(0.56, 0.30, 0.16), true, false, 12.0],
-		[&"fish", "Poisson", "Poissons", false, Color(0.42, 0.66, 0.76), true, false, 15.0],
-		[&"oil", "Huile", "Huiles", true, Color(0.88, 0.76, 0.24), true, false, 0.0],
+		[&"barley", "Orge", "Orges", true, Color(0.86, 0.74, 0.36), &"food", false, false, 0.0],
+		[&"flour", "Farine", "Farines", true, Color(0.96, 0.93, 0.82), &"food", false, false, 0.0],
+		[&"bread", "Pain", "Pains", false, Color(0.82, 0.58, 0.28), &"food", true, false, 18.0],
+		[&"dates", "Datte", "Dattes", true, Color(0.56, 0.30, 0.16), &"food", true, false, 12.0],
+		[&"fish", "Poisson", "Poissons", false, Color(0.42, 0.66, 0.76), &"food", true, false, 15.0],
+		[&"oil", "Huile", "Huiles", true, Color(0.88, 0.76, 0.24), &"food", true, false, 0.0],
 		# Knowledge
-		[&"ink", "Encre", "Encres", true, Color(0.18, 0.20, 0.28), true, false, 0.0],
-		[&"admin_doc", "Document administratif", "Documents administratifs", false, Color(0.92, 0.84, 0.62), true, true, 0.0],
-		[&"tech_treatise", "Traité technique", "Traités techniques", false, Color(0.24, 0.56, 0.78), true, true, 0.0],
-		[&"imperial_archive", "Archive impériale", "Archives impériales", true, Color(0.95, 0.78, 0.28), true, true, 0.0],
+		[&"ink", "Encre", "Encres", true, Color(0.18, 0.20, 0.28), &"knowledge", true, false, 0.0],
+		[&"admin_doc", "Document administratif", "Documents administratifs", false, Color(0.92, 0.84, 0.62), &"knowledge", true, true, 0.0],
+		[&"tech_treatise", "Traité technique", "Traités techniques", false, Color(0.24, 0.56, 0.78), &"knowledge", true, true, 0.0],
+		[&"imperial_archive", "Archive impériale", "Archives impériales", true, Color(0.95, 0.78, 0.28), &"knowledge", true, true, 0.0],
 	]
 	for d in defs:
 		if reg.get_item(d[0]) == null:
-			reg.register_item(_make_item(d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]))
+			reg.register_item(_make_item(d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8]))
 
 
 static func _make_building(
@@ -99,8 +124,10 @@ static func _make_building(
 ) -> BuildingData:
 	var b := BuildingData.new()
 	b.id = id
+	b.visual_style = id
 	b.display_name = display_name
 	b.short_label = display_name
+	b.tooltip = "Installation industrielle : %s." % display_name
 	b.category = category
 	b.placement_mode = placement
 	b.required_tech_id = req_tech

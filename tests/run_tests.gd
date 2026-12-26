@@ -203,6 +203,7 @@ func _run_all_tests() -> void:
 	await test_toolbar_declutter_unlock_flash_and_escape_chain()
 	await test_ux_dock_categories_alerts_inspector_actions_and_help()
 	await test_minimap_layers_navigation_and_reset()
+	await test_ui_resolutions_100_resources_100_buildings_and_assets()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -1134,6 +1135,121 @@ func test_minimap_layers_navigation_and_reset() -> void:
 	var mm_rect := mm.get_global_rect()
 	var dock_rect: Rect2 = main_node.hud._dock_panel.get_global_rect()
 	_assert(not mm_rect.intersects(dock_rect), "Minimap (%s) must not overlap the build dock (%s)" % [str(mm_rect), str(dock_rect)])
+	main_node.queue_free()
+
+
+func test_ui_resolutions_100_resources_100_buildings_and_assets() -> void:
+	# 1. Verify EVERY registered resource and buildable building has its own PNG asset (zero blank cards / generic icons)!
+	var reg := DataRegistry.load_default()
+	for iid in reg.get_all_item_ids():
+		_assert(AssetLibrary.get_resource_icon(iid) != null, "Missing dedicated PNG icon for item: %s" % String(iid))
+	for bid in reg.get_buildable_building_ids():
+		var bd := reg.get_building(bid)
+		_assert(bd.visual_style != &"" and AssetLibrary.get_building_sprite(bd.visual_style) != null, "Missing dedicated PNG sprite for building: %s (visual_style=%s)" % [String(bid), String(bd.visual_style)])
+
+	# 2. Verify pinned resources persistence in SettingsManager.
+	var cfg_path := "user://test_kemet_pins.cfg"
+	var sm_script := load("res://scripts/core/settings_manager.gd")
+	var sm1: Node = sm_script.new()
+	sm1.set_resource_pinned(&"planks", true)
+	sm1.set_resource_pinned(&"gold_bar", false)
+	_assert(sm1.save_settings(cfg_path), "Pinned resources save must succeed")
+	var sm2: Node = sm_script.new()
+	_assert(sm2.load_settings(cfg_path), "Pinned resources reload must succeed")
+	_assert(sm2.is_resource_pinned(&"planks") and not sm2.is_resource_pinned(&"gold_bar"), "Reloaded SettingsManager must preserve pinned favorites")
+	sm1.free()
+	sm2.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(cfg_path))
+
+	# 3. Stress-test HUD at 1280x720, 1920x1080, and 2560x1440 with 100 resources & 100 unlocked buildings!
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main_node: Main = packed.instantiate()
+	root.add_child(main_node)
+	await process_frame
+
+	var sim := main_node.simulation
+	var hud := main_node.hud
+	# Unlock all techs and inject synthetic items/buildings up to 100 each!
+	for tid in sim.registry.get_all_tech_ids():
+		sim.unlocked_techs[tid] = true
+	var idx_i := 1
+	while sim.registry.get_all_item_ids().size() < 100:
+		var it := ItemData.new()
+		it.id = StringName("sim_item_%d" % idx_i)
+		it.display_name = "Ressource %d" % idx_i
+		it.category = &"craft"
+		it.contributes_to_global_stock = true
+		sim.registry.register_item(it)
+		idx_i += 1
+	var idx_b := 1
+	while sim.registry.get_buildable_building_ids().size() < 100:
+		var bd := BuildingData.new()
+		bd.id = StringName("sim_bld_%d" % idx_b)
+		bd.display_name = "Atelier %d" % idx_b
+		bd.short_label = "At.%d" % idx_b
+		bd.visual_style = &"brick_workshop"
+		bd.category = BuildingData.Category.PRODUCTION
+		bd.buildable_directly = true
+		sim.registry.register_building(bd)
+		idx_b += 1
+
+	# Pin ALL 100 resources in SettingsManager temporarily to stress-test top bar clamping!
+	var real_sm := root.get_node_or_null("/root/SettingsManager")
+	var saved_pins: Array[StringName] = []
+	if real_sm != null and "pinned_resources" in real_sm:
+		saved_pins = (real_sm.pinned_resources as Array[StringName]).duplicate()
+		real_sm.pinned_resources = sim.registry.get_all_item_ids()
+
+	hud._rebuild_toolbar()
+	hud.set_dock_category(HudController.DOCK_CAT_ALL)
+	main_node.minimap.set_collapsed(false, false)
+
+	for res_size: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080), Vector2(2560, 1440)]:
+		hud._root_control.size = res_size
+		hud.refresh_economy_and_locks()
+		hud._layout_bottom_area()
+		await process_frame
+		await process_frame
+
+		var vp_w := res_size.x
+		var top_r := hud._top_bar_panel.get_global_rect()
+		var pop_r := hud._pop_btn.get_global_rect()
+		var res_r := hud._resources_toggle_btn.get_global_rect()
+		var dock_r := hud._dock_panel.get_global_rect()
+		var actions_r := hud._right_actions_vbox.get_global_rect()
+		var mm_r := main_node.minimap.get_global_rect()
+
+		_assert(top_r.end.x <= vp_w + 1.0, "Top bar must not exceed viewport at %s (end.x=%.1f)" % [str(res_size), top_r.end.x])
+		_assert(pop_r.end.x <= vp_w + 1.0, "Population button must stay inside viewport at %s (end.x=%.1f)" % [str(res_size), pop_r.end.x])
+		_assert(res_r.end.x <= vp_w + 1.0, "Resources button must stay inside viewport at %s (end.x=%.1f)" % [str(res_size), res_r.end.x])
+		_assert(dock_r.end.x <= vp_w + 1.0, "Build dock with 100 buildings must stay inside viewport at %s (end.x=%.1f)" % [str(res_size), dock_r.end.x])
+		_assert(not dock_r.intersects(actions_r), "Build dock (%s) must not overlap bottom-right actions (%s) at %s" % [str(dock_r), str(actions_r), str(res_size)])
+		_assert(not dock_r.intersects(mm_r), "Build dock (%s) must not overlap minimap (%s) at %s" % [str(dock_r), str(mm_r), str(res_size)])
+
+	# Restore user's real pinned list in SettingsManager
+	if real_sm != null and "pinned_resources" in real_sm:
+		real_sm.pinned_resources = saved_pins
+
+	# 4. Verify Resource Inventory modal, Industrial Dashboard overlays, and Inspector Logistics section!
+	hud.set_resources_open(true)
+	await process_frame
+	_assert(hud.is_resources_open(), "Resource Inventory window must open")
+	main_node.handle_escape_key()
+	_assert(not hud.is_resources_open(), "Escape must close Resource Inventory window")
+
+	hud.set_economy_open(true)
+	await process_frame
+	hud.overlay_selected.emit(WorldRenderer.InfoOverlay.TRAFFIC_DENSITY)
+	_assert(main_node.world_renderer.active_info_overlay == WorldRenderer.InfoOverlay.TRAFFIC_DENSITY, "Selecting overlay from Industrial Dashboard must update WorldRenderer")
+	hud.set_economy_open(false)
+
+	var wh_pos := sim.world_gen.spawn_cell + Vector2i(6, 0)
+	_prepare_pad(sim, wh_pos, Vector2i(3, 3))
+	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, wh_pos, false, false, true)
+	main_node.select_building(wh.id)
+	await process_frame
+	_assert(hud._insp_logistics_section != null and hud._insp_logistics_section.visible, "Inspector must display Logistics/Warehouse configuration section")
+
 	main_node.queue_free()
 
 

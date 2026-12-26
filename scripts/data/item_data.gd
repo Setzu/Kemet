@@ -2,6 +2,7 @@ class_name ItemData
 extends Resource
 
 @export var id: StringName = &""
+@export var category: StringName = &"raw"
 @export var display_name: String = ""
 @export var display_name_plural: String = ""
 @export var is_feminine: bool = false

@@ -69,6 +69,8 @@ func _ready() -> void:
 	hud.monument_upgrade_requested.connect(_on_monument_upgrade_requested)
 	hud.monument_focus_requested.connect(focus_on_monument)
 	hud.alert_focus_requested.connect(focus_next_alert_building)
+	hud.diagnostic_focus_requested.connect(_on_diagnostic_focus_requested)
+	hud.overlay_selected.connect(_on_overlay_selected)
 	hud.building_upgrade_requested.connect(_on_building_upgrade_requested)
 	hud.building_cart_toggled.connect(_on_building_cart_toggled)
 	hud.building_pause_toggled.connect(_on_building_pause_toggled)
@@ -134,6 +136,7 @@ func _process(delta: float) -> void:
 		and not _victory_screen_open
 		and not hud.is_pause_menu_open()
 		and not hud.is_research_open()
+		and not hud.is_resources_open()
 		and not hud.is_economy_open()
 		and not hud.is_help_open()
 		and not hud.is_delete_confirm_open()
@@ -272,6 +275,9 @@ func handle_escape_key() -> void:
 	if hud.is_research_open():
 		hud.set_research_open(false)
 		return
+	if hud.is_resources_open():
+		hud.set_resources_open(false)
+		return
 	if hud.is_economy_open():
 		hud.set_economy_open(false)
 		return
@@ -282,6 +288,20 @@ func handle_escape_key() -> void:
 		select_building(-1)
 		return
 	open_pause_menu()
+
+
+func _on_diagnostic_focus_requested(building_id: int, world_pos: Vector2) -> void:
+	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
+		return
+	camera_controller.smooth_focus_on(world_pos)
+	if building_id != -1 and simulation.buildings.has(building_id):
+		_set_tool(HudController.TOOL_SELECT)
+		select_building(building_id)
+
+
+func _on_overlay_selected(overlay_mode: int) -> void:
+	if world_renderer != null:
+		world_renderer.set_info_overlay(overlay_mode)
 
 
 func focus_on_monument() -> void:
