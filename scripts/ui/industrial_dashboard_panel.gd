@@ -402,6 +402,20 @@ func _refresh_prosperity() -> void:
 		row.add_child(v_lbl)
 		_prosp_factors_vbox.add_child(row)
 
+	# Phase 6 Nile Season & Weather Forecast section inside Prosperity & Threat tab
+	if _simulation.environment != null:
+		_prosp_factors_vbox.add_child(KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM))
+		var env_lbl := Label.new()
+		env_lbl.text = "Nil (An %d) : %s  •  %s" % [
+			_simulation.environment.year_count,
+			_simulation.environment.get_season_name_fr(),
+			_simulation.environment.get_forecast_text_fr(),
+		]
+		env_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		env_lbl.add_theme_font_size_override("font_size", 11)
+		env_lbl.add_theme_color_override("font_color", Color(0.62, 0.88, 0.96))
+		_prosp_factors_vbox.add_child(env_lbl)
+
 	# Phase 3 Defense & Bandit Camps section inside Prosperity & Threat tab!
 	if _simulation.threats != null:
 		_prosp_factors_vbox.add_child(KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM))

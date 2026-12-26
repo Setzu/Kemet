@@ -33,3 +33,10 @@ Conformément aux consignes de direction artistique, **aucun sprite ou icône d�
 | Asset attendu | Type | Fallback temporaire actuel |
 |---|---|---|
 | `assets/sprites/buildings/royal_depot.png` | Sprite zénithal 256×256 (Comptoir royal) | `warehouse.png` |
+
+## Phase 6 — Environnement Dynamique & Irrigation
+
+| Asset attendu | Type | Fallback temporaire actuel |
+|---|---|---|
+| `assets/sprites/buildings/flood_dike.png` | Sprite zénithal 256×256 (Digue du Nil) | `stone_mason.png` |
+| `assets/sprites/buildings/irrigation_canal.png` | Sprite zénithal 256×256 (Canal d'irrigation) | `water_pump.png` |

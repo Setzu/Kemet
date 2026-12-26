@@ -2,6 +2,14 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.5] — Phase 6 (Boucle de Gameplay) : Environnement Dynamique, Crues du Nil & Irrigation
+- **Module `EnvironmentSystem`** (`scripts/core/systems/environment_system.gd`) :
+  - Cycle prévisible des saisons du Nil (*Akhet — Montée des eaux* → *Crue du Nil* → *Peret — Décrue fertile* → *Shemou — Saison sèche*) influençant la fertilité agricole et la logistique sans destruction arbitraire.
+  - Événements dynamiques positifs et négatifs avec prévision 30 s à l'avance : *Tempête de sable*, *Récolte exceptionnelle*, *Vents favorables du Nil*, *Caravane de passage*.
+  - Nouvelles infrastructures : **Digue du Nil** (`flood_dike`, protection 7 cases contre les ralentissements de crue/tempête) et **Canal d'irrigation** (`irrigation_canal`, +30 % fertilité agricole sur 8 cases même en saison sèche).
+- **Interface, persistance & tests** (`industrial_dashboard_panel.gd`, `save_manager.gd`, `MISSING_ASSETS.md`, `tests/run_tests.gd`) :
+  - Affichage de la saison du Nil et des prévisions météo dans le Tableau de bord, persistance dans `SaveManager`, et test `test_phase6_nile_floods_irrigation_sandstorms_and_save` (**46/46 tests verts**).
+
 ## [0.8.4] — Phase 5 (Boucle de Gameplay) : Commandes Royales & Comptoir Royal
 - **Module `RoyalCommissionSystem`** (`scripts/core/systems/royal_commission_system.gd`) :
   - Contrats royaux facultatifs évolutifs selon l'Ère (I à IV) : 3 offres disponibles, jusqu'à 2 commandes actives simultanément, délais optionnels sans sanction punitive en cas d'expiration ou d'abandon.

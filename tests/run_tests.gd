@@ -214,6 +214,7 @@ func _run_all_tests() -> void:
 	await test_phase3_bandits_defense_and_expeditions()
 	await test_phase4_exploration_pois_tools_and_persistence()
 	await test_phase5_royal_commissions_physical_delivery_and_save()
+	await test_phase6_nile_floods_irrigation_sandstorms_and_save()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2027,6 +2028,52 @@ func test_phase5_royal_commissions_physical_delivery_and_save() -> void:
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with royal commissions must reload cleanly")
 	_assert(rel.commissions.total_completed == 1, "Reloaded simulation must preserve completed royal commission count")
+
+
+func test_phase6_nile_floods_irrigation_sandstorms_and_save() -> void:
+	var sim := _new_sim(1337)
+	_assert(sim.environment.current_season == sim.environment.Season.RISING, "New game should start in RISING season")
+
+	var base := sim.world_gen.spawn_cell + Vector2i(6, 0)
+	_prepare_pad(sim, base, Vector2i(10, 6))
+	sim.grid.set_terrain(base + Vector2i(-1, 0), WorldGrid.TERRAIN_WATER)
+	var wf := sim.place_building(DataRegistry.BUILDING_WHEAT_FIELD, base, false, false, true)
+	_assert(wf != null, "Wheat field should place for environment test")
+
+	# 1. Season progression RISING -> FLOOD -> RECEDING -> DRY
+	sim.environment.season_duration_sec = 10.0
+	sim.environment.tick(sim, 10.5)
+	_assert(sim.environment.current_season == sim.environment.Season.FLOOD, "Season must advance to FLOOD")
+	var flood_mult := sim.environment.get_building_environment_multiplier(sim, wf)
+	_assert(flood_mult > 1.3, "Nile flood must boost agricultural productivity (got %.2f)" % flood_mult)
+
+	sim.environment.tick(sim, 10.5)
+	_assert(sim.environment.current_season == sim.environment.Season.RECEDING, "Season must advance to RECEDING")
+	sim.environment.tick(sim, 10.5)
+	_assert(sim.environment.current_season == sim.environment.Season.DRY, "Season must advance to DRY")
+	var dry_mult := sim.environment.get_building_environment_multiplier(sim, wf)
+	_assert(dry_mult < 1.0, "Dry season without irrigation canal should reduce agri multiplier")
+
+	# 2. Irrigation canal boosts dry season fertility
+	var canal := sim.place_building(DataRegistry.BUILDING_IRRIGATION_CANAL, base + Vector2i(3, 0), false, false, true)
+	_assert(canal != null, "Irrigation canal should place")
+	var dry_irrigated_mult := sim.environment.get_building_environment_multiplier(sim, wf)
+	_assert(dry_irrigated_mult > 1.05, "Irrigation canal must restore and boost dry-season fertility (got %.2f)" % dry_irrigated_mult)
+
+	# 3. Sandstorm slows unprotected workers, Dike mitigates it
+	sim.environment.active_event = sim.environment.EventKind.SANDSTORM
+	sim.environment.event_timer = 30.0
+	var spd_unprot := sim.environment.get_worker_speed_multiplier(sim, base)
+	var dike := sim.place_building(DataRegistry.BUILDING_FLOOD_DIKE, base + Vector2i(3, 2), false, false, true)
+	_assert(dike != null, "Flood dike should place")
+	var spd_prot := sim.environment.get_worker_speed_multiplier(sim, base)
+	_assert(spd_prot > spd_unprot, "Flood dike must mitigate sandstorm slowdown (%.2f vs %.2f)" % [spd_prot, spd_unprot])
+
+	# 4. Save/Load persistence
+	var saved := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with environment state must reload cleanly")
+	_assert(rel.environment.current_season == sim.environment.Season.DRY and rel.environment.active_event == sim.environment.EventKind.SANDSTORM, "Reloaded simulation must preserve Nile season and active weather event")
 
 
 func test_terrain_clutter_and_clearing() -> void:

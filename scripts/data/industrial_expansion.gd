@@ -192,10 +192,31 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		_make_defense_building(&"fortified_wall", "Muraille de brique", &"masonry", {&"brick": 6}, Vector2i(1, 1), 4.0, 0.6, 4.0, {}, &"stone_mason"),
 		# Royal Commissions Depot (Phase 5)
 		_make_royal_depot(),
+		# Dynamic Environment & Nile Engineering (Phase 6)
+		_make_flood_dike(),
+		_make_irrigation_canal(),
 	]
 	for b in bdefs:
 		if reg.get_building(b.id) == null:
 			reg.register_building(b)
+
+
+static func _make_flood_dike() -> BuildingData:
+	var b := _make_building(&"flood_dike", "Digue du Nil", BuildingData.Category.STORAGE, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 8}, {}, {}, 0.0, Vector2i(1, 1), 0)
+	b.max_input_storage = 0
+	b.max_output_storage = 0
+	b.visual_style = &"stone_mason"
+	b.tooltip = "Protège les routes et installations dans un rayon de 7 cases contre les ralentissements des crues et tempêtes de sable."
+	return b
+
+
+static func _make_irrigation_canal() -> BuildingData:
+	var b := _make_building(&"irrigation_canal", "Canal d'irrigation", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 6}, {}, {}, 0.0, Vector2i(1, 1), 0)
+	b.max_input_storage = 0
+	b.max_output_storage = 0
+	b.visual_style = &"water_pump"
+	b.tooltip = "Irrigue les cultures dans un rayon de 8 cases (+30 % de rendement agricole, même en saison sèche)."
+	return b
 
 
 static func _make_royal_depot() -> BuildingData:

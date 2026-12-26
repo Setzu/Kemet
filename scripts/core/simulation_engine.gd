@@ -29,6 +29,7 @@ const ProsperitySystemScript := preload("res://scripts/core/systems/prosperity_s
 const ThreatDefenseSystemScript := preload("res://scripts/core/systems/threat_defense_system.gd")
 const ExplorationPoiSystemScript := preload("res://scripts/core/systems/exploration_poi_system.gd")
 const RoyalCommissionSystemScript := preload("res://scripts/core/systems/royal_commission_system.gd")
+const EnvironmentSystemScript := preload("res://scripts/core/systems/environment_system.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -54,6 +55,7 @@ var prosperity: ProsperitySystemScript = ProsperitySystemScript.new()
 var threats: ThreatDefenseSystemScript = ThreatDefenseSystemScript.new()
 var exploration_pois: ExplorationPoiSystemScript = ExplorationPoiSystemScript.new()
 var commissions: RoyalCommissionSystemScript = RoyalCommissionSystemScript.new()
+var environment: EnvironmentSystemScript = EnvironmentSystemScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -124,6 +126,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	threats.reset()
 	exploration_pois.reset()
 	commissions.reset()
+	environment.reset()
 	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0
@@ -1319,9 +1322,9 @@ func get_building_production_speed_multiplier(b: BuildingInstance) -> float:
 	if b == null or b.data == null:
 		return 1.0
 	if b.data.category == BuildingData.Category.EXTRACTION:
-		return get_extractor_speed_multiplier()
+		return get_extractor_speed_multiplier() * environment.get_building_environment_multiplier(self, b)
 	if b.data.category == BuildingData.Category.PRODUCTION:
-		return get_processor_speed_multiplier()
+		return get_processor_speed_multiplier() * environment.get_building_environment_multiplier(self, b)
 	return 1.0
 
 
@@ -1363,7 +1366,7 @@ func get_worker_speed_multiplier_at(cell: Vector2i) -> float:
 		road_mult = balance.paved_road_speed_multiplier
 	var tech_mult := 1.0 + get_tech_speed_bonus()
 	var ration_mult := (1.0 + get_effective_ration_speed_bonus()) if is_ration_buff_active() else 1.0
-	return road_mult * tech_mult * ration_mult
+	return road_mult * tech_mult * ration_mult * environment.get_worker_speed_multiplier(self, cell)
 
 
 # --- IN-PLACE WORKSHOP UPGRADE & CART TOGGLE ---
@@ -2387,6 +2390,9 @@ func _run_simulation_tick(step_dt: float) -> void:
 	commissions.tick(self, step_dt)
 	for cal in commissions.pop_alerts():
 		threat_alert.emit(str(cal.get("message_fr", "")), cal.get("world_pos", Vector2.ZERO))
+	environment.tick(self, step_dt)
+	for eal in environment.pop_alerts():
+		threat_alert.emit(str(eal.get("message_fr", "")), eal.get("world_pos", Vector2.ZERO))
 
 	if _status_dirty or (tick_count % STATUS_UPDATE_INTERVAL_TICKS) == 0:
 		_status_dirty = false
