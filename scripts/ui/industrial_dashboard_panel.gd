@@ -799,6 +799,43 @@ func _refresh_routes_list() -> void:
 		)
 		hb.add_child(del_btn)
 
+	# Phase 9 Regional Industrial Centers & Quick Navigation
+	if _simulation.regions != null:
+		var regs := _simulation.regions.analyze_regions(_simulation)
+		if not regs.is_empty():
+			_routes_list_vbox.add_child(KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM))
+			var rh := Label.new()
+			rh.text = "Centres industriels régionaux (%d)" % regs.size()
+			rh.add_theme_font_size_override("font_size", 11)
+			rh.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+			_routes_list_vbox.add_child(rh)
+			for reg in regs:
+				var rrow := HBoxContainer.new()
+				rrow.add_theme_constant_override("separation", 6)
+				var rlbl := Label.new()
+				rlbl.text = "• %s [%s] — %d bât., %.0f/m, %d alertes" % [
+					str(reg["name_fr"]),
+					str(reg["specialization_fr"]),
+					int(reg["building_count"]),
+					float(reg["throughput_per_min"]),
+					int(reg["issues_count"]),
+				]
+				rlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				rlbl.add_theme_font_size_override("font_size", 11)
+				rlbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
+				rrow.add_child(rlbl)
+				var nav_btn := Button.new()
+				nav_btn.text = "Aller"
+				nav_btn.focus_mode = Control.FOCUS_NONE
+				nav_btn.add_theme_font_size_override("font_size", 10)
+				var cp: Vector2 = reg["center_world"]
+				nav_btn.pressed.connect(func() -> void:
+					focus_building_requested.emit(-1, cp)
+					close_requested.emit()
+				)
+				rrow.add_child(nav_btn)
+				_routes_list_vbox.add_child(rrow)
+
 
 class _HistoryChartControl extends Control:
 	var _prod: PackedFloat32Array = PackedFloat32Array()

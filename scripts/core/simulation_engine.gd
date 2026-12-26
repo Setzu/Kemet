@@ -32,6 +32,7 @@ const RoyalCommissionSystemScript := preload("res://scripts/core/systems/royal_c
 const EnvironmentSystemScript := preload("res://scripts/core/systems/environment_system.gd")
 const RiverLogisticsSystemScript := preload("res://scripts/core/systems/river_logistics_system.gd")
 const TradeSystemScript := preload("res://scripts/core/systems/trade_system.gd")
+const RegionalDistrictSystemScript := preload("res://scripts/core/systems/regional_district_system.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -60,6 +61,7 @@ var commissions: RoyalCommissionSystemScript = RoyalCommissionSystemScript.new()
 var environment: EnvironmentSystemScript = EnvironmentSystemScript.new()
 var river_logistics: RiverLogisticsSystemScript = RiverLogisticsSystemScript.new()
 var trade: TradeSystemScript = TradeSystemScript.new()
+var regions: RegionalDistrictSystemScript = RegionalDistrictSystemScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -133,6 +135,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	environment.reset()
 	river_logistics.reset()
 	trade.reset()
+	regions.reset()
 	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0

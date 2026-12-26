@@ -9,6 +9,8 @@ func _initialize() -> void:
 
 func _run_async() -> void:
 	await _run_all_tests()
+	# Allow queued scenes and the audio mixer to release their last playbacks.
+	await create_timer(0.3, true, false, true).timeout
 	if _failures.is_empty():
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -217,6 +219,7 @@ func _run_all_tests() -> void:
 	await test_phase6_nile_floods_irrigation_sandstorms_and_save()
 	await test_phase7_river_ports_boats_multimodal_and_save()
 	await test_phase8_external_trade_contracts_thresholds_and_save()
+	await test_phase9_regional_districts_networks_and_save()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2149,6 +2152,35 @@ func test_phase8_external_trade_contracts_thresholds_and_save() -> void:
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with trade contracts must reload cleanly")
 	_assert(rel.trade.contracts.size() == 1 and rel.trade.total_exchanges == 1, "Reloaded simulation must preserve external trade contracts and exchange count")
+
+
+func test_phase9_regional_districts_networks_and_save() -> void:
+	var sim := _new_sim(1337)
+	# Build a distant scientific outpost in another sector
+	var outpost_cell := sim.world_gen.spawn_cell + Vector2i(36, 0)
+	sim.world_gen.ensure_chunks_in_radius(outpost_cell, 16.0, sim.grid)
+	sim.sector_manager.reveal_circle(outpost_cell, 14.0)
+	_prepare_pad(sim, outpost_cell, Vector2i(10, 6))
+	var lab1 := sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, outpost_cell, false, false, true)
+	var lab2 := sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, outpost_cell + Vector2i(4, 0), false, false, true)
+	_assert(lab1 != null and lab2 != null, "Distant scientific outpost should place cleanly")
+
+	var out_sec := sim.sector_manager.cell_to_sector(outpost_cell)
+	sim.regions.set_region_name(out_sec, "Cité d'Héliopolis")
+	var regs := sim.regions.analyze_regions(sim)
+	_assert(regs.size() >= 2, "Empire with capital + distant outpost must report >= 2 industrial regions")
+	var found_heliopolis := false
+	for r in regs:
+		if str(r["name_fr"]) == "Cité d'Héliopolis":
+			found_heliopolis = true
+			_assert(str(r["specialization_fr"]) == "Centre scientifique", "Outpost with 2 Maisons de Vie must classify as Centre scientifique")
+	_assert(found_heliopolis, "Custom region name must appear in regional analysis")
+
+	# Save/Load persistence
+	var saved := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with regional districts must reload cleanly")
+	_assert(rel.regions.get_region_name(rel, out_sec) == "Cité d'Héliopolis", "Reloaded simulation must preserve custom region names")
 
 
 func test_terrain_clutter_and_clearing() -> void:

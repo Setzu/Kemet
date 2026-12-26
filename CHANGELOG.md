@@ -2,6 +2,11 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.8] — Phase 9 (Boucle de Gameplay) : Expansion Territoriale & Spécialisation Régionale
+- **Module `RegionalDistrictSystem`** (`scripts/core/systems/regional_district_system.gd`) :
+  - Détection automatique des centres industriels par secteur et par composante de réseau routier (`RoadNetwork`), classification par spécialisation (*Capitale monumentale*, *Centre scientifique*, *Centre portuaire & commercial*, *Garnison frontalière*, *Avant-poste d'extraction*, *Complexe industriel*), calcul des débits locaux et des alertes locales.
+  - Renommage personnalisé facultatif des régions, boutons de navigation caméra rapide **« Aller »** dans le Tableau de bord (onglet *Calques & Routes*), persistance `SaveManager`, et test `test_phase9_regional_districts_networks_and_save` (**49/49 tests verts**).
+
 ## [0.8.7] — Phase 8 (Boucle de Gameplay) : Commerce Extérieur & Contrats Automatisés
 - **Module `TradeSystem`** (`scripts/core/systems/trade_system.gd`) :
   - 6 partenaires commerciaux évolutifs sur 4 Ères (*Nubie*, *Oasis de l'Ouest*, *Sinaï*, *Byblos*, *Pays de Pount*, *Royaume de Koush*).
