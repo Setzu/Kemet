@@ -23,6 +23,7 @@ const OVERLAY_DEFS: Array[Array] = [
 	[WorldRenderer.InfoOverlay.FERTILITY, "Fertilité des sols", "Met en évidence les terres fertiles irriguées par le Nil."],
 	[WorldRenderer.InfoOverlay.NATURAL_RESOURCES, "Ressources naturelles", "Surligne tous les gisements découverts par couleur."],
 	[WorldRenderer.InfoOverlay.DEFENSE_COVERAGE, "Couverture défensive", "Visualise les zones protégées par vos gardes et les camps de bandits découverts."],
+	[WorldRenderer.InfoOverlay.RIVER_ROUTES, "Routes fluviales du Nil", "Affiche les lignes maritimes et les navires circulant entre vos ports fluviaux."],
 ]
 
 var _simulation: SimulationEngine = null

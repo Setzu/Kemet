@@ -215,6 +215,7 @@ func _run_all_tests() -> void:
 	await test_phase4_exploration_pois_tools_and_persistence()
 	await test_phase5_royal_commissions_physical_delivery_and_save()
 	await test_phase6_nile_floods_irrigation_sandstorms_and_save()
+	await test_phase7_river_ports_boats_multimodal_and_save()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2074,6 +2075,47 @@ func test_phase6_nile_floods_irrigation_sandstorms_and_save() -> void:
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with environment state must reload cleanly")
 	_assert(rel.environment.current_season == sim.environment.Season.DRY and rel.environment.active_event == sim.environment.EventKind.SANDSTORM, "Reloaded simulation must preserve Nile season and active weather event")
+
+
+func test_phase7_river_ports_boats_multimodal_and_save() -> void:
+	var sim := _new_sim(1337)
+	sim.unlocked_techs[&"carpentry"] = true
+	sim.unlocked_techs[&"shipbuilding"] = true
+
+	var base := sim.world_gen.spawn_cell + Vector2i(6, -6)
+	_prepare_pad(sim, base, Vector2i(14, 16))
+	# Create a Nile waterway strip along x = base.x + 3
+	for y in range(16):
+		sim.grid.set_terrain(base + Vector2i(3, y), WorldGrid.TERRAIN_WATER)
+	var port_a := sim.place_building(DataRegistry.BUILDING_RIVER_PORT, base + Vector2i(4, 1), false, false, true)
+	var port_b := sim.place_building(DataRegistry.BUILDING_RIVER_PORT, base + Vector2i(4, 10), false, false, true)
+	_assert(port_a != null and port_b != null, "Two River Ports must place adjacent to Nile water")
+
+	# Create a river shipping route from port_a to port_b for bricks
+	var rid := sim.river_logistics.create_route(sim, port_a.id, port_b.id, [DataRegistry.ITEM_BRICK], 5)
+	_assert(rid > 0, "River shipping route must be created cleanly")
+
+	# Building a skiff must require physical planks + rope
+	_assert(sim.river_logistics.build_boat(sim, port_a.id, &"skiff", rid) == -1, "Building a skiff without materials must fail")
+	port_a.add_input(&"planks", 10)
+	port_a.add_input(&"rope", 4)
+	var bid := sim.river_logistics.build_boat(sim, port_a.id, &"skiff", rid)
+	_assert(bid > 0, "Building a skiff with physical planks & rope must succeed")
+	_assert(port_a.get_input_count(&"planks") == 0 and port_a.get_input_count(&"rope") == 0, "Boat construction must consume physical planks & rope")
+
+	# Load 15 bricks in Port A -> boat loads, sails down the Nile, and unloads into Port B
+	port_a.add_input(DataRegistry.ITEM_BRICK, 15)
+	for _i in range(400):
+		sim.tick(0.1)
+		if port_b.get_input_count(DataRegistry.ITEM_BRICK) >= 15:
+			break
+	_assert(port_b.get_input_count(DataRegistry.ITEM_BRICK) >= 15 and sim.river_logistics.total_cargo_shipped >= 15, "River boat must physically ship 15 bricks from Port A to Port B")
+
+	# Save/Load persistence
+	var saved := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with river logistics must reload cleanly")
+	_assert(rel.river_logistics.routes.size() == 1 and rel.river_logistics.boats.size() == 1 and rel.river_logistics.total_cargo_shipped >= 15, "Reloaded simulation must preserve river routes, boats, and shipped cargo stats")
 
 
 func test_terrain_clutter_and_clearing() -> void:

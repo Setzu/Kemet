@@ -195,10 +195,31 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		# Dynamic Environment & Nile Engineering (Phase 6)
 		_make_flood_dike(),
 		_make_irrigation_canal(),
+		# Nile River Navigation & Ports (Phase 7)
+		_make_river_port(),
+		_make_shipyard(),
 	]
 	for b in bdefs:
 		if reg.get_building(b.id) == null:
 			reg.register_building(b)
+
+
+static func _make_river_port() -> BuildingData:
+	var b := _make_building(&"river_port", "Port fluvial du Nil", BuildingData.Category.STORAGE, BuildingData.PlacementMode.ADJACENT_TO_WATER, &"carpentry", {&"brick": 25, &"planks": 15}, {}, {}, 0.0, Vector2i(3, 3), 3)
+	b.max_input_storage = 250
+	b.max_output_storage = 100
+	b.visual_style = &"warehouse"
+	b.tooltip = "Relie votre réseau routier au Nil. Embarque et débarque de grands volumes de marchandises par bateaux."
+	return b
+
+
+static func _make_shipyard() -> BuildingData:
+	var b := _make_building(&"shipyard", "Chantier naval", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.ADJACENT_TO_WATER, &"shipbuilding", {&"planks": 25, &"rope": 10, &"brick": 20}, {&"planks": 2, &"rope": 1}, {&"ship_parts": 1}, 12.0, Vector2i(3, 3), 2)
+	b.max_input_storage = 80
+	b.max_output_storage = 20
+	b.visual_style = &"sawmill"
+	b.tooltip = "Construit des coques de navires et permet d'armer des barques, bateaux de marchandises et barges du Nil."
+	return b
 
 
 static func _make_flood_dike() -> BuildingData:

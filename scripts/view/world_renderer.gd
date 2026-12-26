@@ -12,6 +12,7 @@ enum InfoOverlay {
 	FERTILITY = 7,
 	NATURAL_RESOURCES = 8,
 	DEFENSE_COVERAGE = 9,
+	RIVER_ROUTES = 10,
 }
 
 const SHADOW_COLOR := Color(0.28, 0.17, 0.08, 0.34)
@@ -36,7 +37,7 @@ var active_info_overlay: int = InfoOverlay.NONE
 
 
 func set_info_overlay(overlay_mode: int) -> void:
-	active_info_overlay = clampi(overlay_mode, InfoOverlay.NONE, InfoOverlay.DEFENSE_COVERAGE)
+	active_info_overlay = clampi(overlay_mode, InfoOverlay.NONE, InfoOverlay.RIVER_ROUTES)
 	queue_redraw()
 
 var _terrain := preload("res://scripts/view/terrain_layer.gd").new()
@@ -3354,6 +3355,19 @@ func _draw_info_overlay() -> void:
 					draw_circle(cp, 10.0 * ts, Color(0.92, 0.24, 0.18, 0.16))
 					draw_arc(cp, 10.0 * ts, 0.0, TAU, 36, Color(0.96, 0.34, 0.26, 0.80), 2.2)
 
+		InfoOverlay.RIVER_ROUTES:
+			if simulation.river_logistics != null:
+				for rid in simulation.river_logistics.routes:
+					var r: Dictionary = simulation.river_logistics.routes[rid]
+					var ob: BuildingInstance = simulation.buildings.get(int(r["origin_port_id"]), null)
+					var db: BuildingInstance = simulation.buildings.get(int(r["dest_port_id"]), null)
+					if ob != null and db != null:
+						var p1 := ob.get_world_center()
+						var p2 := db.get_world_center()
+						draw_line(p1, p2, Color(0.24, 0.86, 0.96, 0.85), 3.0)
+						draw_circle(p1, 8.0, KemetTheme.GOLD_BRIGHT)
+						draw_circle(p2, 8.0, Color(0.24, 0.86, 0.96, 0.95))
+
 
 func _draw_bandits_and_expeditions() -> void:
 	if simulation == null or simulation.threats == null:
@@ -3403,4 +3417,22 @@ func _draw_bandits_and_expeditions() -> void:
 			if not done:
 				var def_name := str(simulation.exploration_pois.POI_DEFS.get(p["kind"], {}).get("name_fr", "Vestige"))
 				draw_string(font, wp + Vector2(-42, -16), "✦ %s (E)" % def_name, HORIZONTAL_ALIGNMENT_CENTER, 84.0, 9, KemetTheme.GOLD_BRIGHT)
+
+	# Phase 7 Nile River Boats
+	if simulation.river_logistics != null:
+		for bid in simulation.river_logistics.boats:
+			var boat: Dictionary = simulation.river_logistics.boats[bid]
+			var bp: Vector2 = boat["world_pos"]
+			var facing: Vector2 = boat.get("facing", Vector2(0.0, -1.0))
+			var perp := Vector2(-facing.y, facing.x)
+			var hull := PackedVector2Array([
+				bp + facing * 14.0,
+				bp + perp * 7.0 - facing * 4.0,
+				bp - facing * 12.0,
+				bp - perp * 7.0 - facing * 4.0,
+			])
+			draw_colored_polygon(hull, Color(0.54, 0.36, 0.20, 0.96))
+			draw_polyline(hull, KemetTheme.GOLD_BRIGHT, 1.4)
+			# White linen sail
+			draw_line(bp - perp * 8.0, bp + perp * 8.0, Color(0.96, 0.94, 0.86, 0.95), 3.0)
 

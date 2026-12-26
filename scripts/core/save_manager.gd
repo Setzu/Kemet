@@ -243,6 +243,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"exploration_pois": sim.exploration_pois.to_dict(),
 		"royal_commissions": sim.commissions.to_dict(),
 		"environment": sim.environment.to_dict(),
+		"river_logistics": sim.river_logistics.to_dict(),
 	}
 
 
@@ -551,6 +552,11 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 		sim.environment.from_dict(data["environment"] as Dictionary)
 	else:
 		sim.environment.reset()
+
+	if data.has("river_logistics") and typeof(data["river_logistics"]) == TYPE_DICTIONARY:
+		sim.river_logistics.from_dict(data["river_logistics"] as Dictionary)
+	else:
+		sim.river_logistics.reset()
 
 	# Sync physical research building demands with active_research_id
 	sim._sync_research_buildings()

@@ -2,6 +2,14 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.6] — Phase 7 (Boucle de Gameplay) : Navigation & Logistique Fluviale sur le Nil
+- **Module `RiverLogisticsSystem`** (`scripts/core/systems/river_logistics_system.gd`) :
+  - 3 catégories de navires construits à partir de véritables matériaux industriels (planches, cordages, voiles, poutres) : **Barque de transport** (cap. 20), **Bateau de marchandises** (cap. 45), **Grande barge du Nil** (cap. 90).
+  - Lignes fluviales configurables entre **Ports fluviaux du Nil** (`river_port`, catégorie *Logistique*, bord du Nil) et **Chantier naval** (`shipyard`, produisant des `ship_parts`).
+  - Influence réelle du courant du Nil (aval/amont) et de la météo (`EnvironmentSystem` : vents favorables, crues, tempêtes de sable) ; récupération physique en tas au sol si un port est supprimé pendant un trajet.
+- **Rendu, calque, persistance & tests** (`world_renderer.gd`, `industrial_dashboard_panel.gd`, `save_manager.gd`, `MISSING_ASSETS.md`, `tests/run_tests.gd`) :
+  - Rendu des navires sur le Nil, nouveau calque **`RIVER_ROUTES`** dans le Tableau de bord, persistance dans `SaveManager`, et test `test_phase7_river_ports_boats_multimodal_and_save` (**47/47 tests verts**).
+
 ## [0.8.5] — Phase 6 (Boucle de Gameplay) : Environnement Dynamique, Crues du Nil & Irrigation
 - **Module `EnvironmentSystem`** (`scripts/core/systems/environment_system.gd`) :
   - Cycle prévisible des saisons du Nil (*Akhet — Montée des eaux* → *Crue du Nil* → *Peret — Décrue fertile* → *Shemou — Saison sèche*) influençant la fertilité agricole et la logistique sans destruction arbitraire.
