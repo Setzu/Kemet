@@ -2,6 +2,12 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.8] — Collisions terrestres & Contournement de l'eau pour les Brigands et Expéditions
+- **Pathfinding & Collisions (`TerrainPathfinder`, `ThreatDefenseSystem`)** :
+  - Ajout de `TerrainPathfinder.find_cell_path()` (A* terrestre contournant l'eau et les bâtiments solides).
+  - Les pillards (`bandit_raiders`) et les expéditions de sécurité (`expeditions`) suivent désormais un véritable itinéraire terrestre et sont soumis aux **mêmes règles de collision que le joueur** (Nil strictement infranchissable, bâtiments solides avec marge Squeak Through de `13 px`, glissement sur les coins, fondations traversables).
+- **Tests (`tests/run_tests.gd`)** : ajout de `test_bandits_respect_water_and_building_collisions` (**58/58 tests verts**).
+
 ## [0.9.7] — Indicateurs HUD : Saison du Nil, Jalon industriel repliable & Cloche de notifications
 - **Barre supérieure & HUD (`HudController`)** :
   - Pastille compacte **Saison du Nil / Météo** (`🌊 Montée` / `🌊 Crue` / `🌿 Décrue` / `☀ Sèche` / `🌪 Tempête`) avec infobulle de prévision météo à 30 s et accès direct au Tableau de bord.

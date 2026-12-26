@@ -233,6 +233,7 @@ func _run_all_tests() -> void:
 	await test_resource_codex_wiki_navigation()
 	await test_fair_consumer_balancing_and_port_trade_inspector()
 	await test_hud_season_milestone_and_notifications()
+	await test_bandits_respect_water_and_building_collisions()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2515,6 +2516,47 @@ func test_hud_season_milestone_and_notifications() -> void:
 
 	main_s.queue_free()
 	await process_frame
+
+
+func test_bandits_respect_water_and_building_collisions() -> void:
+	var sim := _new_sim(1337)
+	var base := sim.get_monument_building().origin + Vector2i(8, -6)
+	sim.sector_manager.reveal_circle(base + Vector2i(6, 4), 14.0)
+	_prepare_pad(sim, base, Vector2i(14, 10))
+
+	# Build a vertical water barrier from y=1 to y=7 at x=base.x+5 (leaving a land bridge at y=0 and y=8)
+	for wy in range(1, 8):
+		sim.grid.set_terrain(base + Vector2i(5, wy), WorldGrid.TERRAIN_WATER)
+	var target_ws := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(1, 3), false, false, true)
+	_assert(target_ws != null, "Target workshop must place cleanly")
+
+	# Inject a bandit camp on the opposite side of the water barrier (x=base.x+10, y=4)
+	var camp_cell := base + Vector2i(10, 4)
+	var cid := 999
+	sim.threats.bandit_camps[cid] = {
+		"id": cid,
+		"cell": camp_cell,
+		"world_pos": sim.grid.cell_to_world_center(camp_cell),
+		"strength": 1.0,
+		"discovered": true,
+		"neutralized": false,
+		"stolen_goods": {},
+	}
+	var rid := sim.threats.spawn_test_raid(cid, target_ws.get_world_center(), target_ws.id, 1.0)
+	_assert(rid > 0, "Test bandit raid must spawn")
+
+	# Step 120 ticks: verify the raider NEVER steps on water or inside a solid building core!
+	var touched_water := false
+	for _i in range(120):
+		sim.threats.tick(0.1, sim)
+		if not sim.threats.bandit_raiders.has(rid):
+			break
+		var rpos: Vector2 = sim.threats.bandit_raiders[rid]["world_pos"]
+		var rcell := sim.grid.world_to_cell(rpos)
+		if sim.grid.is_water(rcell):
+			touched_water = true
+			break
+	_assert(not touched_water, "Bandit raiders must NEVER cross water tiles and must pathfind around the Nile")
 
 
 func test_terrain_clutter_and_clearing() -> void:

@@ -7,6 +7,12 @@ extends RefCounted
 ## - Equipment is NEVER consumed while guards are idle; wear occurs ONLY on real skirmishes.
 ## - Properly defended routes operate sustainably without manual intervention.
 
+const TerrainPathfinderScript := preload("res://scripts/core/systems/terrain_pathfinder.gd")
+const UNIT_RADIUS: float = 10.0
+const BUILDING_COLLISION_INSET: float = 13.0
+const MONUMENT_COLLISION_INSET: float = 4.0
+const CORNER_SLIDE_MAX_PX: float = 22.0
+
 const EQUIP_WEIGHTS: Dictionary = {
 	&"bronze_weapon": 1.6,
 	&"copper_weapon": 1.2,
@@ -295,13 +301,14 @@ func _tick_raiders(step_dt: float, sim: SimulationEngine) -> void:
 				dest = w.world_pos
 				r["target_pos"] = dest
 
-		var diff := dest - pos
 		var step_dist := speed * step_dt
-		if diff.length() <= step_dist + 4.0:
-			r["world_pos"] = dest
+		var arrive_dist := 44.0 if (state == "advancing" and not bool(r["target_is_worker"])) else (step_dist + 8.0)
+		if pos.distance_to(dest) <= arrive_dist:
 			if state == "advancing":
 				_execute_raid_theft(r, sim)
 				r["state"] = "retreating"
+				r["waypoints"] = []
+				r["wp_idx"] = 0
 			else:
 				# Returned to camp -> store stolen goods inside camp (recoverable via expedition!)
 				var camp: Dictionary = bandit_camps.get(int(r["camp_id"]), {})
@@ -312,7 +319,34 @@ func _tick_raiders(step_dt: float, sim: SimulationEngine) -> void:
 						camp_loot[k] = int(camp_loot.get(k, 0)) + int(r_loot[k])
 				to_remove.append(int(rid))
 		else:
-			r["world_pos"] = pos + diff.normalized() * step_dist
+			var wps: Array = r.get("waypoints", [])
+			var wp_idx: int = int(r.get("wp_idx", 0))
+			if wps.is_empty() or wp_idx >= wps.size():
+				var start_c := sim.grid.world_to_cell(pos)
+				var goal_c := sim.grid.world_to_cell(dest)
+				wps = TerrainPathfinderScript.find_cell_path(sim.grid, start_c, goal_c)
+				r["waypoints"] = wps
+				wp_idx = 0
+				r["wp_idx"] = 0
+			var move_target := dest
+			if not wps.is_empty() and wp_idx < wps.size():
+				move_target = wps[wp_idx] as Vector2
+				if pos.distance_to(move_target) <= step_dist + 6.0:
+					wp_idx += 1
+					r["wp_idx"] = wp_idx
+					if wp_idx < wps.size():
+						move_target = wps[wp_idx] as Vector2
+			var next_pos := _move_unit_with_collision(sim, pos, move_target, step_dist)
+			if next_pos.distance_squared_to(pos) < 0.01 and wps.is_empty():
+				# Completely cut off by water/obstacles -> retreat cleanly instead of crossing water!
+				if state == "advancing":
+					r["state"] = "retreating"
+					r["waypoints"] = []
+					r["wp_idx"] = 0
+				else:
+					to_remove.append(int(rid))
+			else:
+				r["world_pos"] = next_pos
 
 	for rid in to_remove:
 		bandit_raiders.erase(rid)
@@ -466,7 +500,7 @@ func _tick_expeditions(step_dt: float, sim: SimulationEngine) -> void:
 		var dest: Vector2 = ex["target_pos"]
 		var diff := dest - pos
 		var step_d := speed * step_dt
-		if diff.length() <= step_d + 6.0:
+		if diff.length() <= step_d + 16.0:
 			var cid := int(ex["camp_id"])
 			if bandit_camps.has(cid):
 				var camp: Dictionary = bandit_camps[cid]
@@ -483,9 +517,107 @@ func _tick_expeditions(step_dt: float, sim: SimulationEngine) -> void:
 					})
 			done.append(int(eid))
 		else:
-			ex["world_pos"] = pos + diff.normalized() * step_d
+			var ex_wps: Array = ex.get("waypoints", [])
+			var ex_idx: int = int(ex.get("wp_idx", 0))
+			if ex_wps.is_empty() or ex_idx >= ex_wps.size():
+				ex_wps = TerrainPathfinderScript.find_cell_path(sim.grid, sim.grid.world_to_cell(pos), sim.grid.world_to_cell(dest))
+				ex["waypoints"] = ex_wps
+				ex_idx = 0
+				ex["wp_idx"] = 0
+			var ex_target := dest
+			if not ex_wps.is_empty() and ex_idx < ex_wps.size():
+				ex_target = ex_wps[ex_idx] as Vector2
+				if pos.distance_to(ex_target) <= step_d + 6.0:
+					ex_idx += 1
+					ex["wp_idx"] = ex_idx
+					if ex_idx < ex_wps.size():
+						ex_target = ex_wps[ex_idx] as Vector2
+			ex["world_pos"] = _move_unit_with_collision(sim, pos, ex_target, step_d)
 	for eid in done:
 		expeditions.erase(eid)
+
+
+func _is_unit_position_blocked(sim: SimulationEngine, world_position: Vector2) -> bool:
+	if sim == null or sim.grid == null:
+		return false
+	var bounds := sim.grid.get_world_pixel_rect()
+	if world_position.x - UNIT_RADIUS < bounds.position.x or world_position.x + UNIT_RADIUS > bounds.end.x:
+		return true
+	if world_position.y - UNIT_RADIUS < bounds.position.y or world_position.y + UNIT_RADIUS > bounds.end.y:
+		return true
+	var ts := float(WorldGrid.TILE_SIZE)
+	var center_cell := sim.grid.world_to_cell(world_position)
+	var checked_b: Dictionary = {}
+	for y in range(center_cell.y - 1, center_cell.y + 2):
+		for x in range(center_cell.x - 1, center_cell.x + 2):
+			var c := Vector2i(x, y)
+			if not sim.grid.is_in_bounds(c):
+				continue
+			if sim.grid.is_water(c):
+				var wr := Rect2(sim.grid.cell_to_world_origin(c), Vector2.ONE * ts)
+				if _circle_hits_rect(world_position, UNIT_RADIUS, wr):
+					return true
+				continue
+			if sim.grid.has_building(c):
+				var bid := sim.grid.get_building_id_at(c)
+				if not checked_b.has(bid):
+					checked_b[bid] = true
+					var b: BuildingInstance = sim.buildings.get(bid, null)
+					if b != null and not b.is_under_construction:
+						var br := b.get_world_rect()
+						var inset := MONUMENT_COLLISION_INSET if b.data.category == BuildingData.Category.MONUMENT else BUILDING_COLLISION_INSET
+						var clamped := minf(inset, minf(br.size.x, br.size.y) * 0.35)
+						if _circle_hits_rect(world_position, UNIT_RADIUS, br.grow(-clamped)):
+							return true
+	return false
+
+
+func _move_unit_with_collision(sim: SimulationEngine, pos: Vector2, target_pos: Vector2, step_dist: float) -> Vector2:
+	var delta := target_pos - pos
+	var dist := delta.length()
+	if dist <= 0.001:
+		return pos
+	var motion := delta.normalized() * minf(step_dist, dist)
+	var cur := pos
+	cur = _move_unit_axis(sim, cur, Vector2(motion.x, 0.0))
+	cur = _move_unit_axis(sim, cur, Vector2(0.0, motion.y))
+	return cur
+
+
+func _move_unit_axis(sim: SimulationEngine, pos: Vector2, axis_motion: Vector2) -> Vector2:
+	if axis_motion.is_zero_approx():
+		return pos
+	var cur := pos
+	var steps := maxi(1, int(ceil(axis_motion.length() / 4.0)))
+	var step := axis_motion / float(steps)
+	var perp := Vector2(0.0, 1.0) if absf(axis_motion.x) > 0.0 else Vector2(1.0, 0.0)
+	for _i in range(steps):
+		var cand := cur + step
+		if not _is_unit_position_blocked(sim, cand):
+			cur = cand
+			continue
+		var slide_dir := 0.0
+		for probe in [6.0, 12.0, 18.0, CORNER_SLIDE_MAX_PX]:
+			var pos_ok := not _is_unit_position_blocked(sim, cand + perp * float(probe))
+			var neg_ok := not _is_unit_position_blocked(sim, cand - perp * float(probe))
+			if pos_ok and not neg_ok:
+				slide_dir = 1.0
+				break
+			if neg_ok and not pos_ok:
+				slide_dir = -1.0
+				break
+		if slide_dir != 0.0:
+			var sc := cur + perp * (slide_dir * step.length())
+			if not _is_unit_position_blocked(sim, sc):
+				cur = sc
+				continue
+		break
+	return cur
+
+
+func _circle_hits_rect(center: Vector2, radius: float, rect: Rect2) -> bool:
+	var closest := Vector2(clampf(center.x, rect.position.x, rect.end.x), clampf(center.y, rect.position.y, rect.end.y))
+	return closest.distance_squared_to(center) <= radius * radius
 
 
 func get_active_discovered_camps() -> Array[Dictionary]:

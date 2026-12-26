@@ -185,6 +185,73 @@ static func find_return_path(
 	return waypoints
 
 
+static func find_cell_path(grid: WorldGrid, start_cell: Vector2i, goal_cell: Vector2i, max_nodes: int = 2400) -> Array[Vector2]:
+	if grid == null:
+		return [] as Array[Vector2]
+	var start_c := start_cell
+	if not _is_walkable(grid, start_c):
+		var adj_s := _collect_adjacent_walkable(grid, [start_c])
+		if adj_s.is_empty():
+			return [] as Array[Vector2]
+		start_c = adj_s[0]
+
+	var goal_set: Dictionary = {}
+	if _is_walkable(grid, goal_cell):
+		goal_set[goal_cell] = true
+	else:
+		for gc in _collect_adjacent_walkable(grid, [goal_cell]):
+			goal_set[gc] = true
+	if goal_set.is_empty():
+		return [] as Array[Vector2]
+	if goal_set.has(start_c):
+		return [grid.cell_to_world_center(start_c)] as Array[Vector2]
+
+	var heap_cells: Array[Vector2i] = []
+	var heap_f: Array[float] = []
+	var g_score: Dictionary = {start_c: 0.0}
+	var came_from: Dictionary = {}
+	var closed: Dictionary = {}
+	_heap_push(heap_cells, heap_f, start_c, _heuristic(start_c, goal_cell))
+
+	var found_goal := Vector2i(-999, -999)
+	var expanded := 0
+	while not heap_cells.is_empty() and expanded < max_nodes:
+		var cur := _heap_pop(heap_cells, heap_f)
+		if closed.has(cur):
+			continue
+		if goal_set.has(cur):
+			found_goal = cur
+			break
+		closed[cur] = true
+		expanded += 1
+		var cur_g: float = float(g_score[cur])
+		for d in DIRS:
+			var nb := cur + d
+			if closed.has(nb) or not _is_walkable(grid, nb):
+				continue
+			var step_c := 0.7 if grid.has_road(nb) else 1.0
+			var tent_g := cur_g + step_c
+			if not g_score.has(nb) or tent_g < float(g_score[nb]):
+				g_score[nb] = tent_g
+				came_from[nb] = cur
+				_heap_push(heap_cells, heap_f, nb, tent_g + _heuristic(nb, goal_cell))
+
+	if found_goal == Vector2i(-999, -999):
+		return [] as Array[Vector2]
+	var cell_path: Array[Vector2i] = []
+	var c := found_goal
+	while true:
+		cell_path.append(c)
+		if not came_from.has(c):
+			break
+		c = came_from[c]
+	cell_path.reverse()
+	var wps: Array[Vector2] = []
+	for cell in cell_path:
+		wps.append(grid.cell_to_world_center(cell))
+	return wps
+
+
 static func _is_walkable(grid: WorldGrid, cell: Vector2i) -> bool:
 	if not grid.is_in_bounds(cell):
 		return false
