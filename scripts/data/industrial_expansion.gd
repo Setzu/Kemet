@@ -168,7 +168,8 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		_make_building(&"grain_mill", "Moulin à grain", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"stewardship", {&"brick": 16, &"cut_stone": 8}, {&"wheat": 2}, {&"flour": 2}, 5.0),
 		_make_building(&"fishery", "Pêcherie du Nil", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.ADJACENT_TO_WATER, &"", {&"brick": 12}, {}, {&"fish": 1}, 4.0),
 		_make_building(&"date_grove", "Palmeraie de dattes", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.NEAR_WATER, &"", {&"brick": 12}, {}, {&"dates": 1}, 4.2),
-		# Knowledge
+		# Knowledge & Research
+		_make_building(&"house_of_life", "Maison de Vie", BuildingData.Category.RESEARCH, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 20}, {}, {}, 0.0, Vector2i(3, 3), 0),
 		_make_building(&"ink_workshop", "Atelier d'encre", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"accounting", {&"brick": 16}, {&"charcoal": 1, &"water": 1}, {&"ink": 2}, 5.5),
 		_make_building(&"academy", "Académie royale", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"imperial_admin", {&"cut_stone": 30, &"polished_stone": 15, &"gold_bar": 8}, {&"papyrus_scroll": 2, &"ink": 1}, {&"tech_treatise": 1}, 12.0, Vector2i(3, 3), 3),
 	]

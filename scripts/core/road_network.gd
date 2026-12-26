@@ -44,6 +44,11 @@ func _pair_key(from_id: int, to_id: int) -> int:
 	return (from_id << 24) | (to_id & 0xFFFFFF)
 
 
+func get_cell_component(cell: Vector2i) -> int:
+	_ensure_components()
+	return int(_road_component_id.get(cell, -1))
+
+
 func _ensure_components() -> void:
 	if not _components_dirty:
 		return

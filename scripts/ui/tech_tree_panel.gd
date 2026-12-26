@@ -1102,6 +1102,8 @@ func _refresh_details_panel() -> void:
 		_add_unlock_row(null, "Bonus : +%d %% capacité tampon des ateliers" % int(round(tech.workshop_storage_multiplier_bonus * 100.0)))
 	if tech.extractor_speed_bonus > 0.0:
 		_add_unlock_row(null, "Bonus : +%d %% cadence des extracteurs" % int(round(tech.extractor_speed_bonus * 100.0)))
+	if tech.unlocks_remote_planning:
+		_add_unlock_row(null, "Planification : fondations à distance dans tous les secteurs découverts")
 	if tech.processor_speed_bonus > 0.0:
 		_add_unlock_row(null, "Bonus : +%d %% cadence des ateliers" % int(round(tech.processor_speed_bonus * 100.0)))
 	if tech.load_time_reduction > 0.0:
@@ -1112,11 +1114,14 @@ func _refresh_details_panel() -> void:
 	for c in _detail_costs_vbox.get_children():
 		c.queue_free()
 	var unlocked := _simulation.is_tech_unlocked(tech.id)
+	var breakdown := _simulation.get_tech_supply_breakdown(tech.id)
 	for key in tech.cost:
 		var item_id := StringName(key)
 		var req_qty := int(tech.cost[key])
-		var paid_qty := _simulation.get_tech_contributed(tech.id, item_id)
-		var stock_qty := _simulation.get_global_stock(item_id)
+		var info: Dictionary = breakdown.get(item_id, {})
+		var paid_qty := int(info.get("delivered", _simulation.get_tech_contributed(tech.id, item_id)))
+		var resv_qty := int(info.get("reserved", 0))
+		var pocket_qty := int(info.get("player_pocket", 0))
 		var item_data := _registry.get_item(item_id)
 
 		var row := HBoxContainer.new()
@@ -1141,11 +1146,28 @@ func _refresh_details_panel() -> void:
 
 		if not met:
 			var st_lbl := Label.new()
-			st_lbl.text = "(%d)" % stock_qty
+			var parts: PackedStringArray = []
+			if resv_qty > 0:
+				parts.append("↗%d" % resv_qty)
+			if pocket_qty > 0:
+				parts.append("Sac:%d" % pocket_qty)
+			var stock_qty := _simulation.get_global_stock(item_id)
+			if parts.is_empty():
+				parts.append("Stock:%d" % stock_qty)
+			st_lbl.text = " ".join(parts)
+			st_lbl.tooltip_text = "Livrées : %d | Réservées/En transit : %d | Sac : %d | Stock global : %d" % [paid_qty, resv_qty, pocket_qty, stock_qty]
 			st_lbl.add_theme_font_size_override("font_size", 10)
-			st_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT if stock_qty > 0 else Color(0.86, 0.52, 0.46))
+			st_lbl.add_theme_color_override("font_color", KemetTheme.TURQUOISE if resv_qty > 0 else (KemetTheme.GOLD_BRIGHT if stock_qty > 0 else Color(0.86, 0.52, 0.46)))
 			row.add_child(st_lbl)
 		_detail_costs_vbox.add_child(row)
+
+	if not unlocked and not _simulation.has_research_building():
+		var hint_hol := Label.new()
+		hint_hol.text = "Construisez une Maison de Vie reliée à une route pour livrer automatiquement les recherches."
+		hint_hol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint_hol.add_theme_font_size_override("font_size", 10)
+		hint_hol.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+		_detail_costs_vbox.add_child(hint_hol)
 
 	var ratio := _simulation.get_tech_progress_ratio(tech.id)
 	var fill := StyleBoxFlat.new()

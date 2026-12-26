@@ -22,4 +22,5 @@ extends Resource
 @export var ration_bonus_upgrade: float = 0.0
 @export var unlocks_carts: bool = false
 @export var unlocks_tier2_upgrades: bool = false
+@export var unlocks_remote_planning: bool = false
 @export var order_index: int = 0

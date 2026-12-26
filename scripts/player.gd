@@ -321,6 +321,8 @@ func is_gatherable_cell(cell: Vector2i) -> bool:
 func is_interactable_cell(cell: Vector2i) -> bool:
 	if simulation == null or not simulation.grid.is_in_bounds(cell):
 		return false
+	if not simulation.get_salvage_pile_at_cell(cell).is_empty():
+		return true
 	return is_gatherable_cell(cell) or simulation.grid.get_building_id_at(cell) != -1
 
 
@@ -435,6 +437,11 @@ func interact_with_cell(cell: Vector2i) -> bool:
 	if not controls_enabled or _interaction_cooldown > 0.0 or not can_interact_with_cell(cell):
 		return false
 
+	# 1. Pick up physical salvage pile if present on this tile!
+	var salvage := simulation.get_salvage_pile_at_cell(cell)
+	if not salvage.is_empty():
+		return _pickup_salvage_pile(salvage)
+
 	var item_id := DataRegistry.ITEM_WATER if simulation.grid.is_water(cell) else simulation.grid.get_deposit(cell)
 	if item_id != &"":
 		if not can_add(item_id, 1):
@@ -452,6 +459,38 @@ func interact_with_cell(cell: Vector2i) -> bool:
 	if building_id == -1 or not simulation.buildings.has(building_id):
 		return false
 	return _interact_with_building(simulation.buildings[building_id])
+
+
+func _pickup_salvage_pile(pile: Dictionary) -> bool:
+	var free_space := maxi(0, pocket_capacity - get_total_count())
+	if free_space <= 0:
+		feedback_fr.emit("Inventaire plein.")
+		return true
+	var pile_id := int(pile.get("id", -1))
+	var items: Dictionary = pile.get("items", {})
+	var picked: PackedStringArray = []
+	var total_taken := 0
+	for key in items.keys().duplicate():
+		if free_space <= 0:
+			break
+		var iid := StringName(key)
+		var avail := int(items.get(iid, 0))
+		var want := mini(avail, free_space)
+		if want <= 0:
+			continue
+		var taken := simulation.take_from_salvage_pile(pile_id, iid, want)
+		if taken > 0:
+			var added := add_item(iid, taken)
+			if added > 0:
+				free_space -= added
+				total_taken += added
+				picked.append("+%d %s" % [added, simulation.registry.get_item_display_name_for_qty(iid, added)])
+	if total_taken <= 0:
+		return false
+	pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
+	_interaction_cooldown = 0.2
+	feedback_fr.emit("Récupéré : " + " · ".join(picked) + ".")
+	return true
 
 
 func _interact_with_building(building: BuildingInstance) -> bool:

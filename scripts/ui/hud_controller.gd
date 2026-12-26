@@ -547,7 +547,7 @@ func _rebuild_toolbar() -> void:
 	_register_tool_btn(_row2_hbox, TOOL_CLEAR, "Défricher", "Défricher", "Enlève palmiers, rochers, broussailles et débris antiques.", &"clear", {}, &"", "C")
 	ordered_tool_ids.append(TOOL_CLEAR)
 
-	_register_tool_btn(_row2_hbox, TOOL_ERASE, "Supprimer", "Supprimer", "Efface routes et bâtiments (remboursement 100 %, ou clic droit).", &"erase", {}, &"", "0")
+	_register_tool_btn(_row2_hbox, TOOL_ERASE, "Supprimer", "Supprimer", "Outil dédié pour supprimer une route ou démanteler un bâtiment (X / 0 / Suppr).", &"erase", {}, &"", "0")
 	ordered_tool_ids.append(TOOL_ERASE)
 
 
@@ -1489,7 +1489,7 @@ func _build_ui() -> void:
 
 	_resources_toggle_btn = Button.new()
 	_resources_toggle_btn.text = "Ressources"
-	_resources_toggle_btn.tooltip_text = "Ouvrir l'inventaire complet des ressources et gérer vos favoris"
+	_resources_toggle_btn.tooltip_text = "Ouvrir l'inventaire complet des ressources et gérer vos favoris (I)"
 	_resources_toggle_btn.focus_mode = Control.FOCUS_NONE
 	_resources_toggle_btn.add_theme_font_size_override("font_size", 12)
 	KemetTheme.bind_button_feel(_resources_toggle_btn)
@@ -1755,7 +1755,7 @@ func _build_ui() -> void:
 
 	_economy_toggle_btn = Button.new()
 	_economy_toggle_btn.text = "Économie"
-	_economy_toggle_btn.tooltip_text = "Tableau des débits de production (E)"
+	_economy_toggle_btn.tooltip_text = "Tableau de bord économique, graphiques, diagnostics & calques (G)"
 	_economy_toggle_btn.custom_minimum_size = Vector2(148, 38)
 	_economy_toggle_btn.add_theme_font_size_override("font_size", 14)
 	KemetTheme.bind_button_feel(_economy_toggle_btn)
@@ -2602,20 +2602,21 @@ func _build_help_modal(root: Control) -> void:
 	var guide_lines: PackedStringArray = [
 		"• Déplacement : ZQSD, WASD ou Flèches. Le personnage évite les bâtiments, obstacles et le Nil.",
 		"• Sprint : maintenez Maj (Shift) en mouvement pour courir, sans limite.",
-		"• Interagir : E ou clic gauche en mode Sélection près d'un gisement ou bâtiment. Les récoltes vont dans le sac.",
-		"• Construction : portée limitée autour du personnage ; approchez-vous pour poser un bâtiment.",
+		"• Inspection : Clic gauche en mode Sélection inspecte uniquement un bâtiment (ou désélectionne sur terrain vide).",
+		"• Interactions personnage : Touche E (exclusivement) pour récolter un gisement/l'eau, ramasser des matériaux ou transférer avec un bâtiment proche.",
+		"• Clic droit : Annule l'outil actif, désélectionne le bâtiment inspecté ou déplace la caméra s'il est maintenu. Ne détruit jamais.",
+		"• Suppression : Uniquement via l'outil Supprimer (X, 0 ou Suppr) ou le bouton Supprimer de l'inspecteur.",
+		"• Construction : portée limitée autour du personnage en début de partie ; la recherche Planification débloque les fondations à distance.",
 		"• Caméra : Clic droit glissé (en mode Sélection), Clic molette glissé ou bouton de recentrage en bas à droite.",
 		"• Zoom : Molette de la souris (zoom centré sur votre curseur).",
 		"• Recentrer sur le Monument : touche H ou clic sur la barre du Monument en haut.",
-		"• Construction : Clic gauche pour poser (glisser pour tracer une route). Clic droit annule l'outil actif.",
 		"• Défricher : touche C (clic ou glisser pour enlever rochers, palmiers, broussailles et débris).",
-		"• Supprimer (remboursement 100 %) : touche X ou 0, ou clic droit court en mode Sélection.",
 		"• Gisements : les ressources (sauf l'Eau du Nil) s'épuisent et libèrent ensuite un terrain constructible.",
 		"• Pause & Priorité : cliquez sur un bâtiment ou chantier pour le mettre en pause ou régler sa priorité (Basse / Normale / Haute).",
 		"• Population : votre camp royal fournit 10 ouvriers ; posez des Maisons d'ouvriers (+6, améliorables en Demeures d'artisans +14) reliées à une route pour agrandir votre main-d'œuvre.",
 		"• Pipette : touche P, Alt + Clic gauche ou clic molette sur un bâtiment / une route.",
-		"• Catégories du dock : touche Tab pour filtrer (Tout / Routes / Extraction / Ateliers / Logistique).",
-		"• Panneaux rapides : R (Recherche), E (interaction ou Économie sans cible), N (Mini-carte), Espace (Pause), F1 (Aide).",
+		"• Catégories du dock : touche Tab pour filtrer les catégories du catalogue.",
+		"• Panneaux rapides : R (Recherche), G (Économie & Diagnostics), I (Ressources), N (Mini-carte), Espace (Pause), F1 (Aide).",
 		"• Alertes : cliquez sur les pastilles d'alerte en haut à gauche pour sauter directement au goulot !",
 	]
 	var body := Label.new()

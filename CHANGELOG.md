@@ -2,6 +2,27 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.7.0] — Consolidation Logistique Physique, Contrôles, Maison de Vie & Recyclage
+- **Refonte des interactions et contrôles** (`main.gd`, `hud_controller.gd`, `player.gd`) :
+  - Clic gauche en mode Sélection réservé strictement à l'inspection des bâtiments.
+  - Touche `E` dédiée exclusivement aux interactions physiques du personnage (récolte, ramassage de matériaux, transferts manuels) ; nouveaux raccourcis `G` (*Économie & Diagnostics*) et `I` (*Inventaire global des ressources*).
+  - Clic droit dédié à l'annulation d'outil, à la désélection et au déplacement de caméra (ne déclenche plus jamais de démolition). Suppression uniquement via l'outil dédié (`X` / `0` / `Suppr`) ou l'inspecteur.
+- **Suppression de la téléportation des ressources** (`simulation_engine.gd`, `road_network.gd`) :
+  - Suppression de la trésorerie abstraite téléportée au profit d'un **Entrepôt royal de départ physique** (65 briques) ; `get_global_stock()` devient un indicateur économique en lecture seule complété par `get_physical_stock_breakdown()` et `get_network_accessible_stock()`.
+  - Routes pavées/royales, améliorations T2 et rations consomment exclusivement sur le réseau connecté local (ou la poche du joueur à portée).
+- **Approvisionnement physique des chantiers & bâtisseurs topologiques** (`building_instance.gd`, `simulation_index.gd`, `terrain_pathfinder.gd`) :
+  - Les fondations sont indexées comme destinations logistiques en $O(1)$ ; les ouvriers y acheminent physiquement les matériaux avant l'intervention des bâtisseurs.
+  - Nouveau `TerrainPathfinder` A* garantissant que les bâtisseurs hors route respectent strictement le Nil, les bâtiments et les obstacles.
+- **Construction à distance** (`tech_expansion.gd`, `main.gd`) : nouvelle technologie *Planification des chantiers* (`site_planning`, Ère I) débloquant le placement de fondations à distance dans tous les secteurs découverts.
+- **Recherche physique via la Maison de Vie** (`industrial_expansion.gd`, `simulation_engine.gd`, `tech_tree_panel.gd`) :
+  - Nouveau bâtiment **Maison de Vie** (`house_of_life`, `Category.RESEARCH`, sprite dédié `house_of_life.png`, constructible dès le début sans prérequis tech) recevant physiquement les livraisons de recherche par ouvriers ou manuellement via `E`.
+  - L'arbre technologique distingue désormais les quantités **livrées**, **réservées / en transit** et **en poche**.
+- **Démolition et recyclage physique** (`game_balance.gd`, `simulation_engine.gd`, `world_renderer.gd`) :
+  - Coefficients configurables (`foundation_cancel_recovery_ratio = 1.0`, `finished_building_recovery_ratio = 0.70`, `road_dismantle_recovery_ratio = 0.75`) + récupération à 100 % des stocks internes sous forme de **tas de matériaux physiques au sol** (`salvage_piles`) ramassables via `E`.
+- **Confort de construction & diagnostics** (`main.gd`, `world_renderer.gd`, `diagnostics_analyzer.gd`) : copie de configuration complète à la pipette/duplication (`export_building_template` / `apply_building_template` prêts pour les futurs blueprints), aperçu des connexions routières, annulation rapide `Ctrl+Z`, diagnostics de chantiers et de recherche.
+- **Audit des chaînes industrielles** (`INDUSTRIAL_AUDIT.md`) : inventaire complet des 48 ressources, 47 bâtiments, 14 recettes et 40 technologies.
+- **SaveManager v7 & tests** (`save_manager.gd`, `tests/run_tests.gd`) : persistance des `salvage_piles`, réservations, chantiers et recherches physiques + `test_physical_logistics_overhaul_all_scenarios` (38/38 tests verts).
+
 ## [0.6.2] — Refonte de la Disposition et de l'Ergonomie de l'Arbre Technologique
 - **Algorithme DAG hiérarchique à largeur bornée** (`scripts/ui/tech_tree_panel.gd`) : refonte complète de la mise en page de la *Maison de Vie* pour une progression exclusivement verticale sur 3 à 4 colonnes adaptatives à l'espace disponible (aucun défilement horizontal requis), regroupement par affinité de branche et barycentre des prérequis, sans jamais modifier les dépendances réelles.
 - **Routage orthogonal par couloirs sans traversée de cartes** (`_route_all_edges_corridors`) : tracés orthogonaux propres empruntant les couloirs horizontaux inter-rangées et verticaux inter-colonnes, zéro traversée de cartes, mise en évidence simultanée des prérequis (turquoise) et des technologies dépendantes (or) au survol ou à la sélection, avec forte atténuation (20 %) des connexions hors sujet.

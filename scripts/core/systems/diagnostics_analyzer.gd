@@ -35,13 +35,60 @@ static func analyze(sim: SimulationEngine, max_issues: int = 32) -> Array[Dictio
 			"detail_fr": "Construisez des Huttes d'ouvriers ou des Maisons d'artisans reliées à la route.",
 		})
 
-	# 2. Per-building diagnostics
+	# 1b. Active research without a connected Maison de Vie
+	if sim.active_research_id != &"" and not sim.has_research_building():
+		issues.append({
+			"code": IssueCode.NO_DESTINATION,
+			"severity": 3,
+			"building_id": -1,
+			"world_pos": sim.get_starting_spawn_world_pos(),
+			"title_fr": "Recherche active sans Maison de Vie",
+			"detail_fr": "Construisez une Maison de Vie reliée à la route pour y acheminer les matériaux de recherche.",
+		})
+
+	# 2. Per-building & construction-site diagnostics
 	var storage_mult := sim.get_workshop_storage_multiplier()
 	for b_id in sim.buildings:
 		if issues.size() >= max_issues:
 			break
 		var b: BuildingInstance = sim.buildings[b_id]
-		if b.is_paused or b.is_under_construction:
+		if b.is_paused:
+			continue
+		if b.is_under_construction:
+			if not b.is_construction_funded():
+				if not b.road_connected:
+					issues.append({
+						"code": IssueCode.MISSING_ROAD,
+						"severity": 3,
+						"building_id": b.id,
+						"world_pos": b.get_world_center(),
+						"title_fr": "Chantier %s sans route d'approvisionnement" % b.data.display_name,
+						"detail_fr": "Reliez ce chantier à une route ou livrez les matériaux manuellement avec E.",
+					})
+				else:
+					var has_in_transit := false
+					for k in b.construction_cost:
+						if b.get_reserved_count(StringName(k)) > 0:
+							has_in_transit = true
+							break
+					if not has_in_transit:
+						issues.append({
+							"code": IssueCode.MISSING_RAW_MATERIALS,
+							"severity": 2,
+							"building_id": b.id,
+							"world_pos": b.get_world_center(),
+							"title_fr": "Chantier %s en attente de matériaux" % b.data.display_name,
+							"detail_fr": "Aucun fournisseur accessible n'a encore expédié les matériaux requis.",
+						})
+			elif sim.sim_index.get_builders_for_site(sim.workers, b.id) == 0:
+				issues.append({
+					"code": IssueCode.WORKER_SHORTAGE,
+					"severity": 2,
+					"building_id": b.id,
+					"world_pos": b.get_world_center(),
+					"title_fr": "Chantier %s en attente de bâtisseurs" % b.data.display_name,
+					"detail_fr": "Les matériaux sont livrés ; un bâtisseur disponible ou un chemin terrestre est requis.",
+				})
 			continue
 
 		if b.status_flag == BuildingInstance.StatusFlag.NO_ROAD:

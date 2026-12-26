@@ -257,6 +257,7 @@ func _draw() -> void:
 	_draw_reed_deposits()
 	_draw_ore_deposits()
 	_draw_roads()
+	_draw_salvage_piles()
 	_draw_shadows()
 	_draw_buildings()
 	_draw_workers()
@@ -1040,6 +1041,14 @@ func _draw_shadows() -> void:
 			draw_circle(db_sh + Vector2(2.0, -8.0) * s, 8.0 * s, SHADOW_COLOR)
 
 
+# Key by building ID because upgraded workshops share their catalogue visual_style.
+const WORLD_SPRITES := {
+	DataRegistry.BUILDING_BRICK_WORKSHOP: preload("res://assets/sprites/buildings/pilots/brick_workshop.png"),
+	DataRegistry.BUILDING_SCRIBE_WORKSHOP: preload("res://assets/sprites/buildings/pilots/scribe_workshop.png"),
+	DataRegistry.BUILDING_WATER_PUMP: preload("res://assets/sprites/buildings/pilots/water_pump.png"),
+}
+
+
 func _draw_buildings() -> void:
 	for b_id in simulation.buildings:
 		var b: BuildingInstance = simulation.buildings[b_id]
@@ -1060,7 +1069,9 @@ func _draw_buildings() -> void:
 			_draw_construction_progress_bar(b, rect)
 			continue
 
-		var b_tex := b.data.sprite_texture if b.data.sprite_texture != null else AssetLibrary.get_building_sprite(b.data.visual_style)
+		var b_tex: Texture2D = WORLD_SPRITES.get(b.data.id, b.data.sprite_texture)
+		if b_tex == null:
+			b_tex = AssetLibrary.get_building_sprite(b.data.visual_style)
 		if b_tex != null:
 			draw_texture_rect(b_tex, local_rect.grow(6.0), false)
 			for item_id in b.data.get_output_item_ids():
@@ -3142,13 +3153,27 @@ func _draw_tool_preview() -> void:
 		grid.cell_to_world_origin(preview_cell),
 		Vector2(b_data.footprint.x * ts, b_data.footprint.y * ts)
 	)
-	if b_data.sprite_texture != null:
-		draw_texture_rect(b_data.sprite_texture, ghost_rect, false, Color(1.0, 1.0, 1.0, 0.65))
+	var ghost_texture: Texture2D = WORLD_SPRITES.get(b_data.id, b_data.sprite_texture)
+	if ghost_texture != null:
+		draw_texture_rect(ghost_texture, ghost_rect, false, Color(1.0, 1.0, 1.0, 0.65))
 	var fill_col := Color(0.28, 0.78, 0.36, 0.28) if preview_valid else Color(0.92, 0.24, 0.19, 0.32)
 	var stroke_col := Color(0.20, 0.72, 0.30, 0.92) if preview_valid else Color(0.95, 0.25, 0.20, 0.95)
 	draw_rect(ghost_rect, fill_col)
 	draw_rect(ghost_rect.grow(-8.0), Color(0.96, 0.90, 0.76, 0.45))
 	draw_rect(ghost_rect, stroke_col, false, 3.0)
+
+	# Preview road connection indicators on adjacent road tiles!
+	if preview_valid:
+		var occ := b_data.get_occupied_cells(preview_cell)
+		var adj_roads: Dictionary = {}
+		for oc in occ:
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nc: Vector2i = oc + d
+				if simulation.grid.has_road(nc) and not adj_roads.has(nc):
+					adj_roads[nc] = true
+					var rc := simulation.grid.cell_to_world_center(nc)
+					draw_circle(rc, 6.5, Color(0.24, 0.88, 0.78, 0.88))
+					draw_arc(rc, 6.5, 0.0, TAU, 16, Color(0.98, 0.94, 0.78, 0.95), 1.5)
 
 	# Highlight ALL veiled target sectors (North, South, East, West) when previewing a valid Survey Obelisk placement!
 	if preview_valid and b_data.placement_mode == BuildingData.PlacementMode.ADJACENT_TO_FOG and simulation.sector_manager != null:
@@ -3167,6 +3192,31 @@ func _draw_tool_preview() -> void:
 		_draw_preview_badge(Vector2(ghost_rect.get_center().x, ghost_rect.end.y + 20.0), preview_reason_fr, true)
 	elif preview_valid and not preview_cost_fr.is_empty():
 		_draw_preview_badge(Vector2(ghost_rect.get_center().x, ghost_rect.end.y + 20.0), preview_cost_fr, false)
+
+
+func _draw_salvage_piles() -> void:
+	if simulation == null or simulation.salvage_piles.is_empty():
+		return
+	var font := KemetTheme.get_body_font()
+	for pid in simulation.salvage_piles:
+		var pile: Dictionary = simulation.salvage_piles[pid]
+		var cell: Vector2i = pile.get("cell", Vector2i(-1, -1))
+		if not _vis_bounds.has_point(cell):
+			continue
+		var wp: Vector2 = pile.get("world_pos", simulation.grid.cell_to_world_center(cell))
+		var items: Dictionary = pile.get("items", {})
+		var total_qty := 0
+		for k in items:
+			total_qty += int(items[k])
+		if total_qty <= 0:
+			continue
+		# Warm sandstone/wooden crate cluster for physical salvage
+		draw_circle(wp + Vector2(0, 3), 13.0, Color(0.14, 0.10, 0.06, 0.35))
+		draw_rect(Rect2(wp + Vector2(-11, -7), Vector2(12, 10)), Color(0.68, 0.46, 0.24, 0.96), true)
+		draw_rect(Rect2(wp + Vector2(-11, -7), Vector2(12, 10)), Color(0.92, 0.76, 0.40, 0.95), false, 1.4)
+		draw_rect(Rect2(wp + Vector2(0, -3), Vector2(11, 10)), Color(0.76, 0.56, 0.30, 0.96), true)
+		draw_rect(Rect2(wp + Vector2(0, -3), Vector2(11, 10)), Color(0.94, 0.80, 0.44, 0.95), false, 1.4)
+		draw_string(font, wp + Vector2(-14, -10), "%d (E)" % total_qty, HORIZONTAL_ALIGNMENT_CENTER, 28.0, 9, Color(1.0, 0.94, 0.76))
 
 
 func _draw_player_interaction_hint() -> void:

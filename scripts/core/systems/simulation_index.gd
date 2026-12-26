@@ -36,6 +36,7 @@ var load_time_mult: float = 1.0
 var ration_bonus_upgrade: float = 0.0
 var carts_unlocked: bool = false
 var tier2_unlocked: bool = false
+var remote_planning_unlocked: bool = false
 
 var _priority_dirty: bool = true
 var _consumers_dirty: bool = true
@@ -132,6 +133,12 @@ func ensure_consumers(buildings: Dictionary, road_network: RoadNetwork = null) -
 			continue
 		if b.is_under_construction:
 			active_construction_ids.append(b.id)
+			if b.road_connected and not b.is_construction_funded():
+				var site_comps: Array[int] = road_network.get_building_components(b) if road_network != null else ([] as Array[int])
+				for key in b.construction_cost:
+					var iid := StringName(key)
+					if b.get_construction_delivered(iid) < int(b.construction_cost[key]):
+						_add_consumer(iid, b.id, site_comps)
 			continue
 		var comps: Array[int] = road_network.get_building_components(b) if (road_network != null and b.road_connected) else ([] as Array[int])
 		if b.data.category == BuildingData.Category.STORAGE:
@@ -153,6 +160,11 @@ func ensure_consumers(buildings: Dictionary, road_network: RoadNetwork = null) -
 		if b.data.category == BuildingData.Category.EXPLORATION:
 			if not b.survey_completed:
 				for key in b.survey_requirements:
+					_add_consumer(StringName(key), b.id, comps)
+			continue
+		if b.data.category == BuildingData.Category.RESEARCH:
+			for key in b.research_requirements:
+				if int(b.research_requirements[key]) > 0:
 					_add_consumer(StringName(key), b.id, comps)
 			continue
 		for key in b.get_active_inputs():
@@ -332,6 +344,7 @@ func ensure_tech_bonuses(unlocked_techs: Dictionary, registry: DataRegistry) -> 
 	ration_bonus_upgrade = 0.0
 	carts_unlocked = false
 	tier2_unlocked = false
+	remote_planning_unlocked = false
 
 	for tid in unlocked_techs:
 		if not unlocked_techs[tid]:
@@ -349,6 +362,8 @@ func ensure_tech_bonuses(unlocked_techs: Dictionary, registry: DataRegistry) -> 
 			carts_unlocked = true
 		if tech.unlocks_tier2_upgrades:
 			tier2_unlocked = true
+		if tech.unlocks_remote_planning:
+			remote_planning_unlocked = true
 
 	workshop_storage_mult = 1.0 + ws_storage_bonus
 	extractor_speed_mult = 1.0 + ext_speed_bonus

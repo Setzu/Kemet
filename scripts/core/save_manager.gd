@@ -2,7 +2,7 @@ class_name SaveManager
 extends RefCounted
 
 const DEFAULT_SAVE_PATH: String = "user://savegame.json"
-const SAVE_VERSION: int = 6
+const SAVE_VERSION: int = 7
 const LogisticsRouteScript := preload("res://scripts/core/systems/logistics_route.gd")
 
 
@@ -170,6 +170,17 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		var r: LogisticsRouteScript = sim.logistics_routes[r_id]
 		route_list.append(r.to_dict())
 
+	var salvage_list: Array = []
+	for pid in sim.salvage_piles:
+		var pile: Dictionary = sim.salvage_piles[pid]
+		var c: Vector2i = pile.get("cell", Vector2i.ZERO)
+		salvage_list.append({
+			"id": int(pile.get("id", pid)),
+			"x": c.x,
+			"y": c.y,
+			"items": _dict_sn_to_str(pile.get("items", {})),
+		})
+
 	return {
 		"version": SAVE_VERSION,
 		"world_seed": sim.world_seed,
@@ -216,6 +227,8 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"workers": worker_list,
 		"logistics_routes": route_list,
 		"next_route_id": sim._next_route_id,
+		"salvage_piles": salvage_list,
+		"next_salvage_id": sim._next_salvage_id,
 	}
 
 
@@ -434,6 +447,28 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			sim._index_route(r)
 			max_r_id = maxi(max_r_id, r.id)
 	sim._next_route_id = maxi(int(data.get("next_route_id", 1)), max_r_id + 1)
+
+	sim.salvage_piles.clear()
+	var max_s_id := 0
+	for s_entry in data.get("salvage_piles", []):
+		if typeof(s_entry) != TYPE_DICTIONARY:
+			continue
+		var sd: Dictionary = s_entry
+		var sid := int(sd.get("id", 0))
+		var sc := Vector2i(int(sd.get("x", 0)), int(sd.get("y", 0)))
+		var sitems := _dict_str_to_sn(sd.get("items", {}))
+		if sid > 0 and not sitems.is_empty():
+			sim.salvage_piles[sid] = {
+				"id": sid,
+				"cell": sc,
+				"world_pos": new_grid.cell_to_world_center(sc),
+				"items": sitems,
+			}
+			max_s_id = maxi(max_s_id, sid)
+	sim._next_salvage_id = maxi(int(data.get("next_salvage_id", 1)), max_s_id + 1)
+
+	# Sync physical research building demands with active_research_id
+	sim._sync_research_buildings()
 
 	# Sanitize any loaded monument that was already completed in an older save (clamp excess & recall in-transit).
 	for b_id in sim.buildings:

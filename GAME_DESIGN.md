@@ -92,3 +92,10 @@ L'ambition de profondeur est comparable à celle de *Factorio*, tout en conserva
 ### 4.10 Direction Artistique et Interface (Phase 13)
 - Pure 2D zénithale à 90°, style peint à la main chaleureux inspiré de *Clanfolk*.
 - HUD conservé : palette Bleu Lapis-Lazuli, Ivoire, Or antique ; arbre technologique vertical inspiré de *Civilization VI*.
+
+### 4.11 Logistique Physique Intégrale & Contrôles (Consolidation v0.7.0)
+- **Zéro téléportation** : chaque ressource existe physiquement (entrepôt royal de départ, ateliers, chantiers, *Maison de Vie*, tas de matériaux récupérables au sol ou poche du personnage). Le stock global est un indicateur économique.
+- **Chantiers physiques & Planification** : portée du personnage en début de partie ; la recherche *Planification des chantiers* débloque les fondations à distance dans tous les secteurs découverts, approvisionnées par les ouvriers puis érigées par des bâtisseurs respectant la topologie du terrain.
+- **Recherche industrielle (*Maison de Vie*)** : la sélection d'une recherche génère automatiquement les demandes logistiques vers les Maisons de Vie construites ; les contributions manuelles du personnage restent possibles.
+- **Recyclage physique** : annuler une fondation restitue 100 % des matériaux livrés ; démanteler un bâtiment terminé restitue une fraction configurable (70 %) + 100 % des stocks internes sous forme de tas physiques ramassables (`E`).
+- **Contrôles sans ambiguïté** : Clic gauche = inspection ; `E` = interaction personnage exclusivement ; `G` = Économie & Diagnostics ; `I` = Ressources ; Clic droit = annuler / désélectionner / déplacer la caméra (jamais de démolition) ; `Ctrl+Z` = annulation rapide d'une fondation récente.

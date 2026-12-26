@@ -36,6 +36,7 @@ static func register_all(registry: DataRegistry) -> void:
 		[&"pottery", 1, &"craft", "Poterie & Jarres", "Améliore le stockage des ateliers (+15 %) grâce aux amphores d'argile.", {&"brick": 22, &"papyrus_scroll": 10}, [], [], 102],
 		[&"primitive_irrigation", 1, &"agriculture", "Irrigation primitive", "Prépare les canaux et bassins permettant d'étendre les cultures loin du Nil.", {&"brick": 24, &"papyrus_scroll": 12}, [], [], 103],
 		[&"cartography", 1, &"exploration", "Cartographie du Nil", "Améliore l'organisation des expéditions et la lecture des régions naturelles.", {&"papyrus_scroll": 16, &"brick": 15}, [], [], 104],
+		[&"site_planning", 1, &"construction", "Planification des chantiers", "Débloque le placement de fondations à distance dans tous les secteurs découverts ; les ouvriers y acheminent automatiquement les matériaux.", {&"papyrus_scroll": 20, &"brick": 30}, [&"masonry"], [], 105],
 
 		# --- Ère II : Cuivre ---
 		[&"carpentry", 2, &"craft", "Menuiserie & Charbon", "Débloque la scierie, la charbonnière et la fonte au charbon.", {&"brick": 45, &"cut_stone": 20, &"papyrus_scroll": 25}, [&"masonry"], [&"sawmill", &"charcoal_burner"], 201],
@@ -94,6 +95,8 @@ static func register_all(registry: DataRegistry) -> void:
 				t.load_time_reduction = 0.10
 			&"advanced_furnaces":
 				t.processor_speed_bonus = 0.15
+			&"site_planning":
+				t.unlocks_remote_planning = true
 
 		registry.register_tech(t)
 

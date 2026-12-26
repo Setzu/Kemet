@@ -205,6 +205,7 @@ func _run_all_tests() -> void:
 	await test_minimap_layers_navigation_and_reset()
 	await test_ui_resolutions_100_resources_100_buildings_and_assets()
 	await test_tech_tree_dag_layout_scaling_and_zoom()
+	await test_physical_logistics_overhaul_all_scenarios()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -499,11 +500,13 @@ func test_survey_obelisk_placement_delivery_and_reveal() -> void:
 	_assert(sim.sector_manager.get_explored_ratio() > explored_before, "Completed Obelisk must expand explored territory")
 	_assert(revealed_events.size() >= 1, "sector_discovered signal must emit on Obelisk completion")
 
-	# Removing completed Obelisk refunds 100% (10 bricks) and keeps territory revealed.
+	# Removing completed Obelisk recovers configured 70% (7 bricks) physically as a salvage pile and keeps territory revealed.
 	var explored_after := sim.sector_manager.get_explored_ratio()
 	var bricks_before := sim.get_global_stock(DataRegistry.ITEM_BRICK)
+	var expected_rec := int(floor(10.0 * sim.balance.finished_building_recovery_ratio))
 	sim.remove_building(ob.id)
-	_assert(sim.get_global_stock(DataRegistry.ITEM_BRICK) == bricks_before + 10, "Removing Obelisk must refund 10 bricks")
+	_assert(sim.get_global_stock(DataRegistry.ITEM_BRICK) == bricks_before + expected_rec, "Removing Obelisk must recover configured %d bricks physically" % expected_rec)
+	_assert(not sim.get_salvage_pile_at_cell(ob.origin).is_empty(), "Recovered Obelisk bricks must exist as a physical salvage pile")
 	_assert(is_equal_approx(sim.sector_manager.get_explored_ratio(), explored_after), "Removing Obelisk must keep revealed area permanently discovered")
 
 
@@ -603,7 +606,9 @@ func test_build_costs_royal_road_incremental_and_refund() -> void:
 	_assert(sim.get_global_stock(DataRegistry.ITEM_COPPER_INGOT) == 4, "Paved -> Royal should charge 1 copper_ingot")
 
 	_assert(sim.erase_at_cell(cell), "Erasing royal road should succeed")
-	_assert(sim.get_global_stock(DataRegistry.ITEM_CUT_STONE) == 10 and sim.get_global_stock(DataRegistry.ITEM_COPPER_INGOT) == 5, "Erasing royal road must refund 100%")
+	var expected_stone := 8 + int(floor(2.0 * sim.balance.road_dismantle_recovery_ratio))
+	var expected_copper := 4 + int(floor(1.0 * sim.balance.road_dismantle_recovery_ratio))
+	_assert(sim.get_global_stock(DataRegistry.ITEM_CUT_STONE) == expected_stone and sim.get_global_stock(DataRegistry.ITEM_COPPER_INGOT) == expected_copper, "Erasing royal road must recover configured physical fraction")
 
 
 func test_metallurgy_chains_copper_bronze_gold() -> void:
@@ -740,19 +745,21 @@ func test_4_era_tech_bonuses_data_driven() -> void:
 
 func test_progressive_tech_funding_and_auto_research() -> void:
 	var sim := _new_sim(1337)
-	var pos := sim.world_gen.spawn_cell + Vector2i(5, 0)
-	_prepare_pad(sim, pos, Vector2i(2, 2))
-	sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, pos, false, false, true)
-	sim.global_stock[DataRegistry.ITEM_BRICK] = 20
-	sim.global_stock[DataRegistry.ITEM_PAPYRUS_SCROLL] = 10
-
-	var res1 := sim.contribute_to_tech(DataRegistry.TECH_MASONRY)
-	_assert(int(res1["contributed"]) == 30 and not bool(res1["unlocked"]), "Partial tech contribution should invest 30 units")
+	var base := sim.world_gen.spawn_cell + Vector2i(6, 0)
+	_prepare_pad(sim, base, Vector2i(10, 5))
+	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
+	var hol := sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, base + Vector2i(4, 0), false, false, true)
+	_connect_buildings_road(sim, wh, hol)
+	wh.add_input(DataRegistry.ITEM_BRICK, 50)
+	wh.add_input(DataRegistry.ITEM_PAPYRUS_SCROLL, 25)
 	sim.set_active_research(DataRegistry.TECH_MASONRY)
-	sim.add_global_stock(DataRegistry.ITEM_PAPYRUS_SCROLL, 10)
-	sim.add_global_stock(DataRegistry.ITEM_BRICK, 25)
-	sim.tick(0.1)
-	_assert(sim.is_tech_unlocked(DataRegistry.TECH_MASONRY), "Auto-research should unlock Masonry")
+
+	# Workers must physically haul bricks & scrolls from Warehouse to Maison de Vie to unlock Masonry!
+	for _i in range(800):
+		sim.tick(0.2)
+		if sim.is_tech_unlocked(DataRegistry.TECH_MASONRY):
+			break
+	_assert(sim.is_tech_unlocked(DataRegistry.TECH_MASONRY), "Physical deliveries to Maison de Vie should unlock Masonry")
 
 
 func test_warehouse_capacity_100_and_no_loops() -> void:
@@ -993,11 +1000,12 @@ func test_toolbar_declutter_unlock_flash_and_escape_chain() -> void:
 	_assert(not main_node.hud.is_tool_button_visible(DataRegistry.BUILDING_GOLD_REFINERY), "Locked Gold Refinery must be hidden at start")
 
 	var ws_pos := main_node.simulation.world_gen.spawn_cell + Vector2i(6, 0)
-	_prepare_pad(main_node.simulation, ws_pos, Vector2i(2, 2))
-	main_node.simulation.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, ws_pos, false, false, true)
-	main_node.simulation.add_global_stock(DataRegistry.ITEM_PAPYRUS_SCROLL, 25)
-	main_node.simulation.add_global_stock(DataRegistry.ITEM_BRICK, 50)
-	_assert(main_node.simulation.research_tech(DataRegistry.TECH_MASONRY), "Masonry should unlock")
+	_prepare_pad(main_node.simulation, ws_pos, Vector2i(6, 4))
+	var hol := main_node.simulation.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, ws_pos, false, false, true)
+	main_node.simulation.set_active_research(DataRegistry.TECH_MASONRY)
+	main_node.simulation.transfer_manual_item_to_building(hol.id, DataRegistry.ITEM_PAPYRUS_SCROLL, 20)
+	main_node.simulation.transfer_manual_item_to_building(hol.id, DataRegistry.ITEM_BRICK, 45)
+	_assert(main_node.simulation.is_tech_unlocked(DataRegistry.TECH_MASONRY), "Masonry should unlock via Maison de Vie delivery")
 	_assert(main_node.hud.is_tool_button_visible(HudController.TOOL_PAVED_ROAD), "Paved Road must appear immediately upon unlocking Masonry")
 	_assert(main_node.hud.is_tool_button_visible(DataRegistry.BUILDING_STONE_MASON), "Stone Mason must appear immediately upon unlocking Masonry")
 
@@ -1050,7 +1058,8 @@ func test_ux_dock_categories_alerts_inspector_actions_and_help() -> void:
 	main_node._on_building_delete_confirmed(ws.id)
 	_assert(not main_node.hud.is_delete_confirm_open(), "Confirming deletion must close the modal")
 	_assert(not main_node.simulation.buildings.has(ws.id), "Confirming deletion must remove building")
-	_assert(main_node.simulation.get_global_stock(DataRegistry.ITEM_BRICK) == bricks_before + 15, "Confirming deletion must refund 100%")
+	var expected_ws_rec := int(floor(15.0 * main_node.simulation.balance.finished_building_recovery_ratio))
+	_assert(main_node.simulation.get_global_stock(DataRegistry.ITEM_BRICK) == bricks_before + expected_ws_rec, "Confirming deletion must physically recover configured fraction")
 
 	var road_cell := ws_pos
 	_prepare_road_cell(main_node.simulation, road_cell)
@@ -1107,7 +1116,7 @@ func test_minimap_layers_navigation_and_reset() -> void:
 	main_node._on_minimap_focus_requested(mm.map_to_world(Vector2(-50, -50)))
 	_assert(main_node.camera_controller.global_position.x >= 160.0 and main_node.camera_controller.global_position.y >= 160.0, "Camera centring must stay inside map bounds")
 
-	var road_cell := sim.world_gen.spawn_cell + Vector2i(3, 3)
+	var road_cell := sim.world_gen.spawn_cell + Vector2i(5, 2)
 	_prepare_road_cell(sim, road_cell)
 	var road_count_before := int(mm.get_static_layer_stats()["road_cells"])
 	sim.place_road(road_cell, WorldGrid.ROAD_DIRT, false)
@@ -1396,6 +1405,121 @@ func test_tech_tree_dag_layout_scaling_and_zoom() -> void:
 						break
 		_assert(card_crossings == 0, "Orthogonal edges must never cross through unrelated cards at %d techs (found %d crossings)" % [target_count, card_crossings])
 
+	main_node.queue_free()
+
+
+func test_physical_logistics_overhaul_all_scenarios() -> void:
+	# 1. New game starts with physical Starter Warehouse (65 bricks) and empty abstract global_stock (zero teleportation!)
+	var sim := _new_sim(1337)
+	_assert(sim.global_stock.is_empty(), "Abstract global_stock must start empty — zero teleportation treasury")
+	_assert(sim.get_warehouse_stock(DataRegistry.ITEM_BRICK) == 65, "Starting 65 bricks must be physically stored in the Starter Warehouse")
+
+	# 2. Disconnected remote warehouse CANNOT teleport bricks to a construction site!
+	var base := sim.world_gen.spawn_cell + Vector2i(8, -2)
+	_prepare_pad(sim, base, Vector2i(16, 8))
+	var remote_wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(12, 0), false, false, true)
+	remote_wh.add_input(DataRegistry.ITEM_BRICK, 100)
+	var site := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base, false, true, false)
+	_assert(site != null and site.is_under_construction and not site.is_construction_funded(), "Foundation must place even without local materials and start unfunded")
+	for _i in range(40):
+		sim.tick(0.1)
+	_assert(site.get_construction_delivered(DataRegistry.ITEM_BRICK) == 0, "Disconnected warehouse must NEVER teleport bricks to a construction site")
+
+	# 3. Connecting the warehouse by road triggers physical worker haulers -> site finishes!
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(13, 2), WorldGrid.ROAD_DIRT, false)
+	for _i in range(600):
+		sim.tick(0.15)
+		if not site.is_under_construction:
+			break
+	_assert(not site.is_under_construction, "Connected warehouse workers must physically deliver bricks and builders must complete the hut")
+	_assert(remote_wh.get_stored_count(DataRegistry.ITEM_BRICK) == 94, "Exactly 6 bricks must have been physically hauled from warehouse (no duplication)")
+
+	# 4. Deleting a road mid-delivery releases reservation and returns cargo cleanly (zero loss / duplication)
+	var site2 := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(0, 3), false, true, false)
+	var total_bricks_before := sim.get_global_stock(DataRegistry.ITEM_BRICK) + site2.get_construction_delivered(DataRegistry.ITEM_BRICK)
+	# Tick until at least 1 worker is carrying bricks to site2 (allowing returning haulers to reach remote_wh)
+	for _i in range(150):
+		sim.tick(0.1)
+		if site2.get_reserved_count(DataRegistry.ITEM_BRICK) > 0:
+			break
+	_assert(site2.get_reserved_count(DataRegistry.ITEM_BRICK) > 0, "Worker must reserve bricks for site2")
+	# Sever the road right next to site2!
+	sim.erase_at_cell(base + Vector2i(0, 2), false)
+	sim.erase_at_cell(base + Vector2i(1, 2), false)
+	sim.tick(0.1)
+	_assert(site2.get_reserved_count(DataRegistry.ITEM_BRICK) == 0, "Severing road must release target reservations cleanly")
+	var total_bricks_after_break := sim.get_global_stock(DataRegistry.ITEM_BRICK) + site2.get_construction_delivered(DataRegistry.ITEM_BRICK)
+	_assert(total_bricks_after_break == total_bricks_before, "Road break mid-delivery must conserve 100%% of bricks (before=%d after=%d)" % [total_bricks_before, total_bricks_after_break])
+
+	# 5. Cancelling a construction site mid-supply returns ONLY delivered materials as physical salvage pile
+	sim.transfer_manual_item_to_building(site2.id, DataRegistry.ITEM_BRICK, 4)
+	var bricks_pre_cancel := sim.get_global_stock(DataRegistry.ITEM_BRICK)
+	sim.remove_building(site2.id, true)
+	_assert(sim.get_global_stock(DataRegistry.ITEM_BRICK) == bricks_pre_cancel + 4, "Cancelling site must recover exactly the 4 delivered bricks")
+	_assert(not sim.get_salvage_pile_at_cell(site2.origin).is_empty(), "Recovered site bricks must sit in a physical salvage pile")
+
+	# 6. Dismantling a finished building with internal stock recovers 70% build cost + 100% internal stock physically
+	var ws_full := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(4, 3), false, false, true)
+	ws_full.add_input(DataRegistry.ITEM_CLAY, 7)
+	ws_full.add_output(DataRegistry.ITEM_BRICK, 5)
+	sim.remove_building(ws_full.id, true)
+	var pile := sim.get_salvage_pile_at_cell(ws_full.origin)
+	_assert(not pile.is_empty(), "Dismantled finished building must spawn physical salvage pile")
+	var p_items: Dictionary = pile["items"]
+	_assert(int(p_items.get(DataRegistry.ITEM_CLAY, 0)) == 7, "100% of internal input stock (7 clay) must be recovered")
+	_assert(int(p_items.get(DataRegistry.ITEM_BRICK, 0)) == int(floor(15.0 * sim.balance.finished_building_recovery_ratio)) + 5, "70% build cost + 100% output stock must be recovered")
+
+	# 7. Contention between a construction site & Maison de Vie active research + Save v7 round-trip!
+	var hol := sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, base + Vector2i(8, 3), false, false, true)
+	_connect_buildings_road(sim, remote_wh, hol)
+	remote_wh.add_input(DataRegistry.ITEM_PAPYRUS_SCROLL, 25)
+	sim.set_active_research(DataRegistry.TECH_MASONRY)
+	sim.tick(0.5)
+	var saved_v7 := SaveManager.serialize_simulation(sim)
+	_assert(int(saved_v7.get("version", 0)) == SaveManager.SAVE_VERSION, "Save must use SaveManager v7")
+	var reloaded := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(reloaded, saved_v7), "Save v7 mid-transport with salvage piles must reload cleanly")
+	_assert(reloaded.salvage_piles.size() == sim.salvage_piles.size(), "Save v7 must preserve all physical salvage piles")
+	_assert(reloaded.active_research_id == DataRegistry.TECH_MASONRY, "Save v7 must preserve active research")
+
+	# 8. Remote Planning tech unlocks remote foundations; copy-template preserves config!
+	_assert(not sim.is_remote_planning_unlocked(), "Remote planning must be locked at start")
+	sim.unlocked_techs[DataRegistry.TECH_SITE_PLANNING] = true
+	sim.sim_index.mark_tech_changed()
+	_assert(sim.is_remote_planning_unlocked(), "Unlocking site_planning must enable remote foundations")
+
+	var tpl := sim.export_building_template(remote_wh)
+	var wh2 := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(4, 0), false, false, true)
+	_assert(sim.apply_building_template(wh2, tpl), "Blueprint-ready building template copy must apply cleanly")
+
+	# 9. Controls verification: right-click in Select NEVER demolishes, E is player-only, G opens Economy, I opens Resources!
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main_node: Main = packed.instantiate()
+	root.add_child(main_node)
+	await process_frame
+	var m_sim: SimulationEngine = main_node.simulation
+	var test_pos := m_sim.world_gen.spawn_cell + Vector2i(6, 0)
+	_prepare_pad(m_sim, test_pos, Vector2i(2, 2))
+	var test_b := m_sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, test_pos, false, false, true)
+	main_node.select_building(test_b.id)
+	_assert(main_node._selected_building_id == test_b.id, "Selecting building must inspect it")
+	var ke_g := InputEventKey.new()
+	ke_g.keycode = KEY_G
+	ke_g.pressed = true
+	main_node._unhandled_input(ke_g)
+	_assert(main_node.hud.is_economy_open(), "Key G must open Economy & Diagnostics panel")
+	main_node.hud.set_economy_open(false)
+	var ke_i := InputEventKey.new()
+	ke_i.keycode = KEY_I
+	ke_i.pressed = true
+	main_node._unhandled_input(ke_i)
+	_assert(main_node.hud.is_resources_open(), "Key I must open Resource Inventory panel")
+	main_node.hud.set_resources_open(false)
+	var ke_e := InputEventKey.new()
+	ke_e.keycode = KEY_E
+	ke_e.pressed = true
+	main_node._unhandled_input(ke_e)
+	_assert(not main_node.hud.is_economy_open(), "Key E must NEVER open Economy panel")
 	main_node.queue_free()
 
 
@@ -1728,10 +1852,13 @@ func test_worker_construction_and_anti_softlock() -> void:
 	var hut := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, hut_pos, true, true)
 	_assert(hut != null and hut.is_under_construction, "Newly placed Worker Hut must start under construction")
 	_assert(hut.construction_progress == 0.0, "Initial construction progress must be 0.0")
+	# Physically deliver the 6 required bricks to the foundation (no teleportation!)
+	sim.transfer_manual_item_to_building(hut.id, DataRegistry.ITEM_BRICK, 6)
+	_assert(hut.is_construction_funded(), "Worker Hut must be funded after physical delivery of 6 bricks")
 
 	for _i in range(60):
 		sim.tick(0.1)
-	_assert(hut.construction_progress > 0.0, "Builders must walk to unlinked site and advance construction")
+	_assert(hut.construction_progress > 0.0, "Builders must walk to site via TerrainPathfinder and advance construction")
 
 	var prog_at_pause := hut.construction_progress
 	if hut.is_under_construction:
@@ -1755,24 +1882,9 @@ func test_worker_construction_and_anti_softlock() -> void:
 	var bricks_before_ws := sim.get_global_stock(DataRegistry.ITEM_BRICK)
 	var ws_cancel := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, hut_pos + Vector2i(0, 2), true, true)
 	_assert(ws_cancel != null and ws_cancel.is_under_construction, "Brick Workshop blueprint should place under construction")
+	sim.transfer_manual_item_to_building(ws_cancel.id, DataRegistry.ITEM_BRICK, 5)
 	sim.remove_building(ws_cancel.id, true)
-	_assert(sim.get_global_stock(DataRegistry.ITEM_BRICK) == bricks_before_ws, "Deleting unfinished blueprint must refund 100% of bricks")
-
-	var sim_sl := _new_sim(1337)
-	sim_sl.global_stock[DataRegistry.ITEM_BRICK] = 25
-	sim_sl.global_stock[DataRegistry.ITEM_PAPYRUS_SCROLL] = 0
-	var check_res := sim_sl.can_contribute_to_tech(DataRegistry.TECH_MASONRY)
-	_assert(not bool(check_res["ok"]), "Research must protect the last 25 starter bricks when no Brick Workshop exists")
-	var contrib := sim_sl.contribute_to_tech(DataRegistry.TECH_MASONRY)
-	_assert(int(contrib["contributed"]) == 0 and sim_sl.get_global_stock(DataRegistry.ITEM_BRICK) == 25, "Starter bricks must remain untouched to prevent softlock")
-
-	sim_sl.global_stock[DataRegistry.ITEM_BRICK] = 40
-	var ws_pos := sim_sl.world_gen.spawn_cell + Vector2i(5, 0)
-	_prepare_pad(sim_sl, ws_pos, Vector2i(2, 2))
-	sim_sl.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, ws_pos, false, true)
-	_assert(sim_sl.get_global_stock(DataRegistry.ITEM_BRICK) == 25, "Placing Brick Workshop should cost 15 bricks")
-	var contrib2 := sim_sl.contribute_to_tech(DataRegistry.TECH_MASONRY)
-	_assert(int(contrib2["contributed"]) == 25, "Once Brick Workshop exists, bricks can be contributed freely to research")
+	_assert(sim.get_global_stock(DataRegistry.ITEM_BRICK) == bricks_before_ws + 5, "Cancelling foundation must return 100% of actually delivered bricks as physical salvage")
 
 
 func test_pausing_building_reallocates_workers() -> void:
@@ -1803,25 +1915,25 @@ func test_pausing_building_reallocates_workers() -> void:
 	_assert(sim._count_workers_for_home(wh_b.id) == 2, "Warehouse B must immediately receive the 2 freed workers (got %d)" % sim._count_workers_for_home(wh_b.id))
 
 	var sim_f := _new_sim(1337)
-	sim_f.global_stock[DataRegistry.ITEM_BRICK] = 5
 	var bp_pos := sim_f.get_monument_building().origin + Vector2i(-4, 0)
 	_prepare_pad(sim_f, bp_pos, Vector2i(4, 5))
 	var bp := sim_f.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, bp_pos, false, true)
-	_assert(bp != null and bp.is_under_construction and not bp.is_construction_funded(), "Foundation must place with partial bricks (5/15)")
-	for _i in range(60):
+	_assert(bp != null and bp.is_under_construction and not bp.is_construction_funded(), "Foundation must place with 0 bricks delivered")
+	for _i in range(40):
 		sim_f.tick(0.1)
 	_assert(bp.status_flag == BuildingInstance.StatusFlag.AWAITING_MATERIALS, "Unfunded foundation must report AWAITING_MATERIALS")
 
+	var stock_before_bp2 := sim_f.get_global_stock(DataRegistry.ITEM_BRICK)
 	var bp2 := sim_f.place_building(DataRegistry.BUILDING_WORKER_HUT, bp_pos + Vector2i(0, 3), false, true)
 	sim_f.remove_building(bp2.id, true)
-	_assert(sim_f.get_global_stock(DataRegistry.ITEM_BRICK) == 0, "Deleting a 0-paid foundation must refund 0 bricks")
+	_assert(sim_f.get_global_stock(DataRegistry.ITEM_BRICK) == stock_before_bp2, "Deleting a 0-paid foundation must refund 0 bricks")
 
-	sim_f.add_global_stock(DataRegistry.ITEM_BRICK, 10)
+	sim_f.transfer_manual_item_to_building(bp.id, DataRegistry.ITEM_BRICK, 15)
 	for _i in range(180):
 		sim_f.tick(0.1)
 		if not bp.is_under_construction:
 			break
-	_assert(bp.is_construction_funded() and not bp.is_under_construction, "Once remaining 10 bricks arrive, foundation must auto-fund and builders must finish it")
+	_assert(bp.is_construction_funded() and not bp.is_under_construction, "Once 15 bricks are physically delivered, builders must finish foundation")
 
 
 func test_warehouse_full_redistribution_cycle() -> void:
@@ -1854,23 +1966,20 @@ func test_warehouse_full_redistribution_cycle() -> void:
 			break
 	_assert(wh.get_stored_count(DataRegistry.ITEM_BRICK) == 0 and mastaba.get_delivered_count(DataRegistry.ITEM_BRICK) >= 6, "Warehouse must deliver all 6 stored bricks to resumed Mastaba")
 
-	# Research draws directly from Warehouse stock!
+	# Research is physically delivered from Warehouse to Maison de Vie (never teleported)!
 	var sim_r := _new_sim(1337)
 	sim_r.unlocked_techs[DataRegistry.TECH_MASONRY] = true
 	sim_r.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
 	var rbase := sim_r.world_gen.spawn_cell + Vector2i(5, 0)
-	_prepare_pad(sim_r, rbase, Vector2i(6, 3))
-	sim_r.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, rbase, false, false, true)
-	var wh_r := sim_r.place_building(DataRegistry.BUILDING_WAREHOUSE, rbase + Vector2i(3, 0), false, false, true)
-	sim_r.global_stock[DataRegistry.ITEM_PAPYRUS_SCROLL] = 0
-	sim_r.global_stock[DataRegistry.ITEM_BRICK] = 0
-	sim_r.global_stock[DataRegistry.ITEM_CUT_STONE] = 0
-	wh_r.add_input(DataRegistry.ITEM_PAPYRUS_SCROLL, 100)
-	wh_r.add_input(DataRegistry.ITEM_BRICK, 100)
-	wh_r.add_input(DataRegistry.ITEM_CUT_STONE, 100)
-
-	_assert(sim_r.get_global_stock(DataRegistry.ITEM_PAPYRUS_SCROLL) == 100, "Global stock must include 100 scrolls stored in Warehouse")
-	var contrib_r := sim_r.contribute_to_tech(DataRegistry.TECH_COPPER_PROSPECTING)
-	_assert(int(contrib_r["contributed"]) > 0, "Research must draw resources directly from Warehouse")
-	_assert(wh_r.get_stored_count(DataRegistry.ITEM_PAPYRUS_SCROLL) == 0, "All 100 warehouse scrolls must be invested toward Copper Prospecting")
-	_assert(wh_r.get_stored_count(DataRegistry.ITEM_CUT_STONE) == 10, "Copper Prospecting (90 cut stone) must leave 10 in Warehouse")
+	_prepare_pad(sim_r, rbase, Vector2i(10, 5))
+	var wh_r := sim_r.place_building(DataRegistry.BUILDING_WAREHOUSE, rbase, false, false, true)
+	var hol_r := sim_r.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, rbase + Vector2i(4, 0), false, false, true)
+	_connect_buildings_road(sim_r, wh_r, hol_r)
+	wh_r.add_input(DataRegistry.ITEM_PAPYRUS_SCROLL, 10)
+	wh_r.add_input(DataRegistry.ITEM_CUT_STONE, 10)
+	sim_r.set_active_research(DataRegistry.TECH_COPPER_PROSPECTING)
+	for _i in range(250):
+		sim_r.tick(0.2)
+		if sim_r.get_tech_contributed(DataRegistry.TECH_COPPER_PROSPECTING, DataRegistry.ITEM_PAPYRUS_SCROLL) >= 10:
+			break
+	_assert(sim_r.get_tech_contributed(DataRegistry.TECH_COPPER_PROSPECTING, DataRegistry.ITEM_PAPYRUS_SCROLL) >= 10, "Workers must physically haul scrolls from Warehouse to Maison de Vie")

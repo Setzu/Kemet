@@ -8,6 +8,7 @@ enum Category {
 	STORAGE,
 	EXPLORATION,
 	HOUSING,
+	RESEARCH,
 }
 
 enum PlacementMode {
@@ -101,6 +102,8 @@ func get_category_label_fr() -> String:
 			return "Exploration"
 		Category.HOUSING:
 			return "Habitation"
+		Category.RESEARCH:
+			return "Recherche"
 	return ""
 
 

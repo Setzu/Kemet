@@ -106,3 +106,11 @@ Mesures réelles effectuées via `tests/bench_scale.gd` (Godot 4.7.1 `--headless
 
 ### Limites restantes identifiées
 - À 5 001 bâtiments et 8 745 ouvriers, le coût dominant devient la boucle GDScript de mise à jour cinématique de chaque `WorkerAgent` (`_tick_workers`) et le parcours des 5 001 bâtiments à 20 Hz. Une éventuelle extension GDExtension/C++ ou un regroupement par convois (charrettes/caravanes/bateaux réduisant le nombre d'agents individuels pour un même débit) permettra de dépasser confortablement les 5 000 bâtiments en temps réel.
+
+---
+
+## 6. Modules de logistique physique (Consolidation v0.7.0)
+- **`TerrainPathfinder`** (`scripts/core/systems/terrain_pathfinder.gd`) : A* grille à tas binaire min-heap pour les bâtisseurs hors route, interdisant toute traversée du Nil, des bâtiments et des décors infranchissables tout en privilégiant les routes.
+- **Indexation unifiée des destinations** (`SimulationIndex.ensure_consumers`) : indexe en $O(1)$ par `(composante routière, ressource)` les ateliers, monuments, obélisques, **chantiers en construction** et **Maisons de Vie** (`Category.RESEARCH`).
+- **Modèles de configuration prêts pour les blueprints** : `SimulationEngine.export_building_template()` / `apply_building_template()` sérialisent et réappliquent recette, priorité, charrettes et `LogisticsConfig`.
+- **Persistance `SaveManager` v7** : sauvegarde et restaure `salvage_piles`, réservations, marchandises en transit, chantiers, progression des recherches et configurations logistiques avec rétrocompatibilité v1–v6.

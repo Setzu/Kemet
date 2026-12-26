@@ -61,6 +61,7 @@ var survey_target_sector: Vector2i = Vector2i(-1, -1)
 var survey_target_sectors: Array[Vector2i] = []
 var survey_requirements: Dictionary = {} # StringName -> int
 var survey_completed: bool = false
+var research_requirements: Dictionary = {} # StringName -> int (synced from active_research_id on RESEARCH buildings)
 
 var created_at_time: float = 0.0
 var throughput_events: Array[float] = []
@@ -176,9 +177,27 @@ func is_coproduct_item(item_id: StringName) -> bool:
 	return false
 
 
+func get_construction_delivered(item_id: StringName) -> int:
+	return int(construction_paid.get(item_id, 0))
+
+
+func deliver_construction_material(item_id: StringName, amount: int) -> int:
+	if not is_under_construction or amount <= 0 or not construction_cost.has(item_id):
+		return 0
+	var req := int(construction_cost[item_id])
+	var cur := int(construction_paid.get(item_id, 0))
+	var accepted := mini(amount, maxi(0, req - cur))
+	if accepted > 0:
+		construction_paid[item_id] = cur + accepted
+		storage_mutation_version += 1
+	return accepted
+
+
 func accepts_delivery_item(item_id: StringName) -> bool:
-	if item_id == &"" or is_paused or is_under_construction:
+	if item_id == &"" or is_paused:
 		return false
+	if is_under_construction:
+		return construction_cost.has(item_id) and get_construction_delivered(item_id) < int(construction_cost[item_id])
 	if data.category == BuildingData.Category.MONUMENT:
 		if is_monument_complete():
 			return false
@@ -186,6 +205,8 @@ func accepts_delivery_item(item_id: StringName) -> bool:
 		return reqs.has(item_id) and get_delivered_count(item_id) < int(reqs[item_id])
 	if data.category == BuildingData.Category.EXPLORATION:
 		return not survey_completed and survey_requirements.has(item_id)
+	if data.category == BuildingData.Category.RESEARCH:
+		return int(research_requirements.get(item_id, 0)) > 0
 	if data.category == BuildingData.Category.STORAGE:
 		return logistics.can_warehouse_receive(item_id)
 	return get_active_inputs().has(item_id)
@@ -202,8 +223,14 @@ func get_exportable_count(item_id: StringName) -> int:
 
 
 func get_free_input_space(item_id: StringName, storage_mult: float = 1.0) -> int:
-	if item_id == &"" or is_paused or is_under_construction:
+	if item_id == &"" or is_paused:
 		return 0
+	if is_under_construction:
+		if not construction_cost.has(item_id):
+			return 0
+		var req_c := int(construction_cost[item_id])
+		var used_c := get_construction_delivered(item_id) + get_reserved_count(item_id)
+		return maxi(0, req_c - used_c)
 	if data.category == BuildingData.Category.MONUMENT:
 		if is_monument_complete():
 			return 0
@@ -219,6 +246,11 @@ func get_free_input_space(item_id: StringName, storage_mult: float = 1.0) -> int
 		var req_qty := int(survey_requirements[item_id])
 		var used_ob := get_delivered_count(item_id) + get_reserved_count(item_id)
 		return maxi(0, req_qty - used_ob)
+	if data.category == BuildingData.Category.RESEARCH:
+		var req_res := int(research_requirements.get(item_id, 0))
+		if req_res <= 0:
+			return 0
+		return maxi(0, req_res - get_reserved_count(item_id))
 	if data.category == BuildingData.Category.STORAGE:
 		if not logistics.can_warehouse_receive(item_id):
 			return 0

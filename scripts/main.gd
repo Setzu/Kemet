@@ -32,6 +32,9 @@ var _right_dragged_pan: bool = false
 var _right_press_screen_pos: Vector2 = Vector2.ZERO
 var _right_last_screen_pos: Vector2 = Vector2.ZERO
 var _last_drag_cell: Vector2i = Vector2i(-1, -1)
+var _copied_building_template: Dictionary = {}
+var _last_placed_building_id: int = -1
+var _last_placed_time: float = -999.0
 
 
 func _ready() -> void:
@@ -149,12 +152,15 @@ func _process(delta: float) -> void:
 		_is_left_dragging = false
 		_last_drag_cell = Vector2i(-1, -1)
 	if (
-		_is_left_dragging
-		and (_active_tool == &"" or _active_tool == HudController.TOOL_SELECT)
+		Input.is_key_pressed(KEY_E)
 		and player.controls_enabled
 		and not hud.is_pointer_over_ui(get_viewport().get_mouse_position())
 	):
-		player.try_continue_gathering_at_cell(_get_mouse_grid_cell())
+		var gather_target := _get_mouse_grid_cell()
+		if not player.try_continue_gathering_at_cell(gather_target):
+			var nearest_g := _find_nearest_interactable_cell()
+			if nearest_g != PlayerController.INVALID_CELL:
+				player.try_continue_gathering_at_cell(nearest_g)
 	_update_hover_preview()
 	_sync_inspector()
 	if hud.is_economy_open():
@@ -222,8 +228,9 @@ func apply_pipette_at_cell(cell: Vector2i) -> bool:
 			var req_tech := pipette_data.required_tech_id if pipette_data != null else b.data.required_tech_id
 			hud.show_toast("Verrouillé — Recherche requise : %s" % simulation.registry.get_tech_display_name(req_tech), 2.5)
 			return false
-		_set_tool(pipette_id)
-		hud.show_toast("Pipette : %s" % pipette_data.display_name, 1.8)
+		_copied_building_template = simulation.export_building_template(b)
+		_set_tool(pipette_id, true)
+		hud.show_toast("Pipette + configuration copiée : %s" % pipette_data.display_name, 2.0)
 		return true
 
 	if simulation.grid.has_road(cell):
@@ -345,6 +352,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
 			return
+		if ke.keycode == KEY_Z and ke.ctrl_pressed:
+			_try_quick_undo_last_placement()
+			return
 		if ke.keycode == KEY_SPACE:
 			toggle_pause()
 			return
@@ -355,9 +365,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.set_research_open(not hud.is_research_open())
 			return
 		if ke.keycode == KEY_E:
-			if _try_player_interaction():
-				return
+			_try_player_interaction()
+			return
+		if ke.keycode == KEY_G:
 			hud.set_economy_open(not hud.is_economy_open())
+			return
+		if ke.keycode == KEY_I:
+			hud.set_resources_open(not hud.is_resources_open())
 			return
 		if ke.keycode == KEY_H or ke.keycode == KEY_HOME:
 			focus_on_monument()
@@ -417,29 +431,21 @@ func _unhandled_input(event: InputEvent) -> void:
 				_last_drag_cell = Vector2i(-1, -1)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			if mb.pressed:
-				if _active_tool != HudController.TOOL_SELECT and _active_tool != HudController.TOOL_ERASE:
-					# Smart right-click: cancel active build/road tool first instead of deleting!
+				if _active_tool != HudController.TOOL_SELECT:
+					# Right-click always cancels any active tool (build, road, clear, erase) cleanly.
 					_set_tool(HudController.TOOL_SELECT)
 					return
-				if _active_tool == HudController.TOOL_ERASE:
-					if simulation.grid.has_road(cell):
-						_is_right_dragging = true
-						_last_drag_cell = cell
-						simulation.erase_at_cell(cell)
-					else:
-						_request_erase_at_cell(cell, true)
-				else:
-					_right_down_in_select = true
-					_right_dragged_pan = false
-					_right_press_screen_pos = mb.position
-					_right_last_screen_pos = mb.position
+				_right_down_in_select = true
+				_right_dragged_pan = false
+				_right_press_screen_pos = mb.position
+				_right_last_screen_pos = mb.position
 			else:
 				if _right_down_in_select:
 					var was_short_click := not _right_dragged_pan
 					_right_down_in_select = false
 					_right_dragged_pan = false
-					if was_short_click:
-						_request_erase_at_cell(cell, true)
+					if was_short_click and _selected_building_id != -1:
+						select_building(-1)
 				_is_right_dragging = false
 				_last_drag_cell = Vector2i(-1, -1)
 
@@ -642,8 +648,9 @@ func _on_building_duplicate_requested(building_id: int) -> void:
 	var b: BuildingInstance = simulation.buildings[building_id]
 	var pipette_id := _resolve_buildable_pipette_id(b.data)
 	if simulation.is_building_unlocked(pipette_id):
-		_set_tool(pipette_id)
-		hud.show_toast("Duplication : %s" % simulation.registry.get_building(pipette_id).display_name, 1.8)
+		_copied_building_template = simulation.export_building_template(b)
+		_set_tool(pipette_id, true)
+		hud.show_toast("Duplication + config : %s" % simulation.registry.get_building(pipette_id).display_name, 2.0)
 
 
 func _on_building_delete_requested(building_id: int) -> void:
@@ -656,8 +663,12 @@ func _on_building_delete_confirmed(building_id: int) -> void:
 		return
 	var b: BuildingInstance = simulation.buildings[building_id]
 	var name_fr := b.data.display_name
+	var recovery := simulation.get_building_dismantle_recovery(b)
 	if simulation.remove_building(building_id, true):
-		hud.show_toast("%s supprimé (remboursé à 100 %%)" % name_fr, 2.2)
+		if not recovery.is_empty():
+			hud.show_toast("%s démantelé — matériaux récupérables au sol (E) : %s" % [name_fr, simulation.format_cost_fr(recovery)], 3.0)
+		else:
+			hud.show_toast("%s supprimé." % name_fr, 2.0)
 
 
 func _open_delete_confirmation(building_id: int) -> void:
@@ -669,13 +680,19 @@ func _open_delete_confirmation(building_id: int) -> void:
 	_right_dragged_pan = false
 	var b: BuildingInstance = simulation.buildings[building_id]
 	var detail_fr := ""
-	var refund_dict: Dictionary = b.construction_paid if b.is_under_construction else b.data.build_cost
+	var recovery := simulation.get_building_dismantle_recovery(b)
 	if b.data.category == BuildingData.Category.MONUMENT:
 		detail_fr = "L'avancement actuel du monument sera conservé."
-	elif not refund_dict.is_empty():
-		detail_fr = "Remboursement à 100 %% : %s." % simulation.format_cost_fr(refund_dict)
+	elif b.is_under_construction:
+		if not recovery.is_empty():
+			detail_fr = "Annulation de chantier — matériaux livrés restitués au sol (E) : %s." % simulation.format_cost_fr(recovery)
+		else:
+			detail_fr = "Annulation de fondation — aucun matériau encore livré."
+	elif not recovery.is_empty():
+		var pct := int(round(simulation.balance.finished_building_recovery_ratio * 100.0))
+		detail_fr = "Démantèlement (%d %% + stocks internes) récupérables au sol (E) : %s." % [pct, simulation.format_cost_fr(recovery)]
 	else:
-		detail_fr = "Aucun coût de construction à rembourser."
+		detail_fr = "Aucun matériau récupérable."
 	hud.show_delete_confirmation(b, detail_fr)
 
 
@@ -776,12 +793,27 @@ func _on_economy_changed() -> void:
 	hud.refresh_economy_and_locks()
 
 
-func _set_tool(tool_id: StringName) -> void:
+func _set_tool(tool_id: StringName, keep_copied_template: bool = false) -> void:
 	_active_tool = tool_id
+	if not keep_copied_template:
+		_copied_building_template.clear()
 	hud.set_active_tool(tool_id)
 	if tool_id != HudController.TOOL_SELECT:
 		select_building(-1)
 	_update_hover_preview()
+
+
+func _try_quick_undo_last_placement() -> void:
+	if _last_placed_building_id == -1 or not simulation.buildings.has(_last_placed_building_id):
+		return
+	if simulation.sim_time - _last_placed_time > 15.0:
+		return
+	var b: BuildingInstance = simulation.buildings[_last_placed_building_id]
+	if b.is_under_construction and b.construction_progress <= 0.01:
+		var name_fr := b.data.display_name
+		if simulation.remove_building(b.id, true):
+			_last_placed_building_id = -1
+			hud.show_toast("Annulation rapide : %s retiré." % name_fr, 2.0)
 
 
 func _on_monument_progress_changed(_snapshot: Dictionary) -> void:
@@ -830,8 +862,7 @@ func _apply_primary_tool_at(cell: Vector2i) -> void:
 	if hud.is_research_open() or hud.is_help_open() or _pause_menu_open or _victory_screen_open:
 		return
 	if _active_tool == &"" or _active_tool == HudController.TOOL_SELECT:
-		if player.can_interact_with_cell(cell) and player.interact_with_cell(cell):
-			return
+		# Left-click in Select mode strictly inspects buildings (or deselects on empty ground).
 		var b_id := simulation.grid.get_building_id_at(cell)
 		select_building(b_id)
 		return
@@ -856,12 +887,17 @@ func _apply_primary_tool_at(cell: Vector2i) -> void:
 	if building_data != null and player.is_building_placement_overlapping_player(cell, building_data):
 		hud.show_toast("Joueur dans la zone.", 1.8)
 		return
-	if building_data != null and not player.is_building_placement_in_reach(cell, building_data):
-		hud.show_toast("Emplacement hors de portée du personnage.", 1.8)
+	if building_data != null and not simulation.is_remote_planning_unlocked() and not player.is_building_placement_in_reach(cell, building_data):
+		hud.show_toast("Hors de portée — recherchez « Planification des chantiers » pour construire à distance.", 2.2)
 		return
 	var placed := simulation.place_building(_active_tool, cell, true)
-	if placed != null and placed.data.max_count == 1:
-		_set_tool(HudController.TOOL_SELECT)
+	if placed != null:
+		_last_placed_building_id = placed.id
+		_last_placed_time = simulation.sim_time
+		if not _copied_building_template.is_empty():
+			simulation.apply_building_template(placed, _copied_building_template)
+		if placed.data.max_count == 1:
+			_set_tool(HudController.TOOL_SELECT)
 
 
 func _paint_line_cells(from_cell: Vector2i, to_cell: Vector2i, road_type: StringName) -> void:
@@ -964,9 +1000,9 @@ func _update_hover_preview() -> void:
 		world_renderer.preview_valid = false
 		world_renderer.preview_reason_fr = "Joueur dans la zone"
 		return
-	if building_data != null and not player.is_building_placement_in_reach(cell, building_data):
+	if building_data != null and not simulation.is_remote_planning_unlocked() and not player.is_building_placement_in_reach(cell, building_data):
 		world_renderer.preview_valid = false
-		world_renderer.preview_reason_fr = "Hors de portée du personnage"
+		world_renderer.preview_reason_fr = "Hors de portée du personnage (Planification requise)"
 		return
 	world_renderer.preview_valid = b_check["ok"]
 	world_renderer.preview_reason_fr = b_check["reason_fr"]

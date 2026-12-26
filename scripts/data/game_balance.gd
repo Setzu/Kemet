@@ -15,6 +15,11 @@ extends Resource
 
 @export var ration_speed_bonus: float = 0.50
 
+# Configurable demolition & salvage recovery ratios (physical, never creates extra resources).
+@export var foundation_cancel_recovery_ratio: float = 1.0
+@export var finished_building_recovery_ratio: float = 0.70
+@export var road_dismantle_recovery_ratio: float = 0.75
+
 # Base workforce provided by the royal camp around the Monument before building houses.
 @export var starting_base_population: int = 10
 
