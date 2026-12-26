@@ -54,6 +54,7 @@ var _registry: DataRegistry = null
 var _item_icon_fn: Callable = Callable()
 
 var _progress_summary_lbl: Label
+var _no_house_banner: PanelContainer
 var _era_jump_buttons: Dictionary = {} # int -> Button
 var _zoom_label: Button
 var _recenter_btn: Button
@@ -429,6 +430,18 @@ func _build_shell() -> void:
 	div.custom_minimum_size = Vector2(0, 1)
 	div.color = Color(KemetTheme.GOLD_BASE.r, KemetTheme.GOLD_BASE.g, KemetTheme.GOLD_BASE.b, 0.55)
 	root_v.add_child(div)
+
+	# Explicit alert banner when player has not yet built an operational Maison de Vie
+	_no_house_banner = PanelContainer.new()
+	_no_house_banner.visible = false
+	_no_house_banner.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.24, 0.16, 0.05, 0.95), KemetTheme.GOLD_BRIGHT, 8, 1, 10, 5, 0))
+	var nh_lbl := Label.new()
+	nh_lbl.text = "⚠ Aucune Maison de Vie opérationnelle — construisez-en une depuis l'onglet « Savoirs » du catalogue pour acheminer et valider vos recherches."
+	nh_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	nh_lbl.add_theme_font_size_override("font_size", 11)
+	nh_lbl.add_theme_color_override("font_color", Color(1.0, 0.93, 0.72))
+	_no_house_banner.add_child(nh_lbl)
+	root_v.add_child(_no_house_banner)
 
 	# --- Main Content: Scrollable Vertical Tree (Left) + Collapsible Detail Sidebar (Right) ---
 	var body_h := HBoxContainer.new()
@@ -970,6 +983,8 @@ func refresh() -> void:
 	var total_techs := _registry.get_all_tech_ids().size()
 	var unlocked_total := _simulation.get_unlocked_tech_count()
 	_progress_summary_lbl.text = "%d / %d maîtrisées • Ctrl+Molette : zoom • Glisser : déplacer" % [unlocked_total, total_techs]
+	if _no_house_banner != null:
+		_no_house_banner.visible = not _simulation.has_research_building()
 
 	for era_idx in _era_jump_buttons:
 		var btn: Button = _era_jump_buttons[era_idx]

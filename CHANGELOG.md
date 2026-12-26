@@ -2,6 +2,13 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.7.2] — Correctif Catalogue : Maison de Vie & Onglet « Savoirs »
+- **Catalogue de construction & onglet « Savoirs »** (`hud_controller.gd`) : ajout de `BuildingData.Category.RESEARCH` dans `_rebuild_toolbar()` et `_tool_matches_dock_category()`, création du nouvel onglet dédié **« Savoirs »** (`DOCK_CAT_KNOWLEDGE`) regroupant la *Maison de Vie* et les ateliers du savoir (`scribe_workshop`, `ink_workshop`, `academy`).
+- **Accessibilité début de partie** (`industrial_expansion.gd`) : *Maison de Vie* débloquée dès le début sans prérequis technologique, coût ajusté à **15 briques** (avec son sprite dédié `assets/sprites/buildings/house_of_life.png`).
+- **Inspecteur de la Maison de Vie** (`hud_controller.gd`) : affichage de la recherche active, de sa progression globale et du détail par ressource (*livrées / réservées / en transit / manquantes*).
+- **Avertissement explicite dans l'Arbre des Savoirs** (`tech_tree_panel.gd`) : bandeau d'alerte visible tant qu'aucune *Maison de Vie* opérationnelle n'est construite.
+- **Audit exhaustif du catalogue & test nouvelle partie** (`tests/run_tests.gd`) : `test_new_game_maison_de_vie_catalog_to_first_research` vérifie que **100 % des bâtiments constructibles enregistrés** sont présents dans le catalogue, rattachés à un onglet dédié et dotés d'un sprite, et valide le parcours complet depuis une nouvelle partie (pose depuis le catalogue → raccordement routier → construction → première recherche débloquée par livraisons manuelles et automatiques ; **40/40 tests verts**).
+
 ## [0.7.1] — Correctifs de Cohérence Logistique (Améliorations Physiques, Proximité Maison de Vie & Réserves)
 - **Améliorations physiques des bâtiments** (`building_instance.gd`, `simulation_index.gd`, `simulation_engine.gd`, `hud_controller.gd`, `main.gd`) :
   - Demander une amélioration génère désormais une demande logistique physique ; les ouvriers réservent et acheminent les matériaux requis tandis que le bâtiment **continue de produire normalement**.

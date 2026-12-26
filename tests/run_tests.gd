@@ -207,6 +207,7 @@ func _run_all_tests() -> void:
 	await test_tech_tree_dag_layout_scaling_and_zoom()
 	await test_physical_logistics_overhaul_all_scenarios()
 	await test_logistics_consistency_upgrades_research_and_reserves()
+	await test_new_game_maison_de_vie_catalog_to_first_research()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -1672,6 +1673,106 @@ func test_logistics_consistency_upgrades_research_and_reserves() -> void:
 	var avg_tick_ms := elapsed_ms / 20.0
 	print("PERF_200_BLD_20_UPGRADES: avg_tick=%.2f ms (20 ticks total=%.1f ms)" % [avg_tick_ms, elapsed_ms])
 	_assert(avg_tick_ms < 25.0, "200 buildings + 20 simultaneous physical upgrades must stay fast (< 25ms/tick, got %.2fms)" % avg_tick_ms)
+
+
+func test_new_game_maison_de_vie_catalog_to_first_research() -> void:
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main_node: Main = packed.instantiate()
+	root.add_child(main_node)
+	await process_frame
+	await process_frame
+
+	var sim: SimulationEngine = main_node.simulation
+	var hud: HudController = main_node.hud
+	var reg := sim.registry
+
+	# 1. Exhaustive audit: EVERY buildable building in DataRegistry MUST exist in HUD catalog + at least one specific tab + have a sprite!
+	var specific_tabs: Array[StringName] = [
+		HudController.DOCK_CAT_ROADS,
+		HudController.DOCK_CAT_EXTRACTION,
+		HudController.DOCK_CAT_PRODUCTION,
+		HudController.DOCK_CAT_LOGISTICS,
+		HudController.DOCK_CAT_KNOWLEDGE,
+	]
+	for bid in reg.get_buildable_building_ids():
+		var bd := reg.get_building(bid)
+		if bd.category == BuildingData.Category.MONUMENT:
+			continue
+		_assert(hud._tool_buttons.has(bid), "Buildable building '%s' is MISSING from HUD construction catalog!" % String(bid))
+		var matched_any := false
+		for tab_id in specific_tabs:
+			if hud._tool_matches_dock_category(bid, tab_id):
+				matched_any = true
+				break
+		_assert(matched_any, "Buildable building '%s' does not match any specific catalog tab!" % String(bid))
+		_assert(AssetLibrary.get_building_sprite(bd.visual_style) != null, "Buildable building '%s' is missing its sprite!" % String(bid))
+
+	# 2. Verify Maison de Vie is available immediately at start in the "Savoirs" tab!
+	hud.set_dock_category(HudController.DOCK_CAT_KNOWLEDGE)
+	await process_frame
+	_assert(hud.is_tool_button_visible(DataRegistry.BUILDING_HOUSE_OF_LIFE), "Maison de Vie must be immediately visible in the Savoirs tab at game start")
+
+	# 3. Tech Tree must explicitly warn the player when no Maison de Vie exists yet
+	hud.set_research_open(true)
+	await process_frame
+	_assert(hud._research_panel._no_house_banner.visible, "Tech Tree must display explicit Maison de Vie warning banner when none exists")
+	hud.set_research_open(false)
+
+	# 4. Select Maison de Vie from the catalog, place it near spawn, and connect to Starter Royal Warehouse!
+	main_node._set_tool(DataRegistry.BUILDING_HOUSE_OF_LIFE)
+	_assert(main_node._active_tool == DataRegistry.BUILDING_HOUSE_OF_LIFE, "Selecting Maison de Vie from catalog must activate build tool")
+
+	var starter_wh: BuildingInstance = null
+	for b_id in sim.buildings:
+		var b: BuildingInstance = sim.buildings[b_id]
+		if b.data.category == BuildingData.Category.STORAGE:
+			starter_wh = b
+			break
+	_assert(starter_wh != null, "Fresh new game must have a Starter Royal Warehouse with 65 bricks")
+
+	var hol_pos := starter_wh.origin + Vector2i(4, 0)
+	_prepare_pad(sim, hol_pos, Vector2i(4, 4))
+	main_node.player.global_position = sim.grid.cell_to_world_center(hol_pos + Vector2i(1, 3))
+	main_node._apply_primary_tool_at(hol_pos)
+
+	var hol: BuildingInstance = null
+	for b_id in sim.buildings:
+		var b: BuildingInstance = sim.buildings[b_id]
+		if b.data.id == DataRegistry.BUILDING_HOUSE_OF_LIFE:
+			hol = b
+			break
+	_assert(hol != null and hol.is_under_construction, "Maison de Vie foundation must be placed from the catalog")
+
+	_connect_buildings_road(sim, starter_wh, hol)
+	for _i in range(600):
+		sim.tick(0.15)
+		if not hol.is_under_construction:
+			break
+	_assert(not hol.is_under_construction, "Workers must deliver 15 bricks from Starter Warehouse and builders must finish Maison de Vie")
+
+	# 5. Banner must disappear once Maison de Vie is operational; select Masonry and inspect Maison de Vie!
+	hud._research_panel.refresh()
+	_assert(not hud._research_panel._no_house_banner.visible, "Maison de Vie warning banner must hide once one is operational")
+
+	sim.set_active_research(DataRegistry.TECH_MASONRY)
+	main_node.select_building(hol.id)
+	await process_frame
+	_assert(hud._insp_stocks_label.text.contains("Maçonnerie"), "Maison de Vie inspector must display active research name and supply progress")
+
+	# 6. Complete first research (Masonry: 20 scrolls + 45 bricks) using BOTH manual player contribution AND automated worker deliveries!
+	main_node.player.global_position = hol.get_world_center() + Vector2(0.0, 64.0)
+	main_node.player.add_item(DataRegistry.ITEM_PAPYRUS_SCROLL, 10)
+	var manual_res := sim.contribute_to_tech(DataRegistry.TECH_MASONRY)
+	_assert(int(manual_res["contributed"]) == 10, "Manual contribution beside Maison de Vie must deliver 10 scrolls")
+
+	# Add remaining 10 scrolls into Starter Warehouse (which already has 50 bricks left after 15 for Maison de Vie!)
+	starter_wh.add_input(DataRegistry.ITEM_PAPYRUS_SCROLL, 10)
+	for _i in range(1200):
+		sim.tick(0.2)
+		if sim.is_tech_unlocked(DataRegistry.TECH_MASONRY):
+			break
+	_assert(sim.is_tech_unlocked(DataRegistry.TECH_MASONRY), "Combined manual + automated Maison de Vie deliveries must unlock first research (Masonry)")
+	main_node.queue_free()
 
 
 func test_terrain_clutter_and_clearing() -> void:

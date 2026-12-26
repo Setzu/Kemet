@@ -46,11 +46,13 @@ const DOCK_CAT_ROADS: StringName = &"roads"
 const DOCK_CAT_EXTRACTION: StringName = &"extraction"
 const DOCK_CAT_PRODUCTION: StringName = &"production"
 const DOCK_CAT_LOGISTICS: StringName = &"logistics"
+const DOCK_CAT_KNOWLEDGE: StringName = &"knowledge"
 const DOCK_CAT_ORDER: Array[StringName] = [
 	DOCK_CAT_ROADS,
 	DOCK_CAT_EXTRACTION,
 	DOCK_CAT_PRODUCTION,
 	DOCK_CAT_LOGISTICS,
+	DOCK_CAT_KNOWLEDGE,
 	DOCK_CAT_ALL,
 ]
 const DOCK_CAT_LABELS: Dictionary = {
@@ -58,6 +60,7 @@ const DOCK_CAT_LABELS: Dictionary = {
 	DOCK_CAT_EXTRACTION: "Extraction",
 	DOCK_CAT_PRODUCTION: "Ateliers",
 	DOCK_CAT_LOGISTICS: "Logistique",
+	DOCK_CAT_KNOWLEDGE: "Savoirs",
 	DOCK_CAT_ALL: "Tout",
 }
 
@@ -530,6 +533,7 @@ func _rebuild_toolbar() -> void:
 		BuildingData.Category.STORAGE,
 		BuildingData.Category.HOUSING,
 		BuildingData.Category.EXPLORATION,
+		BuildingData.Category.RESEARCH,
 	]):
 		var bd := _registry.get_building(b_id)
 		var short_txt := _compact_button_name(bd)
@@ -573,6 +577,8 @@ func _compact_button_name(bd: BuildingData) -> String:
 			return "Calcaire"
 		DataRegistry.BUILDING_WHEAT_FIELD:
 			return "Blé"
+		DataRegistry.BUILDING_HOUSE_OF_LIFE:
+			return "Maison de Vie"
 		DataRegistry.BUILDING_COPPER_MINE:
 			return "Cuivre"
 		DataRegistry.BUILDING_TIN_MINE:
@@ -845,9 +851,13 @@ func _tool_matches_dock_category(tid: StringName, cat_id: StringName) -> bool:
 		BuildingData.Category.EXTRACTION:
 			return cat_id == DOCK_CAT_EXTRACTION
 		BuildingData.Category.PRODUCTION:
+			if bd.id == DataRegistry.BUILDING_SCRIBE_WORKSHOP or bd.id == &"ink_workshop" or bd.id == &"academy":
+				return cat_id == DOCK_CAT_PRODUCTION or cat_id == DOCK_CAT_KNOWLEDGE
 			return cat_id == DOCK_CAT_PRODUCTION
 		BuildingData.Category.STORAGE, BuildingData.Category.EXPLORATION, BuildingData.Category.HOUSING:
 			return cat_id == DOCK_CAT_LOGISTICS
+		BuildingData.Category.RESEARCH:
+			return cat_id == DOCK_CAT_KNOWLEDGE
 	return false
 
 
@@ -1236,6 +1246,28 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 				var have_q := b.get_delivered_count(item_id)
 				var nm := registry.get_item_display_name_for_qty(item_id, req_q)
 				stock_lines.append("• %s : %d / %d" % [nm, mini(have_q, req_q), req_q])
+	elif b_data.category == BuildingData.Category.RESEARCH:
+		var active_tid: StringName = _simulation.active_research_id if _simulation != null else &""
+		if b.is_paused:
+			stock_lines.append("Maison de Vie en pause — aucune livraison reçue.")
+		elif active_tid == &"":
+			stock_lines.append("Aucune recherche active.")
+			stock_lines.append("• Sélectionnez une technologie dans l'Arbre des Savoirs (R) pour lancer les livraisons.")
+		else:
+			var t_data := registry.get_tech(active_tid)
+			var t_name := t_data.display_name if t_data != null else String(active_tid)
+			var prog_pct := int(round(_simulation.get_tech_progress_ratio(active_tid) * 100.0))
+			stock_lines.append("Recherche active : %s (%d %%)" % [t_name, prog_pct])
+			if not b.road_connected:
+				stock_lines.append("• Non reliée à la route (dépôt manuel avec E uniquement).")
+			var breakdown := _simulation.get_tech_supply_breakdown(active_tid)
+			for key in breakdown:
+				var iid := StringName(key)
+				var st: Dictionary = breakdown[key]
+				var nm := registry.get_item_display_name_for_qty(iid, int(st["required"]))
+				stock_lines.append("• %s : %d/%d livrées • %d rés. • %d transit • %d manq." % [
+					nm, int(st["delivered"]), int(st["required"]), int(st["reserved"]), int(st["in_transit"]), int(st["missing"])
+				])
 	elif b_data.category == BuildingData.Category.MONUMENT:
 		var reqs := b.get_current_tier_requirements()
 		if b.is_monument_complete():
