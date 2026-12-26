@@ -28,6 +28,7 @@ const TerrainPathfinderScript := preload("res://scripts/core/systems/terrain_pat
 const ProsperitySystemScript := preload("res://scripts/core/systems/prosperity_system.gd")
 const ThreatDefenseSystemScript := preload("res://scripts/core/systems/threat_defense_system.gd")
 const ExplorationPoiSystemScript := preload("res://scripts/core/systems/exploration_poi_system.gd")
+const RoyalCommissionSystemScript := preload("res://scripts/core/systems/royal_commission_system.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -52,6 +53,7 @@ var stats: StatisticsTrackerScript = StatisticsTrackerScript.new()
 var prosperity: ProsperitySystemScript = ProsperitySystemScript.new()
 var threats: ThreatDefenseSystemScript = ThreatDefenseSystemScript.new()
 var exploration_pois: ExplorationPoiSystemScript = ExplorationPoiSystemScript.new()
+var commissions: RoyalCommissionSystemScript = RoyalCommissionSystemScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -121,6 +123,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	prosperity.reset()
 	threats.reset()
 	exploration_pois.reset()
+	commissions.reset()
 	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0
@@ -164,6 +167,8 @@ func setup_starting_map(seed_override: int = 0) -> void:
 		threats.generate_procedural_camps(self)
 	if exploration_pois.pois.is_empty():
 		exploration_pois.generate_procedural_pois(self)
+	commissions.ensure_available_offers(self)
+	commissions.sync_royal_depots(self)
 	_emit_monument_snapshot()
 	economy_changed.emit()
 	map_changed.emit()
@@ -2135,6 +2140,8 @@ func place_building(building_id: StringName, origin: Vector2i, animate_pop: bool
 	grid.occupy_building(b.id, b.occupied_cells)
 	if b_data.category == BuildingData.Category.RESEARCH and not b.is_under_construction:
 		_sync_research_buildings()
+	if b_data.id == DataRegistry.BUILDING_ROYAL_DEPOT and not b.is_under_construction:
+		commissions.sync_royal_depots(self)
 	sim_index.mark_buildings_changed()
 	sim_index.extractor_has_deposit.erase(b.id)
 	_status_dirty = true
@@ -2377,6 +2384,9 @@ func _run_simulation_tick(step_dt: float) -> void:
 	threats.tick(step_dt, self)
 	for al in threats.pop_alerts():
 		threat_alert.emit(str(al.get("title_fr", "")), al.get("world_pos", Vector2.ZERO))
+	commissions.tick(self, step_dt)
+	for cal in commissions.pop_alerts():
+		threat_alert.emit(str(cal.get("message_fr", "")), cal.get("world_pos", Vector2.ZERO))
 
 	if _status_dirty or (tick_count % STATUS_UPDATE_INTERVAL_TICKS) == 0:
 		_status_dirty = false
@@ -2997,6 +3007,8 @@ func _complete_building_construction(site: BuildingInstance) -> void:
 	_recall_builders_for_site(site.id)
 	if site.data.category == BuildingData.Category.RESEARCH:
 		_sync_research_buildings()
+	if site.data.id == DataRegistry.BUILDING_ROYAL_DEPOT:
+		commissions.sync_royal_depots(self)
 	sim_index.mark_buildings_changed()
 	sim_index.mark_workers_dirty()
 	_status_dirty = true
@@ -3574,28 +3586,30 @@ func _find_best_delivery_target(source_b: BuildingInstance, item_id: StringName)
 			candidates.clear()
 		candidates.append(cand)
 
-	if not source_is_storage:
-		for b_id in sim_index.get_reachable_storages(buildings, road_network, source_b):
-			if b_id == source_b.id:
-				continue
-			if is_custom_src and not pref_dests.has(b_id):
-				continue
-			var cand: BuildingInstance = buildings.get(b_id, null)
-			if cand == null:
-				continue
-			if cand.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM and not cand.logistics.preferred_suppliers.is_empty() and not cand.logistics.preferred_suppliers.has(source_b.id):
-				continue
-			var eff_prio := maxi(cand.priority, cand.logistics.receive_priority)
-			if cand.logistics.is_warehouse_below_desired(item_id, cand.get_input_count(item_id) + cand.get_reserved_count(item_id)):
-				eff_prio = maxi(eff_prio, BuildingInstance.Priority.HIGH)
-			if eff_prio < best_prio:
-				continue
-			if cand.get_free_input_space(item_id, storage_mult) <= 0:
-				continue
-			if eff_prio > best_prio:
-				best_prio = eff_prio
-				candidates.clear()
-			candidates.append(cand)
+	for b_id in sim_index.get_reachable_storages(buildings, road_network, source_b):
+		if b_id == source_b.id:
+			continue
+		if is_custom_src and not pref_dests.has(b_id):
+			continue
+		var cand: BuildingInstance = buildings.get(b_id, null)
+		if cand == null:
+			continue
+		# Anti-loop: normal warehouses never auto-send to another warehouse, EXCEPT dedicated import sinks (e.g. Royal Depot)!
+		if source_is_storage and cand.data.id != DataRegistry.BUILDING_ROYAL_DEPOT:
+			continue
+		if cand.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM and not cand.logistics.preferred_suppliers.is_empty() and not cand.logistics.preferred_suppliers.has(source_b.id):
+			continue
+		var eff_prio := maxi(cand.priority, cand.logistics.receive_priority)
+		if cand.logistics.is_warehouse_below_desired(item_id, cand.get_input_count(item_id) + cand.get_reserved_count(item_id)):
+			eff_prio = maxi(eff_prio, BuildingInstance.Priority.HIGH)
+		if eff_prio < best_prio:
+			continue
+		if cand.get_free_input_space(item_id, storage_mult) <= 0:
+			continue
+		if eff_prio > best_prio:
+			best_prio = eff_prio
+			candidates.clear()
+		candidates.append(cand)
 
 	if candidates.is_empty():
 		return {}
@@ -3669,6 +3683,8 @@ func notify_state_reloaded() -> void:
 		threats.generate_procedural_camps(self)
 	if exploration_pois.pois.is_empty():
 		exploration_pois.generate_procedural_pois(self)
+	commissions.ensure_available_offers(self)
+	commissions.sync_royal_depots(self)
 	_emit_monument_snapshot()
 	economy_changed.emit()
 	map_changed.emit()

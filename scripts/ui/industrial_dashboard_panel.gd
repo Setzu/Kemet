@@ -56,6 +56,10 @@ var _prosp_bar: ProgressBar
 var _prosp_threat_lbl: Label
 var _prosp_factors_vbox: VBoxContainer
 
+# Tab 4: Royal Commissions
+var _comm_status_lbl: Label
+var _comm_list_vbox: VBoxContainer
+
 
 func _init() -> void:
 	theme_type_variation = &"LapisModal"
@@ -107,7 +111,7 @@ func _build_ui() -> void:
 	tabs_hb.add_theme_constant_override("separation", 6)
 	root_vb.add_child(tabs_hb)
 
-	var tab_names := ["Graphiques & Débits", "Diagnostics", "Calques & Routes", "Prospérité & Menace"]
+	var tab_names := ["Graphiques & Débits", "Diagnostics", "Calques & Routes", "Prospérité & Menace", "Commandes Royales"]
 	for i in range(tab_names.size()):
 		var btn := Button.new()
 		btn.text = tab_names[i]
@@ -127,6 +131,7 @@ func _build_ui() -> void:
 	_build_tab_diagnostics(root_vb)
 	_build_tab_overlays(root_vb)
 	_build_tab_prosperity(root_vb)
+	_build_tab_commissions(root_vb)
 	_set_tab(0)
 
 
@@ -312,6 +317,8 @@ func refresh() -> void:
 		_refresh_routes_list()
 	elif _active_tab == 3:
 		_refresh_prosperity()
+	elif _active_tab == 4:
+		_refresh_commissions()
 
 
 func _build_tab_prosperity(parent: VBoxContainer) -> void:
@@ -449,6 +456,113 @@ func _refresh_prosperity() -> void:
 				)
 				crow.add_child(exp_btn)
 			_prosp_factors_vbox.add_child(crow)
+
+
+func _build_tab_commissions(parent: VBoxContainer) -> void:
+	var vb := VBoxContainer.new()
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 6)
+	parent.add_child(vb)
+	_tab_containers.append(vb)
+
+	_comm_status_lbl = Label.new()
+	_comm_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_comm_status_lbl.add_theme_font_size_override("font_size", 12)
+	_comm_status_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	vb.add_child(_comm_status_lbl)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(scroll)
+
+	_comm_list_vbox = VBoxContainer.new()
+	_comm_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_comm_list_vbox.add_theme_constant_override("separation", 6)
+	scroll.add_child(_comm_list_vbox)
+
+
+func _refresh_commissions() -> void:
+	if _simulation == null or _simulation.commissions == null or _comm_list_vbox == null:
+		return
+	var rc := _simulation.commissions
+	var has_depot := rc.has_operational_depot(_simulation)
+	if has_depot:
+		_comm_status_lbl.text = "Comptoir royal opérationnel • %d commandes honorées • Actives : %d / %d" % [rc.total_completed, rc.active_commissions.size(), rc.MAX_ACTIVE]
+		_comm_status_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	else:
+		_comm_status_lbl.text = "⚠ Construisez un Comptoir royal (onglet Logistique) pour livrer vos commandes royales."
+		_comm_status_lbl.add_theme_color_override("font_color", Color(0.98, 0.72, 0.34))
+
+	for child in _comm_list_vbox.get_children():
+		child.queue_free()
+
+	if not rc.active_commissions.is_empty():
+		var ah := Label.new()
+		ah.text = "Commandes en cours"
+		ah.add_theme_font_size_override("font_size", 12)
+		ah.add_theme_color_override("font_color", KemetTheme.TURQUOISE)
+		_comm_list_vbox.add_child(ah)
+		for c in rc.active_commissions:
+			var card := VBoxContainer.new()
+			card.add_theme_constant_override("separation", 2)
+			var top_row := HBoxContainer.new()
+			var t_lbl := Label.new()
+			var t_rem := float(c.get("time_remaining", 0.0))
+			var timer_txt := (" • %ds" % int(t_rem)) if float(c.get("time_limit", 0.0)) > 0.0 else " • Sans délai"
+			t_lbl.text = "★ %s%s" % [str(c["title_fr"]), timer_txt]
+			t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			t_lbl.add_theme_font_size_override("font_size", 12)
+			t_lbl.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
+			top_row.add_child(t_lbl)
+			var ab_btn := Button.new()
+			ab_btn.text = "Abandonner"
+			ab_btn.focus_mode = Control.FOCUS_NONE
+			ab_btn.add_theme_font_size_override("font_size", 10)
+			var cid := int(c["id"])
+			ab_btn.pressed.connect(func() -> void:
+				rc.abandon_commission(_simulation, cid)
+				_refresh_commissions()
+			)
+			top_row.add_child(ab_btn)
+			card.add_child(top_row)
+			var prog_parts: PackedStringArray = []
+			for k in (c["req"] as Dictionary):
+				var iid := StringName(k)
+				prog_parts.append("%s %d/%d" % [_registry.get_item_display_name(iid), int(c["delivered"].get(iid, 0)), int(c["req"][k])])
+			var d_lbl := Label.new()
+			d_lbl.text = "   Livré : %s  |  Récompense : %s (+%.0f prosp.)" % [", ".join(prog_parts), _simulation.format_cost_fr(c["reward"]), float(c["prosperity_bonus"])]
+			d_lbl.add_theme_font_size_override("font_size", 11)
+			d_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+			card.add_child(d_lbl)
+			_comm_list_vbox.add_child(card)
+
+	var avh := Label.new()
+	avh.text = "Offres disponibles"
+	avh.add_theme_font_size_override("font_size", 12)
+	avh.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
+	_comm_list_vbox.add_child(avh)
+	for c in rc.available_commissions:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var info := Label.new()
+		info.text = "[Ère %d] %s — Demande : %s → Récompense : %s" % [int(c["era"]), str(c["title_fr"]), _simulation.format_cost_fr(c["req"]), _simulation.format_cost_fr(c["reward"])]
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_theme_font_size_override("font_size", 11)
+		info.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
+		row.add_child(info)
+		var acc_btn := Button.new()
+		acc_btn.text = "Accepter"
+		acc_btn.focus_mode = Control.FOCUS_NONE
+		acc_btn.disabled = rc.active_commissions.size() >= rc.MAX_ACTIVE
+		acc_btn.add_theme_font_size_override("font_size", 10)
+		var cid := int(c["id"])
+		acc_btn.pressed.connect(func() -> void:
+			rc.accept_commission(_simulation, cid)
+			_refresh_commissions()
+		)
+		row.add_child(acc_btn)
+		_comm_list_vbox.add_child(row)
 
 
 func _refresh_chart() -> void:

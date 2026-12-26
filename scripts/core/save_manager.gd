@@ -241,6 +241,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"prosperity": sim.prosperity.to_dict(),
 		"threats": sim.threats.to_dict(),
 		"exploration_pois": sim.exploration_pois.to_dict(),
+		"royal_commissions": sim.commissions.to_dict(),
 	}
 
 
@@ -538,6 +539,12 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 		sim.exploration_pois.from_dict(data["exploration_pois"] as Dictionary, new_grid)
 	else:
 		sim.exploration_pois.generate_procedural_pois(sim)
+
+	if data.has("royal_commissions") and typeof(data["royal_commissions"]) == TYPE_DICTIONARY:
+		sim.commissions.from_dict(data["royal_commissions"] as Dictionary)
+	else:
+		sim.commissions.reset()
+		sim.commissions.ensure_available_offers(sim)
 
 	# Sync physical research building demands with active_research_id
 	sim._sync_research_buildings()

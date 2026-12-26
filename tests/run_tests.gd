@@ -213,6 +213,7 @@ func _run_all_tests() -> void:
 	await test_phase2_prosperity_smoothing_tiers_and_ui()
 	await test_phase3_bandits_defense_and_expeditions()
 	await test_phase4_exploration_pois_tools_and_persistence()
+	await test_phase5_royal_commissions_physical_delivery_and_save()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -1987,6 +1988,45 @@ func test_phase4_exploration_pois_tools_and_persistence() -> void:
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with POIs must reload cleanly")
 	_assert(rel.exploration_pois.total_excavated == 2 and bool(rel.exploration_pois.pois[ruin_id]["excavated"]), "Save/Load must persist excavated POIs")
+
+
+func test_phase5_royal_commissions_physical_delivery_and_save() -> void:
+	var sim := _new_sim(1337)
+	_assert(sim.commissions.available_commissions.size() >= 1, "New game must offer available royal commissions")
+
+	# Place Warehouse + Royal Depot connected by road
+	var base := sim.world_gen.spawn_cell + Vector2i(5, 0)
+	_prepare_pad(sim, base, Vector2i(12, 6))
+	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
+	var depot := sim.place_building(DataRegistry.BUILDING_ROYAL_DEPOT, base + Vector2i(5, 0), false, false, true)
+	_assert(wh != null and depot != null, "Warehouse and Royal Depot must place cleanly")
+	_connect_buildings_road(sim, wh, depot)
+
+	# Accept first available commission and force a simple brick demand to test physical worker delivery
+	var first_id := int(sim.commissions.available_commissions[0]["id"])
+	_assert(sim.commissions.accept_commission(sim, first_id), "Accepting royal commission must succeed")
+	var active_c: Dictionary = sim.commissions.active_commissions[0]
+	active_c["req"] = {DataRegistry.ITEM_BRICK: 6}
+	active_c["delivered"] = {DataRegistry.ITEM_BRICK: 0}
+	sim.commissions.sync_royal_depots(sim)
+	_assert(depot.logistics.allowed_items.has(DataRegistry.ITEM_BRICK), "Royal Depot must auto-configure IMPORT_ONLY filter for active commission")
+
+	# Stock bricks in Warehouse and let workers physically haul them to Royal Depot
+	wh.add_input(DataRegistry.ITEM_BRICK, 10)
+	var prosp_before := sim.prosperity.trade_prosperity_bonus
+	for _i in range(600):
+		sim.tick(0.2)
+		if sim.commissions.total_completed >= 1:
+			break
+	_assert(sim.commissions.total_completed == 1, "Physical worker deliveries to Royal Depot must complete the commission")
+	_assert(sim.prosperity.trade_prosperity_bonus > prosp_before, "Completed royal commission must boost trade_prosperity_bonus")
+	_assert(not sim.get_salvage_pile_at_cell(depot.origin).is_empty(), "Completed commission must drop physical reward at Royal Depot")
+
+	# Save/Load persistence
+	var saved := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with royal commissions must reload cleanly")
+	_assert(rel.commissions.total_completed == 1, "Reloaded simulation must preserve completed royal commission count")
 
 
 func test_terrain_clutter_and_clearing() -> void:

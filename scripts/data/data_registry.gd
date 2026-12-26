@@ -50,6 +50,7 @@ const BUILDING_BRONZE_FOUNDRY: StringName = &"bronze_foundry"
 const BUILDING_GOLD_REFINERY: StringName = &"gold_refinery"
 
 const BUILDING_WAREHOUSE: StringName = &"warehouse"
+const BUILDING_ROYAL_DEPOT: StringName = &"royal_depot"
 const BUILDING_HOUSE_OF_LIFE: StringName = &"house_of_life"
 const BUILDING_GRAND_HOUSE_OF_LIFE: StringName = &"grand_house_of_life"
 const BUILDING_TABLET_WORKSHOP: StringName = &"tablet_workshop"

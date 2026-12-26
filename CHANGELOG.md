@@ -2,6 +2,15 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.4] — Phase 5 (Boucle de Gameplay) : Commandes Royales & Comptoir Royal
+- **Module `RoyalCommissionSystem`** (`scripts/core/systems/royal_commission_system.gd`) :
+  - Contrats royaux facultatifs évolutifs selon l'Ère (I à IV) : 3 offres disponibles, jusqu'à 2 commandes actives simultanément, délais optionnels sans sanction punitive en cas d'expiration ou d'abandon.
+  - Bâtiment dédié **Comptoir royal** (`royal_depot`, catégorie *Logistique*, débloqué dès l'Ère I) qui configure automatiquement ses filtres d'importation (`IMPORT_ONLY`) sur les ressources requises par les commandes actives.
+  - Livraisons 100 % physiques par les ouvriers (ou manuellement via `E`), récompenses physiques livrées au Comptoir (`salvage_piles`) et bonus de `trade_prosperity_bonus`.
+- **Interface, persistance & tests** (`industrial_dashboard_panel.gd`, `save_manager.gd`, `MISSING_ASSETS.md`, `tests/run_tests.gd`) :
+  - Nouvel onglet **« Commandes Royales »** dans le Tableau de bord industriel (offres, commandes en cours, progression, abandon).
+  - Persistance dans `SaveManager` et test `test_phase5_royal_commissions_physical_delivery_and_save` (**45/45 tests verts**).
+
 ## [0.8.3] — Phase 4 (Boucle de Gameplay) : Exploration Physique & Points d'Intérêt Procéduraux
 - **Module `ExplorationPoiSystem`** (`scripts/core/systems/exploration_poi_system.gd`) :
   - Génération déterministe de 6 types de points d'intérêt (*Ruines anciennes*, *Campement abandonné*, *Oasis cachée*, *Ancien village*, *Tombeau oublié*, *Temple oublié*).

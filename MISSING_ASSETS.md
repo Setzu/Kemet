@@ -27,3 +27,9 @@ Conformément aux consignes de direction artistique, **aucun sprite ou icône d�
 | `assets/sprites/buildings/watchtower.png` | Sprite zénithal 256×256 (Tour de surveillance) | `survey_obelisk.png` |
 | `assets/sprites/buildings/barracks.png` | Sprite zénithal 256×256 (Caserne royale) | `artisan_house.png` |
 | `assets/sprites/buildings/fortified_wall.png` | Sprite zénithal 256×256 (Muraille de brique) | `stone_mason.png` |
+
+## Phase 5 — Commandes Royales
+
+| Asset attendu | Type | Fallback temporaire actuel |
+|---|---|---|
+| `assets/sprites/buildings/royal_depot.png` | Sprite zénithal 256×256 (Comptoir royal) | `warehouse.png` |

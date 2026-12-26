@@ -190,10 +190,21 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		_make_defense_building(&"watchtower", "Tour de surveillance", &"", {&"brick": 10}, Vector2i(2, 2), 12.0, 1.0, 18.0, {&"bow_arrows": 1, &"wood_shield": 1}, &"survey_obelisk"),
 		_make_defense_building(&"barracks", "Caserne royale", &"copper_prospecting", {&"brick": 25, &"cut_stone": 15}, Vector2i(3, 3), 16.0, 2.5, 16.0, {&"copper_weapon": 1, &"bronze_weapon": 1, &"wood_shield": 1, &"bow_arrows": 1, &"ration": 1}, &"artisan_house"),
 		_make_defense_building(&"fortified_wall", "Muraille de brique", &"masonry", {&"brick": 6}, Vector2i(1, 1), 4.0, 0.6, 4.0, {}, &"stone_mason"),
+		# Royal Commissions Depot (Phase 5)
+		_make_royal_depot(),
 	]
 	for b in bdefs:
 		if reg.get_building(b.id) == null:
 			reg.register_building(b)
+
+
+static func _make_royal_depot() -> BuildingData:
+	var b := _make_building(&"royal_depot", "Comptoir royal", BuildingData.Category.STORAGE, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 18}, {}, {}, 0.0, Vector2i(3, 3), 2)
+	b.max_input_storage = 200
+	b.max_output_storage = 60
+	b.visual_style = &"warehouse"
+	b.tooltip = "Reçoit physiquement les livraisons destinées aux commandes royales actives et réceptionne les récompenses de Pharaon."
+	return b
 
 
 static func _make_house_of_life(
