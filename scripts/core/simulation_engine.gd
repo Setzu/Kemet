@@ -1730,11 +1730,15 @@ func get_building_count(building_id: StringName) -> int:
 
 
 func get_monument_building() -> BuildingInstance:
+	var fallback: BuildingInstance = null
 	for b_id in buildings:
 		var b: BuildingInstance = buildings[b_id]
 		if b.data.category == BuildingData.Category.MONUMENT:
-			return b
-	return null
+			if b.data.id == active_monument_id:
+				return b
+			if fallback == null:
+				fallback = b
+	return fallback
 
 
 func can_upgrade_monument() -> bool:
@@ -2125,7 +2129,7 @@ func place_building(building_id: StringName, origin: Vector2i, animate_pop: bool
 		b.construction_cost = b_data.build_cost.duplicate()
 		b.construction_paid = b_data.build_cost.duplicate()
 
-	if b_data.category == BuildingData.Category.MONUMENT:
+	if b_data.category == BuildingData.Category.MONUMENT and not b_data.buildable_directly:
 		b.delivered_items = persisted_monument_delivered.duplicate()
 		b.tier = persisted_monument_tier
 		active_monument_id = b_data.id
@@ -2264,7 +2268,7 @@ func remove_building(building_id: int, refund: bool = true) -> bool:
 	river_logistics.on_building_removed(self, building_id)
 	trade.on_building_removed(building_id)
 	var center := b.get_world_center()
-	var was_monument := b.data.category == BuildingData.Category.MONUMENT
+	var was_monument := b.data.category == BuildingData.Category.MONUMENT and not b.data.buildable_directly
 	if was_monument:
 		persisted_monument_delivered = b.delivered_items.duplicate()
 		persisted_monument_tier = b.tier
@@ -3266,11 +3270,14 @@ func _deliver_to_monument(monument: BuildingInstance, item_id: StringName, qty: 
 	if accepted > 0:
 		monument.delivered_items[item_id] = cur_qty + accepted
 		monument.record_throughput_event(sim_time, accepted)
-		persisted_monument_delivered = monument.delivered_items.duplicate()
+		var is_main_mon := not monument.data.buildable_directly
+		if is_main_mon:
+			persisted_monument_delivered = monument.delivered_items.duplicate()
 
 		while monument.is_current_tier_satisfied():
 			monument.tier += 1
-			persisted_monument_tier = monument.tier
+			if is_main_mon:
+				persisted_monument_tier = monument.tier
 			monument.tier_up_timer = 1.6
 			monument.pop_anim_timer = 0.32
 			sim_index.mark_consumers_changed()

@@ -568,6 +568,7 @@ func _rebuild_toolbar() -> void:
 		BuildingData.Category.EXPLORATION,
 		BuildingData.Category.RESEARCH,
 		BuildingData.Category.DEFENSE,
+		BuildingData.Category.MONUMENT,
 	]):
 		var bd := _registry.get_building(b_id)
 		var short_txt := _compact_button_name(bd)
@@ -916,7 +917,7 @@ func _tool_matches_dock_category(tid: StringName, cat_id: StringName) -> bool:
 			if bd.id in [DataRegistry.BUILDING_SCRIBE_WORKSHOP, DataRegistry.BUILDING_TABLET_WORKSHOP, DataRegistry.BUILDING_SCRIPTORIUM, DataRegistry.BUILDING_INSTRUMENT_WORKSHOP, &"ink_workshop", &"academy"]:
 				return cat_id == DOCK_CAT_PRODUCTION or cat_id == DOCK_CAT_KNOWLEDGE
 			return cat_id == DOCK_CAT_PRODUCTION
-		BuildingData.Category.STORAGE, BuildingData.Category.EXPLORATION, BuildingData.Category.HOUSING:
+		BuildingData.Category.STORAGE, BuildingData.Category.EXPLORATION, BuildingData.Category.HOUSING, BuildingData.Category.MONUMENT:
 			return cat_id == DOCK_CAT_LOGISTICS
 		BuildingData.Category.RESEARCH:
 			return cat_id == DOCK_CAT_KNOWLEDGE

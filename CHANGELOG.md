@@ -2,6 +2,12 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.9] — Phase 10 (Boucle de Gameplay) : Monuments de Grande Échelle & Projets Endgame
+- **Nouveaux projets monumentaux multi-étapes** (`industrial_expansion.gd`, `data_registry.gd`, `hud_controller.gd`) :
+  - **Obélisque monumental** (`grand_obelisk`, 3×3, 2 étapes, Ère III), **Grand Temple de Rê** (`solar_temple`, **5×5**, 3 étapes multi-filières, Ère IV), **Palais royal de Memphis** (`royal_palace`, **5×5**, 3 étapes endgame post-Grande Pyramide).
+  - Périmètre multi-points de livraison (jusqu'à 20 cases adjacentes pour les monuments 5×5) ; coexistence propre avec la chaîne principale Mastaba → Pyramide à degrés → Grande Pyramide (`get_monument_building()` priorise `active_monument_id`).
+- **Tests & assets** (`MISSING_ASSETS.md`, `tests/run_tests.gd`) : ajout de `test_phase10_monumental_scale_endgame_and_multi_delivery` (**50/50 tests verts**).
+
 ## [0.8.8] — Phase 9 (Boucle de Gameplay) : Expansion Territoriale & Spécialisation Régionale
 - **Module `RegionalDistrictSystem`** (`scripts/core/systems/regional_district_system.gd`) :
   - Détection automatique des centres industriels par secteur et par composante de réseau routier (`RoadNetwork`), classification par spécialisation (*Capitale monumentale*, *Centre scientifique*, *Centre portuaire & commercial*, *Garnison frontalière*, *Avant-poste d'extraction*, *Complexe industriel*), calcul des débits locaux et des alertes locales.

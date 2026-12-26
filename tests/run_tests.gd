@@ -220,6 +220,7 @@ func _run_all_tests() -> void:
 	await test_phase7_river_ports_boats_multimodal_and_save()
 	await test_phase8_external_trade_contracts_thresholds_and_save()
 	await test_phase9_regional_districts_networks_and_save()
+	await test_phase10_monumental_scale_endgame_and_multi_delivery()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2181,6 +2182,31 @@ func test_phase9_regional_districts_networks_and_save() -> void:
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with regional districts must reload cleanly")
 	_assert(rel.regions.get_region_name(rel, out_sec) == "Cité d'Héliopolis", "Reloaded simulation must preserve custom region names")
+
+
+func test_phase10_monumental_scale_endgame_and_multi_delivery() -> void:
+	var sim := _new_sim(1337)
+	sim.unlocked_techs[DataRegistry.TECH_IMPERIAL_ADMIN] = true
+	sim.unlocked_techs[DataRegistry.TECH_GREAT_PYRAMID] = true
+
+	var base := sim.world_gen.spawn_cell + Vector2i(10, -8)
+	_prepare_pad(sim, base, Vector2i(14, 12))
+	var temple := sim.place_building(DataRegistry.BUILDING_SOLAR_TEMPLE, base, false, false, true)
+	_assert(temple != null and temple.occupied_cells.size() == 25, "Grand Temple de Rê must have a monumental 5x5 (25-cell) footprint")
+	_assert(sim.get_monument_building().data.id == DataRegistry.BUILDING_MASTABA, "Regional endgame monuments must not hijack main Pyramid chain")
+
+	# Deliver stage 1 materials physically to Solar Temple -> advances to stage 1
+	var stage0 := temple.get_current_tier_requirements()
+	for k in stage0:
+		sim.transfer_manual_item_to_building(temple.id, StringName(k), int(stage0[k]))
+	_assert(temple.tier == 1, "Solar Temple must advance to tier 1 upon receiving all stage 1 materials (got %d)" % temple.tier)
+
+	# Save/Load preserves regional endgame monument state
+	var saved := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with 5x5 endgame monument must reload cleanly")
+	var rel_temple: BuildingInstance = rel.buildings[temple.id]
+	_assert(rel_temple != null and rel_temple.tier == 1 and rel_temple.occupied_cells.size() == 25, "Reloaded endgame monument must preserve tier and 5x5 footprint")
 
 
 func test_terrain_clutter_and_clearing() -> void:

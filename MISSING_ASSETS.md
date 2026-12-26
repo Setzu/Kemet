@@ -54,3 +54,11 @@ Conformément aux consignes de direction artistique, **aucun sprite ou icône d�
 | Asset attendu | Type | Fallback temporaire actuel |
 |---|---|---|
 | `assets/sprites/buildings/trading_post.png` | Sprite zénithal 256×256 (Comptoir commercial) | `warehouse.png` |
+
+## Phase 10 — Monuments de Grande Échelle & Endgame
+
+| Asset attendu | Type | Fallback temporaire actuel |
+|---|---|---|
+| `assets/sprites/buildings/grand_obelisk.png` | Sprite zénithal 256×256 (Obélisque monumental 3×3) | `survey_obelisk.png` |
+| `assets/sprites/buildings/solar_temple.png` | Sprite zénithal 512×512 (Grand Temple de Rê 5×5) | `step_pyramid.png` |
+| `assets/sprites/buildings/royal_palace.png` | Sprite zénithal 512×512 (Palais royal de Memphis 5×5) | `great_pyramid.png` |

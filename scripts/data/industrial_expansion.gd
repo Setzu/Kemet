@@ -200,10 +200,52 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		_make_shipyard(),
 		# External Trade (Phase 8)
 		_make_trading_post(),
+		# Endgame Regional Monuments (Phase 10)
+		_make_endgame_monument(&"grand_obelisk", "Obélisque monumental", &"grand_monuments_1", Vector2i(3, 3), &"survey_obelisk",
+			[{&"cut_stone": 120, &"bronze_ingot": 40, &"rope": 30}, {&"polished_stone": 100, &"gold_bar": 30}],
+			PackedStringArray(["Socle de granite", "Aiguille dorée", "Obélisque monumental achevé"])),
+		_make_endgame_monument(&"solar_temple", "Grand Temple de Rê", &"imperial_admin", Vector2i(5, 5), &"step_pyramid",
+			[{&"cut_stone": 250, &"beams": 80, &"mortar": 120}, {&"polished_stone": 200, &"linen_cloth": 80, &"bronze_ingot": 100}, {&"gold_bar": 80, &"precious_goods": 40, &"tech_treatise": 30}],
+			PackedStringArray(["Fondations sacrées", "Colonnade hypostyle", "Sanctuaire doré", "Grand Temple de Rê achevé"])),
+		_make_endgame_monument(&"royal_palace", "Palais royal de Memphis", &"great_pyramid_tech", Vector2i(5, 5), &"great_pyramid",
+			[{&"fired_brick": 350, &"planks": 150, &"mortar": 150}, {&"polished_stone": 300, &"linen_cloth": 120, &"copper_tools": 60}, {&"gold_bar": 150, &"precious_goods": 80, &"tech_treatise": 60}],
+			PackedStringArray(["Enceinte royale", "Salles d'audience", "Jardins impériaux", "Palais royal achevé"])),
 	]
 	for b in bdefs:
 		if reg.get_building(b.id) == null:
 			reg.register_building(b)
+
+
+static func _make_endgame_monument(
+	id: StringName,
+	display_name: String,
+	req_tech: StringName,
+	fp: Vector2i,
+	fallback_visual: StringName,
+	tiers: Array[Dictionary],
+	names: PackedStringArray
+) -> BuildingData:
+	var b := BuildingData.new()
+	b.id = id
+	b.display_name = display_name
+	b.short_label = display_name
+	b.tooltip = "Grand projet monumental (%d×%d, %d étapes). Mobilise plusieurs filières industrielles et permet de poursuivre votre empire après la Grande Pyramide." % [fp.x, fp.y, tiers.size()]
+	b.category = BuildingData.Category.MONUMENT
+	b.placement_mode = BuildingData.PlacementMode.OPEN_SAND
+	b.required_tech_id = req_tech
+	b.footprint = fp
+	b.buildable_directly = true
+	b.max_count = 0
+	b.build_time = 0.0
+	b.visual_style = fallback_visual
+	b.tier_requirements = tiers
+	b.tier_names = names
+	var acc: Dictionary = {}
+	for t in tiers:
+		for k in t:
+			acc[StringName(k)] = 1
+	b.accepted_items = acc
+	return b
 
 
 static func _make_trading_post() -> BuildingData:
