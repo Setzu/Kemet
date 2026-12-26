@@ -425,7 +425,67 @@ func _get_deposit_visual_scale(cell: Vector2i) -> float:
 	return lerpf(0.28, 1.0, sqrt(clampf(ratio, 0.0, 1.0)))
 
 
+const ROCK_SHEETS := {
+	DataRegistry.ITEM_LIMESTONE: preload("res://assets/tiles/rocks_limestone.png"),
+	DataRegistry.ITEM_COPPER_ORE: preload("res://assets/tiles/rocks_copper_ore.png"),
+	DataRegistry.ITEM_TIN_ORE: preload("res://assets/tiles/rocks_tin_ore.png"),
+	DataRegistry.ITEM_GOLD_ORE: preload("res://assets/tiles/rocks_gold_ore.png"),
+}
+
+
+func _draw_rock_piece(sheet: Texture2D, piece: int, center: Vector2, size: Vector2, angle: float, tint: Color = Color.WHITE) -> void:
+	var half := sheet.get_size() * 0.5
+	var source := Rect2(Vector2(piece % 2, piece >> 1) * half, half).grow(-1.0)
+	draw_set_transform(center, angle)
+	draw_texture_rect_region(sheet, Rect2(-size * 0.5, size), source, tint)
+
+
+func _draw_rock_cluster(sheet: Texture2D, scales: Dictionary[Vector2i, float]) -> void:
+	var ts := float(WorldGrid.TILE_SIZE)
+	# Lay down each shared seam once, behind the larger outcrops.
+	for cell in scales:
+		var center := (Vector2(cell) + Vector2.ONE * 0.5) * ts
+		for dir in [Vector2i.RIGHT, Vector2i.DOWN]:
+			var other: Vector2i = cell + dir
+			if not scales.has(other):
+				continue
+			var axis := Vector2(dir)
+			var strength := minf(scales[cell], scales[other])
+			if strength < 0.62:
+				continue
+			var seam := center + axis * ts * 0.5
+			var tilt := float(hash(other) % 31 - 15) * 0.01
+			_draw_rock_piece(sheet, 2, seam, Vector2(1.02, 1.24) * ts * strength, axis.angle() + tilt, Color(0.82, 0.79, 0.76))
+
+	for cell in scales:
+		var center := (Vector2(cell) + Vector2.ONE * 0.5) * ts
+		var inward := Vector2.ZERO
+		var density := 0.0
+		for dir in WorldGrid.CARDINAL_DIRS:
+			var weight: float = scales.get(cell + dir, 0.0)
+			inward += Vector2(dir) * weight
+			density += weight
+		# Anchor variation to world coordinates, independent of camera and frame.
+		var h := hash(cell)
+		var offset := Vector2((h >> 4) & 255, (h >> 12) & 255) / 255.0 - Vector2.ONE * 0.5
+		var size := ts * scales[cell] * (1.01 + density * 0.135 + float(h & 15) * 0.012)
+		center += ts * scales[cell] * (inward * 0.135 + offset * 0.21)
+		var angle := float((h >> 20) & 255) * TAU / 256.0
+		var piece := (h >> 28) & 3
+		var extent := Vector2(size, size * 0.92)
+		_draw_rock_piece(sheet, piece, center + SHADOW_DIR * size * 0.045, extent * 1.035, angle, SHADOW_COLOR)
+		_draw_rock_piece(sheet, piece, center, extent, angle)
+	draw_set_transform(Vector2.ZERO, 0.0)
+
+
 func _draw_painted_deposit_tiles(item_id: StringName) -> bool:
+	if ROCK_SHEETS.has(item_id):
+		var scales: Dictionary[Vector2i, float] = {}
+		for cell in simulation.grid.get_deposits_in_rect(_vis_bounds.grow(2)):
+			if simulation.grid.deposits[cell] == item_id and _is_cell_revealed_for_draw(cell):
+				scales[cell] = _get_deposit_visual_scale(cell)
+		_draw_rock_cluster(ROCK_SHEETS[item_id], scales)
+		return true
 	var variants: Array[Texture2D] = []
 	var is_clay := (item_id == DataRegistry.ITEM_CLAY)
 	var is_reed := (item_id == DataRegistry.ITEM_PAPYRUS_REED)

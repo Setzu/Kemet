@@ -2628,6 +2628,12 @@ func _build_help_modal(root: Control) -> void:
 
 func _get_card_illustration(icon_kind: StringName) -> Texture2D:
 	match icon_kind:
+		&"select":
+			return preload("res://assets/icons/tools/select.png")
+		&"clear":
+			return preload("res://assets/icons/tools/clear.png")
+		&"erase":
+			return preload("res://assets/icons/tools/erase.png")
 		&"road":
 			var t := AssetLibrary.get_tile_texture(&"road_dirt")
 			if t != null:
@@ -2885,14 +2891,6 @@ func _make_tool_icon(icon_kind: StringName, size: int) -> ImageTexture:
 					img.set_pixel(center + offset, center + int(radius) + i, Color(0.98, 0.84, 0.42))
 					img.set_pixel(center - int(radius) - i, center + offset, Color(0.98, 0.84, 0.42))
 					img.set_pixel(center + int(radius) + i, center + offset, Color(0.98, 0.84, 0.42))
-		&"select":
-			for y in range(2, size - 2):
-				for x in range(3, size - 3):
-					var rx := x - 4
-					var ry := y - 2
-					if rx >= 0 and ry >= 0 and rx <= ry and (ry < size - 6 or rx <= 4):
-						var edge := (rx == 0 or rx == ry or ry == size - 7)
-						img.set_pixel(x, y, Color(0.42, 0.30, 0.12) if edge else Color(0.98, 0.88, 0.52))
 		&"road":
 			for y in range(size):
 				for x in range(size):
@@ -3043,21 +3041,6 @@ func _make_tool_icon(icon_kind: StringName, size: int) -> ImageTexture:
 						img.set_pixel(x, y, Color(0.96, 0.92, 0.80))
 					else:
 						img.set_pixel(x, y, Color(0.76, 0.62, 0.41))
-		&"clear":
-			# Golden clearing hoe / mattock with foliage accent.
-			for y in range(2, size - 2):
-				for x in range(2, size - 2):
-					if absi((x - 2) - (size - 3 - y)) <= 1 and x >= 3 and y >= 4:
-						img.set_pixel(x, y, Color(0.68, 0.48, 0.24))
-					elif y >= 3 and y <= 6 and x >= 4 and x <= size - 4 and (x + y <= size + 2):
-						img.set_pixel(x, y, Color(0.96, 0.80, 0.30))
-					elif x >= size - 6 and y >= size - 6 and (x + y >= size * 2 - 9):
-						img.set_pixel(x, y, Color(0.46, 0.78, 0.34))
-		&"erase":
-			for y in range(4, size - 4):
-				for x in range(4, size - 4):
-					if absi(x - y) <= 2 or absi((size - 1 - x) - y) <= 2:
-						img.set_pixel(x, y, Color(0.94, 0.34, 0.26))
 
 	var tex := ImageTexture.create_from_image(img)
 	_icon_cache[cache_key] = tex

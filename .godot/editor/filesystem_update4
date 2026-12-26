@@ -1,0 +1,10 @@
+res://scripts/core/settings_manager.gd
+res://scripts/data/industrial_expansion.gd
+res://scripts/data/item_data.gd
+res://scripts/ui/hud_controller.gd
+res://scripts/view/asset_library.gd
+res://scripts/main.gd
+res://tests/run_tests.gd
+res://scripts/ui/tech_tree_card.gd
+res://scripts/ui/tech_tree_panel.gd
+res://scripts/view/world_renderer.gd
