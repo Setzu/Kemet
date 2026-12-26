@@ -56,6 +56,7 @@
 | 4 | Expansion des chaînes industrielles | Phase 1, 2 | **Terminée** | 48 ressources, 46 bâtiments, `RecipeData` (14 recettes alternatives & coproduits sans blocage) sur 6 filières industrielles |
 | 5 | Refonte de la progression technologique | Phase 4 | **Terminée** | 39 technologies réparties sur 4 Ères et 8 branches interconnectées + validateur automatique de graphe DAG sans cycle |
 | 5b | Refonte UI, Illustrations & Interfaces Phases 2–4 | Phase 5 | **Terminée** | Barre supérieure à favoris, Inventaire global 8 catégories, Dock scrollable + recherche, 53 PNG dédiés, UI entrepôts/routes/recettes/graphiques/diagnostics/8 calques, validé 720p/1080p/1440p à 100 ressources & 100 bâtiments |
+| 5c | Refonte de la disposition de l'arbre technologique | Phase 5 | **Terminée** | Algorithme DAG vertical à largeur bornée (3–4 col.), cartes compactes `226×90`, routage orthogonal sans traversée, mise en évidence prérequis/dépendants, zoom/pan/ajuster, panneau détails repliable, validé visuellement et testé jusqu'à 150 technologies |
 | 6 | Transport fluvial et navigation sur le Nil | Phase 2, 4, 5 | Planifiée | Ports, chantiers navals, bateaux, lignes fluviales, chaînes multimodales |
 | 7 | Agriculture, irrigation et crues du Nil | Phase 4, 5 | Planifiée | Fertilité des sols, canaux/bassins/chadoufs, cycle saisonnier des crues |
 | 8 | Construction automatisée et plans | Phase 2, 5 | Planifiée | Blueprints, rotation, bibliothèque persistante, bureaux de construction, actions de masse |

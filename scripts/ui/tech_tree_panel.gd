@@ -2,8 +2,9 @@ class_name TechTreePanel
 extends PanelContainer
 
 ## Full-screen Civilization VI-inspired vertical Tech Tree ("Maison de Vie").
-## Dynamically computes DAG layout, era banners, non-overlapping orthogonal
-## dependency lines, drag/wheel vertical scrolling, and a rich detail sidebar.
+## Uses a bounded-width hierarchical DAG layout (3-4 columns adaptive to viewport),
+## branch-affinity + barycenter ordering, non-crossing corridor-based orthogonal
+## edge routing, true zoom/pan/fit-width navigation, and a collapsible detail sidebar.
 
 signal close_requested()
 signal research_requested(tech_id: StringName)
@@ -23,14 +24,30 @@ const ERA_SHORT_LABELS: Dictionary = {
 	4: "Ère IV",
 }
 
-const CANVAS_MIN_WIDTH: float = 820.0
-const SIDE_GUTTER_X: float = 72.0
-const ERA_BANNER_HEIGHT: float = 54.0
-const ERA_TOP_GAP: float = 28.0
-const ERA_AFTER_BANNER_GAP: float = 22.0
-const ROW_GAP_Y: float = 56.0
-const COL_GAP_X: float = 42.0
-const BOTTOM_PADDING: float = 48.0
+# Branch affinity normalized in [0.0, 1.0] so related branches cluster vertically!
+const BRANCH_AFFINITY: Dictionary = {
+	&"agriculture": 0.05,
+	&"construction": 0.22,
+	&"craft": 0.36,
+	&"metallurgy": 0.50,
+	&"logistics": 0.65,
+	&"navigation": 0.78,
+	&"exploration": 0.88,
+	&"administration": 0.96,
+	&"general": 0.50,
+}
+
+const SIDE_GUTTER_X: float = 36.0
+const ERA_BANNER_HEIGHT: float = 36.0
+const ERA_TOP_GAP: float = 20.0
+const ERA_AFTER_BANNER_GAP: float = 14.0
+const ROW_GAP_Y: float = 34.0
+const COL_GAP_X: float = 24.0
+const BOTTOM_PADDING: float = 36.0
+
+const MIN_ZOOM: float = 0.55
+const MAX_ZOOM: float = 1.35
+const ZOOM_STEP: float = 0.10
 
 var _simulation: SimulationEngine = null
 var _registry: DataRegistry = null
@@ -38,13 +55,18 @@ var _item_icon_fn: Callable = Callable()
 
 var _progress_summary_lbl: Label
 var _era_jump_buttons: Dictionary = {} # int -> Button
+var _zoom_label: Button
 var _recenter_btn: Button
+var _toggle_detail_btn: Button
 var _scroll: ScrollContainer
+var _zoom_holder: Control # Scaled outer wrapper so ScrollContainer tracks zoomed bounds cleanly
 var _canvas: Control
 var _lines_layer: _TechTreeLinesLayer
 var _cards: Dictionary = {} # StringName -> TechTreeCard
 
-# Right-hand detail inspector
+# Collapsible right-hand detail inspector
+var _detail_panel: PanelContainer
+var _detail_collapsed: bool = false
 var _detail_icon_rect: TextureRect
 var _detail_title_lbl: Label
 var _detail_era_lbl: Label
@@ -58,25 +80,28 @@ var _detail_auto_btn: Button
 var _detail_action_btn: Button
 var _detail_status_hint: Label
 
-# Layout cache (rebuilt only when registry/techs change, never per-frame)
+# Layout cache (rebuilt on bind / column count change)
 var _layout_built: bool = false
-var _card_rects: Dictionary = {} # StringName -> Rect2
+var _layout_cols: int = 4
+var _card_rects: Dictionary = {} # StringName -> Rect2 (unscaled canvas coordinates)
 var _era_banner_rects: Dictionary = {} # int -> Rect2
 var _edges: Array[Dictionary] = [] # { from, to, points: PackedVector2Array }
-var _canvas_size: Vector2 = Vector2(860.0, 1600.0)
+var _canvas_size: Vector2 = Vector2(960.0, 1200.0)
+var _zoom: float = 1.0
 
 var _selected_tech_id: StringName = &""
 var _hovered_tech_id: StringName = &""
 var _saved_scroll_y: int = -1
 var _is_dragging_scroll: bool = false
-var _drag_start_y: float = 0.0
-var _drag_start_scroll: int = 0
+var _drag_start_pos: Vector2 = Vector2.ZERO
+var _drag_start_scroll: Vector2i = Vector2i.ZERO
 var _scroll_tween: Tween = null
 
 
 func _init() -> void:
 	theme_type_variation = &"LapisModal"
 	_build_shell()
+	resized.connect(_on_panel_resized)
 
 
 func bind(sim: SimulationEngine, registry: DataRegistry, item_icon_fn: Callable) -> void:
@@ -91,18 +116,17 @@ func bind(sim: SimulationEngine, registry: DataRegistry, item_icon_fn: Callable)
 func on_opened() -> void:
 	if _simulation == null or _registry == null:
 		return
-	if not _layout_built:
+	var desired_cols := _compute_target_columns()
+	if not _layout_built or desired_cols != _layout_cols:
 		_rebuild_layout()
 	refresh()
 
-	# Pick default selection if none yet
 	if _selected_tech_id == &"" or not _cards.has(_selected_tech_id):
 		_selected_tech_id = _pick_focus_tech_id()
 		_refresh_details_panel()
 		_update_highlights()
 
-	# Restore last scroll position or center on active research on first open
-	call_deferred("_apply_open_scroll")
+	call_deferred("_apply_open_view")
 
 
 func on_closed() -> void:
@@ -112,15 +136,66 @@ func on_closed() -> void:
 	_hovered_tech_id = &""
 
 
-func _apply_open_scroll() -> void:
+func _on_panel_resized() -> void:
+	if _detail_panel != null and not _detail_collapsed:
+		var target_dw := 268.0 if size.x < 1400.0 else 296.0
+		_detail_panel.custom_minimum_size.x = target_dw
+	if not visible or _registry == null:
+		return
+	var desired_cols := _compute_target_columns()
+	if desired_cols != _layout_cols:
+		_rebuild_layout()
+		refresh()
+		if _canvas_size.x * _zoom > _get_tree_viewport_width():
+			fit_to_width()
+		else:
+			_apply_zoom(_zoom)
+	else:
+		_apply_zoom(_zoom)
+
+
+func _compute_target_columns() -> int:
+	var avail_w := _get_tree_viewport_width()
+	var card_w := TechTreeCard.CARD_SIZE.x
+	var need_4 := 4.0 * card_w + 3.0 * COL_GAP_X + SIDE_GUTTER_X * 2.0
+	if avail_w >= need_4 - 36.0:
+		return 4
+	return 3
+
+
+func _get_tree_viewport_width() -> float:
+	var panel_w := size.x if size.x > 200.0 else 1180.0
+	var detail_w := 0.0 if _detail_collapsed else (268.0 if panel_w < 1400.0 else 296.0)
+	var est_w := maxf(480.0, panel_w - detail_w - 48.0)
+	if _scroll != null and _scroll.size.x > 120.0:
+		return minf(_scroll.size.x, est_w + 16.0) if not _detail_collapsed else maxf(_scroll.size.x, est_w - 16.0)
+	return est_w
+
+
+func _apply_open_view() -> void:
 	if _scroll == null:
 		return
+	fit_to_width()
 	if _saved_scroll_y >= 0:
 		_scroll.scroll_vertical = _saved_scroll_y
 	else:
-		var focus_id := _pick_focus_tech_id()
-		if focus_id != &"":
-			scroll_to_tech(focus_id, false)
+		# Show an overview of the player's current era instead of zooming into one card
+		var current_era := _pick_current_era()
+		scroll_to_era(current_era, false)
+
+
+func _pick_current_era() -> int:
+	if _simulation == null or _registry == null:
+		return 1
+	if _simulation.active_research_id != &"":
+		var t := _registry.get_tech(_simulation.active_research_id)
+		if t != null:
+			return t.era
+	for era in [1, 2, 3, 4]:
+		for tid in _registry.get_tech_ids_for_era(era):
+			if not _simulation.is_tech_unlocked(tid):
+				return era
+	return 4
 
 
 func _pick_focus_tech_id() -> StringName:
@@ -135,10 +210,50 @@ func _pick_focus_tech_id() -> StringName:
 	return all_ids[0] if not all_ids.is_empty() else &""
 
 
+func set_zoom(new_zoom: float) -> void:
+	_apply_zoom(clampf(new_zoom, MIN_ZOOM, MAX_ZOOM))
+
+
+func reset_zoom() -> void:
+	set_zoom(1.0)
+
+
+func fit_to_width() -> void:
+	var avail_w := maxf(320.0, _get_tree_viewport_width() - 18.0)
+	if _canvas_size.x <= 1.0:
+		return
+	var fitted := clampf(avail_w / _canvas_size.x, MIN_ZOOM, 1.05)
+	_apply_zoom(fitted)
+
+
+func _apply_zoom(z: float) -> void:
+	_zoom = clampf(z, MIN_ZOOM, MAX_ZOOM)
+	if _canvas != null:
+		_canvas.scale = Vector2(_zoom, _zoom)
+	if _zoom_holder != null:
+		var scaled_sz := _canvas_size * _zoom
+		var min_w := maxf(scaled_sz.x, _get_tree_viewport_width() - 16.0)
+		_zoom_holder.custom_minimum_size = Vector2(min_w, scaled_sz.y)
+		# Center canvas horizontally inside scroll viewport when narrower than viewport!
+		if _canvas != null:
+			_canvas.position.x = maxf(0.0, (min_w - scaled_sz.x) * 0.5)
+	if _zoom_label != null:
+		_zoom_label.text = "%d%%" % int(round(_zoom * 100.0))
+
+
+func set_detail_collapsed(collapsed: bool) -> void:
+	_detail_collapsed = collapsed
+	if _detail_panel != null:
+		_detail_panel.visible = not collapsed
+	if _toggle_detail_btn != null:
+		_toggle_detail_btn.text = "◀ Détails" if collapsed else "Détails ▶"
+	call_deferred("_on_panel_resized")
+
+
 func scroll_to_era(era: int, animate: bool = true) -> void:
 	if not _era_banner_rects.has(era) or _scroll == null:
 		return
-	var target_y := int(maxf(0.0, (_era_banner_rects[era] as Rect2).position.y - 14.0))
+	var target_y := int(maxf(0.0, (_era_banner_rects[era] as Rect2).position.y * _zoom - 10.0))
 	_scroll_to_y(target_y, animate)
 
 
@@ -147,33 +262,46 @@ func scroll_to_tech(tid: StringName, animate: bool = true) -> void:
 		return
 	var r: Rect2 = _card_rects[tid]
 	var view_h := maxf(240.0, _scroll.size.y)
-	var target_y := int(maxf(0.0, r.get_center().y - view_h * 0.42))
+	var target_y := int(maxf(0.0, r.get_center().y * _zoom - view_h * 0.40))
 	_scroll_to_y(target_y, animate)
 
 
 func _scroll_to_y(target_y: int, animate: bool) -> void:
 	if _scroll == null:
 		return
-	var max_y := maxi(0, int(_canvas_size.y - _scroll.size.y))
+	var max_y := maxi(0, int(_canvas_size.y * _zoom - _scroll.size.y))
 	var clamped := clampi(target_y, 0, max_y)
 	if _scroll_tween != null and _scroll_tween.is_valid():
 		_scroll_tween.kill()
 	if animate and is_inside_tree():
 		_scroll_tween = create_tween()
-		_scroll_tween.tween_property(_scroll, "scroll_vertical", clamped, 0.30).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_scroll_tween.tween_property(_scroll, "scroll_vertical", clamped, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	else:
 		_scroll.scroll_vertical = clamped
 	_saved_scroll_y = clamped
 
 
+func get_layout_metrics() -> Dictionary:
+	return {
+		"columns": _layout_cols,
+		"canvas_size": _canvas_size,
+		"zoom": _zoom,
+		"card_count": _cards.size(),
+		"edge_count": _edges.size(),
+		"card_rects": _card_rects,
+		"edges": _edges,
+		"era_banners": _era_banner_rects,
+	}
+
+
 func _build_shell() -> void:
 	var root_v := VBoxContainer.new()
-	root_v.add_theme_constant_override("separation", 10)
+	root_v.add_theme_constant_override("separation", 8)
 	add_child(root_v)
 
 	# --- Top Header Bar ---
 	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 10)
+	hdr.add_theme_constant_override("separation", 8)
 	root_v.add_child(hdr)
 
 	var title_v := VBoxContainer.new()
@@ -183,29 +311,33 @@ func _build_shell() -> void:
 
 	var title_lbl := Label.new()
 	title_lbl.text = "Maison de Vie — Arbre des Savoirs"
+	title_lbl.clip_text = true
+	title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title_lbl.add_theme_font_override("font", KemetTheme.get_title_font())
-	title_lbl.add_theme_font_size_override("font_size", 19)
+	title_lbl.add_theme_font_size_override("font_size", 16)
 	title_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
 	title_v.add_child(title_lbl)
 
 	_progress_summary_lbl = Label.new()
-	_progress_summary_lbl.text = "0 / 16 technologies maîtrisées"
+	_progress_summary_lbl.text = "0 technologies maîtrisées"
+	_progress_summary_lbl.clip_text = true
+	_progress_summary_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_progress_summary_lbl.add_theme_font_size_override("font_size", 11)
 	_progress_summary_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
 	title_v.add_child(_progress_summary_lbl)
 
-	# Era quick-jump shortcuts (scroll smoothly to era banner, NOT tabs!)
+	# Era quick-jump buttons
 	var jump_box := HBoxContainer.new()
 	jump_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	jump_box.add_theme_constant_override("separation", 5)
+	jump_box.add_theme_constant_override("separation", 4)
 	hdr.add_child(jump_box)
 
 	for era_idx in range(1, 5):
 		var btn := Button.new()
 		btn.text = str(ERA_SHORT_LABELS.get(era_idx, "Ère %d" % era_idx))
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size = Vector2(68, 28)
-		btn.add_theme_font_size_override("font_size", 11)
+		btn.custom_minimum_size = Vector2(58, 26)
+		btn.add_theme_font_size_override("font_size", 10)
 		btn.tooltip_text = "Aller à : %s" % str(ERA_FULL_TITLES.get(era_idx, ""))
 		var cap_era := era_idx
 		btn.pressed.connect(func() -> void:
@@ -214,12 +346,56 @@ func _build_shell() -> void:
 		jump_box.add_child(btn)
 		_era_jump_buttons[era_idx] = btn
 
+	# Zoom controls: - | 100% | + | Ajuster
+	var zoom_box := HBoxContainer.new()
+	zoom_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	zoom_box.add_theme_constant_override("separation", 3)
+	hdr.add_child(zoom_box)
+
+	var z_out := Button.new()
+	z_out.text = "−"
+	z_out.tooltip_text = "Zoom arrière (Ctrl + Molette)"
+	z_out.focus_mode = Control.FOCUS_NONE
+	z_out.custom_minimum_size = Vector2(26, 26)
+	z_out.pressed.connect(func() -> void:
+		set_zoom(_zoom - ZOOM_STEP)
+	)
+	zoom_box.add_child(z_out)
+
+	var z_reset := Button.new()
+	z_reset.text = "100%"
+	z_reset.tooltip_text = "Réinitialiser le zoom à 100 %"
+	z_reset.focus_mode = Control.FOCUS_NONE
+	z_reset.custom_minimum_size = Vector2(48, 26)
+	z_reset.add_theme_font_size_override("font_size", 10)
+	z_reset.pressed.connect(reset_zoom)
+	zoom_box.add_child(z_reset)
+	_zoom_label = z_reset
+
+	var z_in := Button.new()
+	z_in.text = "+"
+	z_in.tooltip_text = "Zoom avant (Ctrl + Molette)"
+	z_in.focus_mode = Control.FOCUS_NONE
+	z_in.custom_minimum_size = Vector2(26, 26)
+	z_in.pressed.connect(func() -> void:
+		set_zoom(_zoom + ZOOM_STEP)
+	)
+	zoom_box.add_child(z_in)
+
+	var z_fit := Button.new()
+	z_fit.text = "⇔ Ajuster"
+	z_fit.tooltip_text = "Ajuster l'arbre à la largeur disponible"
+	z_fit.focus_mode = Control.FOCUS_NONE
+	z_fit.custom_minimum_size = Vector2(72, 26)
+	z_fit.add_theme_font_size_override("font_size", 10)
+	z_fit.pressed.connect(fit_to_width)
+	zoom_box.add_child(z_fit)
+
 	_recenter_btn = Button.new()
-	_recenter_btn.text = "⌖ Recherche"
+	_recenter_btn.text = "⌖"
 	_recenter_btn.focus_mode = Control.FOCUS_NONE
-	_recenter_btn.custom_minimum_size = Vector2(106, 28)
-	_recenter_btn.add_theme_font_size_override("font_size", 11)
-	_recenter_btn.tooltip_text = "Recentrer l'arbre sur la recherche en cours (ou prochaine disponible)"
+	_recenter_btn.custom_minimum_size = Vector2(28, 26)
+	_recenter_btn.tooltip_text = "Centrer sur la recherche en cours"
 	_recenter_btn.pressed.connect(func() -> void:
 		var fid := _pick_focus_tech_id()
 		if fid != &"":
@@ -228,10 +404,21 @@ func _build_shell() -> void:
 	)
 	hdr.add_child(_recenter_btn)
 
+	_toggle_detail_btn = Button.new()
+	_toggle_detail_btn.text = "Détails ▶"
+	_toggle_detail_btn.focus_mode = Control.FOCUS_NONE
+	_toggle_detail_btn.custom_minimum_size = Vector2(74, 26)
+	_toggle_detail_btn.add_theme_font_size_override("font_size", 10)
+	_toggle_detail_btn.tooltip_text = "Replier / déplier le panneau de détails"
+	_toggle_detail_btn.pressed.connect(func() -> void:
+		set_detail_collapsed(not _detail_collapsed)
+	)
+	hdr.add_child(_toggle_detail_btn)
+
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.custom_minimum_size = Vector2(32, 32)
+	close_btn.custom_minimum_size = Vector2(28, 28)
 	close_btn.pressed.connect(func() -> void:
 		close_requested.emit()
 	)
@@ -243,17 +430,16 @@ func _build_shell() -> void:
 	div.color = Color(KemetTheme.GOLD_BASE.r, KemetTheme.GOLD_BASE.g, KemetTheme.GOLD_BASE.b, 0.55)
 	root_v.add_child(div)
 
-	# --- Main Content: Scrollable Vertical Tree (Left) + Detail Inspector (Right) ---
+	# --- Main Content: Scrollable Vertical Tree (Left) + Collapsible Detail Sidebar (Right) ---
 	var body_h := HBoxContainer.new()
 	body_h.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_h.add_theme_constant_override("separation", 12)
+	body_h.add_theme_constant_override("separation", 10)
 	root_v.add_child(body_h)
 
-	# Tree viewport frame
 	var tree_frame := PanelContainer.new()
 	tree_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tree_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tree_frame.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.032, 0.086, 0.142, 0.98), KemetTheme.GOLD_DIM, 12, 1, 2, 2, 0))
+	tree_frame.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.032, 0.086, 0.142, 0.98), KemetTheme.GOLD_DIM, 10, 1, 2, 2, 0))
 	body_h.add_child(tree_frame)
 
 	_scroll = ScrollContainer.new()
@@ -264,28 +450,33 @@ func _build_shell() -> void:
 	_scroll.follow_focus = false
 	tree_frame.add_child(_scroll)
 
+	_zoom_holder = Control.new()
+	_zoom_holder.custom_minimum_size = _canvas_size
+	_zoom_holder.mouse_filter = Control.MOUSE_FILTER_PASS
+	_scroll.add_child(_zoom_holder)
+
 	_canvas = Control.new()
 	_canvas.custom_minimum_size = _canvas_size
-	_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_canvas.size = _canvas_size
 	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
 	_canvas.gui_input.connect(_on_canvas_gui_input)
-	_scroll.add_child(_canvas)
+	_zoom_holder.add_child(_canvas)
 
 	_lines_layer = _TechTreeLinesLayer.new()
 	_lines_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_lines_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_canvas.add_child(_lines_layer)
 
-	# Right Details Sidebar (316px fixed)
-	var detail_panel := PanelContainer.new()
-	detail_panel.custom_minimum_size = Vector2(316, 0)
-	detail_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	detail_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.LAPIS_DEEP, KemetTheme.GOLD_BASE, 12, 2, 14, 12, 8, Vector2(0, 3)))
-	body_h.add_child(detail_panel)
+	# Right Details Sidebar (compact 268-296px, collapsible!)
+	_detail_panel = PanelContainer.new()
+	_detail_panel.custom_minimum_size = Vector2(276, 0)
+	_detail_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_detail_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.LAPIS_DEEP, KemetTheme.GOLD_BASE, 10, 2, 12, 10, 6, Vector2(0, 3)))
+	body_h.add_child(_detail_panel)
 
 	var d_outer := VBoxContainer.new()
-	d_outer.add_theme_constant_override("separation", 8)
-	detail_panel.add_child(d_outer)
+	d_outer.add_theme_constant_override("separation", 7)
+	_detail_panel.add_child(d_outer)
 
 	var d_scroll := ScrollContainer.new()
 	d_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -294,20 +485,19 @@ func _build_shell() -> void:
 
 	var d_body := VBoxContainer.new()
 	d_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	d_body.add_theme_constant_override("separation", 9)
+	d_body.add_theme_constant_override("separation", 8)
 	d_scroll.add_child(d_body)
 
-	# Large framed tech art in detail sidebar
 	var art_center := CenterContainer.new()
 	d_body.add_child(art_center)
 
 	var art_frame := PanelContainer.new()
-	art_frame.custom_minimum_size = Vector2(118, 118)
-	art_frame.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.04, 0.09, 0.15, 1.0), KemetTheme.GOLD_BRIGHT, 12, 2, 4, 4, 8, Vector2(0, 3)))
+	art_frame.custom_minimum_size = Vector2(96, 96)
+	art_frame.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.04, 0.09, 0.15, 1.0), KemetTheme.GOLD_BRIGHT, 10, 2, 3, 3, 6, Vector2(0, 2)))
 	art_center.add_child(art_frame)
 
 	_detail_icon_rect = TextureRect.new()
-	_detail_icon_rect.custom_minimum_size = Vector2(108, 108)
+	_detail_icon_rect.custom_minimum_size = Vector2(88, 88)
 	_detail_icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_detail_icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	art_frame.add_child(_detail_icon_rect)
@@ -316,7 +506,7 @@ func _build_shell() -> void:
 	_detail_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_detail_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_title_lbl.add_theme_font_override("font", KemetTheme.get_title_font())
-	_detail_title_lbl.add_theme_font_size_override("font_size", 17)
+	_detail_title_lbl.add_theme_font_size_override("font_size", 15)
 	_detail_title_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
 	d_body.add_child(_detail_title_lbl)
 
@@ -328,7 +518,7 @@ func _build_shell() -> void:
 
 	_detail_desc_lbl = Label.new()
 	_detail_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail_desc_lbl.add_theme_font_size_override("font_size", 12)
+	_detail_desc_lbl.add_theme_font_size_override("font_size", 11)
 	_detail_desc_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
 	d_body.add_child(_detail_desc_lbl)
 
@@ -349,21 +539,20 @@ func _build_shell() -> void:
 
 	_detail_progress_bar = ProgressBar.new()
 	_detail_progress_bar.show_percentage = false
-	_detail_progress_bar.custom_minimum_size = Vector2(0, 10)
+	_detail_progress_bar.custom_minimum_size = Vector2(0, 9)
 	_detail_progress_bar.max_value = 100.0
 	var pbg := StyleBoxFlat.new()
 	pbg.bg_color = Color(0.03, 0.08, 0.14, 0.95)
-	pbg.set_corner_radius_all(5)
+	pbg.set_corner_radius_all(4)
 	_detail_progress_bar.add_theme_stylebox_override("background", pbg)
 	d_body.add_child(_detail_progress_bar)
 
 	_detail_progress_lbl = Label.new()
 	_detail_progress_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_detail_progress_lbl.add_theme_font_size_override("font_size", 11)
+	_detail_progress_lbl.add_theme_font_size_override("font_size", 10)
 	_detail_progress_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
 	d_body.add_child(_detail_progress_lbl)
 
-	# Pinned footer action buttons in detail sidebar
 	var foot_div := ColorRect.new()
 	foot_div.custom_minimum_size = Vector2(0, 1)
 	foot_div.color = Color(KemetTheme.GOLD_BASE.r, KemetTheme.GOLD_BASE.g, KemetTheme.GOLD_BASE.b, 0.45)
@@ -379,7 +568,7 @@ func _build_shell() -> void:
 	_detail_action_btn = Button.new()
 	_detail_action_btn.text = "Rechercher"
 	_detail_action_btn.focus_mode = Control.FOCUS_NONE
-	_detail_action_btn.custom_minimum_size = Vector2(0, 36)
+	_detail_action_btn.custom_minimum_size = Vector2(0, 34)
 	_detail_action_btn.pressed.connect(func() -> void:
 		if _selected_tech_id != &"":
 			research_requested.emit(_selected_tech_id)
@@ -389,7 +578,7 @@ func _build_shell() -> void:
 	_detail_auto_btn = Button.new()
 	_detail_auto_btn.text = "✦ Activer la recherche auto"
 	_detail_auto_btn.focus_mode = Control.FOCUS_NONE
-	_detail_auto_btn.custom_minimum_size = Vector2(0, 32)
+	_detail_auto_btn.custom_minimum_size = Vector2(0, 30)
 	_detail_auto_btn.tooltip_text = "Verse automatiquement les ressources disponibles dans cette technologie."
 	_detail_auto_btn.pressed.connect(func() -> void:
 		if _selected_tech_id == &"" or _simulation == null:
@@ -417,7 +606,9 @@ func _make_small_divider(label_fr: String) -> Control:
 	return h
 
 
-# --- DYNAMIC DAG LAYOUT & ORTHOGONAL NON-OVERLAPPING EDGE ROUTING ---
+# ==============================================================================
+# BOUNDED-WIDTH HIERARCHICAL DAG LAYOUT (3-4 COLUMNS, ZERO HORIZONTAL OVERFLOW)
+# ==============================================================================
 
 func _rebuild_layout() -> void:
 	if _registry == null:
@@ -430,9 +621,26 @@ func _rebuild_layout() -> void:
 	_era_banner_rects.clear()
 	_edges.clear()
 
-	# 1. Group techs by era (supports arbitrary eras & future techs automatically).
+	_layout_cols = _compute_target_columns()
+	var card_w := TechTreeCard.CARD_SIZE.x
+	var card_h := TechTreeCard.CARD_SIZE.y
+	var content_w := float(_layout_cols) * card_w + float(_layout_cols - 1) * COL_GAP_X
+	var canvas_w := content_w + SIDE_GUTTER_X * 2.0
+
+	# Precompute fixed column X positions and obstacle-free vertical routing corridors!
+	var col_x: Array[float] = []
+	for ci in range(_layout_cols):
+		col_x.append(SIDE_GUTTER_X + float(ci) * (card_w + COL_GAP_X))
+
+	var vert_corridors: Array[float] = [SIDE_GUTTER_X * 0.5]
+	for ci in range(_layout_cols - 1):
+		vert_corridors.append(col_x[ci] + card_w + COL_GAP_X * 0.5)
+	vert_corridors.append(canvas_w - SIDE_GUTTER_X * 0.5)
+
+	# 1. Group techs by Era and build children adjacency map
 	var eras_map: Dictionary = {} # int -> Array[TechData]
 	var tech_by_id: Dictionary = {} # StringName -> TechData
+	var children_map: Dictionary = {} # StringName -> Array[StringName]
 	for tid in _registry.get_all_tech_ids():
 		var t := _registry.get_tech(tid)
 		if t == null:
@@ -441,21 +649,39 @@ func _rebuild_layout() -> void:
 		if not eras_map.has(t.era):
 			eras_map[t.era] = []
 		(eras_map[t.era] as Array).append(t)
+		for pid in t.prerequisites:
+			if not children_map.has(pid):
+				children_map[pid] = [tid]
+			else:
+				(children_map[pid] as Array).append(tid)
 
 	var sorted_eras: Array[int] = []
 	for e in eras_map.keys():
 		sorted_eras.append(int(e))
 	sorted_eras.sort()
 
-	# 2. Compute intra-era topological depth (row) and max columns per row.
-	var era_rows: Dictionary = {} # int -> Array[Array[TechData]]
-	var max_cols_global := 2
+	# 2. Place each Era top-to-bottom with bounded-width Sugiyama layering!
+	var cursor_y := 14.0
+	var placed_center_x: Dictionary = {} # StringName -> float
+	var node_row_index: Dictionary = {} # StringName -> int
+	var row_top_y: Array[float] = []
+	var row_bottom_y: Array[float] = []
+	var global_row := 0
+
 	for era in sorted_eras:
+		if cursor_y > 16.0:
+			cursor_y += ERA_TOP_GAP
+		_era_banner_rects[era] = Rect2(
+			Vector2(SIDE_GUTTER_X, cursor_y),
+			Vector2(content_w, ERA_BANNER_HEIGHT)
+		)
+		cursor_y += ERA_BANNER_HEIGHT + ERA_AFTER_BANNER_GAP
+
 		var techs: Array = eras_map[era]
+		# Exact topological depth within this era (respecting all real prerequisites!)
 		var depth_map: Dictionary = {}
 		for t in techs:
 			depth_map[t.id] = 0
-		# Relax intra-era dependencies to compute exact topological depth.
 		for _iter in range(techs.size()):
 			var changed := false
 			for t in techs:
@@ -471,59 +697,85 @@ func _rebuild_layout() -> void:
 				break
 
 		var max_d := 0
-		for d_val in depth_map.values():
-			max_d = maxi(max_d, int(d_val))
+		for dv in depth_map.values():
+			max_d = maxi(max_d, int(dv))
 
-		var rows: Array = []
+		var topo_layers: Array = []
 		for _r in range(max_d + 1):
-			rows.append([])
+			topo_layers.append([])
 		for t in techs:
-			(rows[int(depth_map[t.id])] as Array).append(t)
-		for row_arr in rows:
-			max_cols_global = maxi(max_cols_global, (row_arr as Array).size())
-		era_rows[era] = rows
+			(topo_layers[int(depth_map[t.id])] as Array).append(t)
 
-	# 3. Compute canvas width wide enough for all branches + clean outer routing gutters.
-	var card_w := TechTreeCard.CARD_SIZE.x
-	var card_h := TechTreeCard.CARD_SIZE.y
-	var content_w := float(max_cols_global) * card_w + float(maxi(0, max_cols_global - 1)) * COL_GAP_X
-	var canvas_w := maxf(CANVAS_MIN_WIDTH, content_w + SIDE_GUTTER_X * 2.0)
+		# Wrap any layer wider than _layout_cols into balanced sub-rows
+		# (prioritizing nodes with intra-era children into the lower sub-row closest to their children!)
+		var visual_rows: Array = []
+		for l_idx in range(topo_layers.size()):
+			var layer_nodes: Array = topo_layers[l_idx]
+			if layer_nodes.is_empty():
+				continue
+			if layer_nodes.size() <= _layout_cols:
+				visual_rows.append(layer_nodes)
+			else:
+				# Partition into nodes without intra-era children (upper sub-rows) and nodes with intra-era children (bottom sub-row)
+				var leaves: Array = []
+				var parents: Array = []
+				for t in layer_nodes:
+					var has_intra_child := false
+					for cid in children_map.get(t.id, []):
+						if depth_map.has(cid):
+							has_intra_child = true
+							break
+					if has_intra_child:
+						parents.append(t)
+					else:
+						leaves.append(t)
 
-	# 4. Place Era banners & Cards top-to-bottom with barycenter X ordering to minimize crossings!
-	var cursor_y := 18.0
-	var placed_center_x: Dictionary = {} # StringName -> float
-	var node_row_index: Dictionary = {} # StringName -> int (global monotonic row index)
-	var global_row_counter := 0
+				var ordered_all: Array = []
+				ordered_all.append_array(leaves)
+				ordered_all.append_array(parents)
 
-	for era in sorted_eras:
-		if cursor_y > 20.0:
-			cursor_y += ERA_TOP_GAP
-		_era_banner_rects[era] = Rect2(Vector2(SIDE_GUTTER_X - 4.0, cursor_y), Vector2(canvas_w - (SIDE_GUTTER_X - 4.0) * 2.0, ERA_BANNER_HEIGHT))
-		cursor_y += ERA_BANNER_HEIGHT + ERA_AFTER_BANNER_GAP
+				var n := ordered_all.size()
+				var num_sub := int(ceil(float(n) / float(_layout_cols)))
+				var base_sz := n / num_sub
+				var extra := n % num_sub
+				var offset := 0
+				for s in range(num_sub):
+					var take := base_sz + (1 if s < extra else 0)
+					var sub: Array = []
+					for k in range(take):
+						sub.append(ordered_all[offset + k])
+					offset += take
+					visual_rows.append(sub)
 
-		var rows: Array = era_rows[era]
-		for r_idx in range(rows.size()):
-			var row_techs: Array = rows[r_idx]
-			# Sort by barycenter X of already-placed prerequisites (tie-break by order_index)
+		# Place each visual row onto the strict _layout_cols column grid using barycenter + branch affinity!
+		for r_idx in range(visual_rows.size()):
+			var row_techs: Array = visual_rows[r_idx]
+			var ideal_x_map: Dictionary = {}
+			for t in row_techs:
+				ideal_x_map[t.id] = _compute_ideal_x(t, placed_center_x, col_x, card_w)
+
 			row_techs.sort_custom(func(a: TechData, b: TechData) -> bool:
-				var xa := _barycenter_x(a, placed_center_x, canvas_w * 0.5)
-				var xb := _barycenter_x(b, placed_center_x, canvas_w * 0.5)
+				var xa := float(ideal_x_map[a.id])
+				var xb := float(ideal_x_map[b.id])
 				if absf(xa - xb) > 1.0:
 					return xa < xb
 				return a.order_index < b.order_index
 			)
 
-			var count := row_techs.size()
-			var row_total_w := float(count) * card_w + float(maxi(0, count - 1)) * COL_GAP_X
-			var start_x := (canvas_w - row_total_w) * 0.5
+			# Assign each tech in this row to a distinct grid column [0 .. _layout_cols-1] closest to its ideal_x
+			var assigned_cols := _assign_row_columns(row_techs, ideal_x_map, col_x, card_w)
 
-			for c_idx in range(count):
-				var t: TechData = row_techs[c_idx]
-				var pos := Vector2(start_x + float(c_idx) * (card_w + COL_GAP_X), cursor_y)
+			row_top_y.append(cursor_y)
+			row_bottom_y.append(cursor_y + card_h)
+
+			for i in range(row_techs.size()):
+				var t: TechData = row_techs[i]
+				var ci: int = assigned_cols[i]
+				var pos := Vector2(col_x[ci], cursor_y)
 				var rect := Rect2(pos, Vector2(card_w, card_h))
 				_card_rects[t.id] = rect
 				placed_center_x[t.id] = rect.get_center().x
-				node_row_index[t.id] = global_row_counter
+				node_row_index[t.id] = global_row
 
 				var card := TechTreeCard.new(t.id)
 				card.position = pos
@@ -535,71 +787,137 @@ func _rebuild_layout() -> void:
 				_cards[t.id] = card
 
 			cursor_y += card_h
-			if r_idx < rows.size() - 1:
+			if r_idx < visual_rows.size() - 1:
 				cursor_y += ROW_GAP_Y
-			global_row_counter += 1
+			global_row += 1
 
 	_canvas_size = Vector2(canvas_w, cursor_y + BOTTOM_PADDING)
 	_canvas.custom_minimum_size = _canvas_size
+	_canvas.size = _canvas_size
 	_lines_layer.custom_minimum_size = _canvas_size
 
-	# 5. Route all dependency connections cleanly WITHOUT cutting through any card!
-	_route_all_edges(tech_by_id, node_row_index, canvas_w)
-	_lines_layer.set_geometry(_era_banner_rects, _edges, _card_rects)
+	# 3. Route all edges strictly along obstacle-free horizontal & vertical corridors!
+	_route_all_edges_corridors(tech_by_id, node_row_index, row_top_y, row_bottom_y, vert_corridors)
+	_lines_layer.set_geometry(_era_banner_rects, _edges, _card_rects, children_map)
 	_layout_built = true
+	_apply_zoom(_zoom)
 
 
-func _barycenter_x(tech: TechData, placed_x: Dictionary, fallback_x: float) -> float:
+func _compute_ideal_x(tech: TechData, placed_x: Dictionary, col_x: Array[float], card_w: float) -> float:
 	var sum := 0.0
 	var cnt := 0
 	for pid in tech.prerequisites:
 		if placed_x.has(pid):
 			sum += float(placed_x[pid])
 			cnt += 1
-	return (sum / float(cnt)) if cnt > 0 else fallback_x
+	var min_cx := col_x[0] + card_w * 0.5
+	var max_cx := col_x[col_x.size() - 1] + card_w * 0.5
+	var aff := float(BRANCH_AFFINITY.get(tech.branch, 0.5))
+	var branch_x := lerpf(min_cx, max_cx, aff)
+	if cnt > 0:
+		# 80% prerequisite barycenter (short edges!) + 20% branch affinity (visual grouping)
+		return (sum / float(cnt)) * 0.80 + branch_x * 0.20
+	return branch_x
 
 
-func _route_all_edges(tech_by_id: Dictionary, node_row_index: Dictionary, canvas_w: float) -> void:
+func _assign_row_columns(row_techs: Array, ideal_x_map: Dictionary, col_x: Array[float], card_w: float) -> Array[int]:
+	var n := row_techs.size()
+	var m := col_x.size()
+	var assigned: Array[int] = []
+	if n >= m:
+		for i in range(n):
+			assigned.append(mini(i, m - 1))
+		return assigned
+
+	# Place each sorted tech in its closest available column while preserving left-to-right order!
+	var prev_col := -1
+	for i in range(n):
+		var t: TechData = row_techs[i]
+		var ix := float(ideal_x_map[t.id])
+		var min_c := prev_col + 1
+		var max_c := m - (n - i)
+		var best_c := min_c
+		var best_d := INF
+		for c in range(min_c, max_c + 1):
+			var cx := col_x[c] + card_w * 0.5
+			var d := absf(cx - ix)
+			if d < best_d:
+				best_d = d
+				best_c = c
+		assigned.append(best_c)
+		prev_col = best_c
+	return assigned
+
+
+func _route_all_edges_corridors(
+	tech_by_id: Dictionary,
+	node_row_index: Dictionary,
+	row_top_y: Array[float],
+	row_bottom_y: Array[float],
+	vert_corridors: Array[float]
+) -> void:
 	_edges.clear()
-	var left_lane := 0
-	var right_lane := 0
-
-	# Collect incoming counts per target so multi-prereq arrows spread slightly across the top edge.
-	var incoming_list: Dictionary = {} # to_id -> Array[StringName]
+	var incoming_list: Dictionary = {}
+	var outgoing_list: Dictionary = {}
 	for tid in tech_by_id:
 		var t: TechData = tech_by_id[tid]
 		var plist: Array[StringName] = []
 		for pid in t.prerequisites:
 			if _card_rects.has(pid):
 				plist.append(pid)
+				if not outgoing_list.has(pid):
+					outgoing_list[pid] = [tid]
+				else:
+					(outgoing_list[pid] as Array).append(tid)
 		plist.sort_custom(func(a: StringName, b: StringName) -> bool:
 			return (_card_rects[a] as Rect2).get_center().x < (_card_rects[b] as Rect2).get_center().x
 		)
 		incoming_list[tid] = plist
 
+	for pid in outgoing_list:
+		(outgoing_list[pid] as Array).sort_custom(func(a: StringName, b: StringName) -> bool:
+			return (_card_rects[a] as Rect2).get_center().x < (_card_rects[b] as Rect2).get_center().x
+		)
+
+	var corridor_usage: Dictionary = {} # int corridor_idx -> int count (for slight lane stagger)
+	var row_gap_usage: Dictionary = {} # int row_idx -> int count
+
 	for tid in tech_by_id:
-		var t: TechData = tech_by_id[tid]
 		if not _card_rects.has(tid):
 			continue
 		var dst_rect: Rect2 = _card_rects[tid]
+		var dst_row := int(node_row_index.get(tid, 0))
 		var plist: Array = incoming_list.get(tid, [])
 		var n_in := plist.size()
 
 		for p_i in range(n_in):
 			var pid: StringName = plist[p_i]
 			var src_rect: Rect2 = _card_rects[pid]
-			var src_pt := Vector2(src_rect.get_center().x, src_rect.end.y)
-			var dst_offset_x := 0.0
+			var src_row := int(node_row_index.get(pid, 0))
+
+			var olist: Array = outgoing_list.get(pid, [])
+			var o_idx := olist.find(tid)
+			var src_off_x := 0.0
+			if olist.size() > 1 and o_idx >= 0:
+				src_off_x = (float(o_idx) - float(olist.size() - 1) * 0.5) * 18.0
+			var dst_off_x := 0.0
 			if n_in > 1:
-				dst_offset_x = (float(p_i) - float(n_in - 1) * 0.5) * 34.0
-			var dst_pt := Vector2(dst_rect.get_center().x + dst_offset_x, dst_rect.position.y)
+				dst_off_x = (float(p_i) - float(n_in - 1) * 0.5) * 20.0
 
-			var row_span := int(node_row_index.get(tid, 0)) - int(node_row_index.get(pid, 0))
+			var src_pt := Vector2(src_rect.get_center().x + src_off_x, src_rect.end.y)
+			var dst_pt := Vector2(dst_rect.get_center().x + dst_off_x, dst_rect.position.y)
+
 			var pts := PackedVector2Array()
+			var row_span := dst_row - src_row
 
-			if row_span <= 1 and not _segment_hits_any_card(src_pt, dst_pt, pid, tid):
-				# Clean Civilization VI orthogonal step between adjacent rows!
-				var mid_y := (src_pt.y + dst_pt.y) * 0.5
+			if row_span == 1:
+				# Adjacent row: guaranteed clean orthogonal elbow inside the horizontal gap between src_row and dst_row!
+				var gap_top := row_bottom_y[src_row]
+				var gap_bot := row_top_y[dst_row]
+				var u := int(row_gap_usage.get(src_row, 0))
+				row_gap_usage[src_row] = u + 1
+				var stagger := float((u % 5) - 2) * 3.0
+				var mid_y := clampf((gap_top + gap_bot) * 0.5 + stagger, gap_top + 6.0, gap_bot - 6.0)
 				if absf(src_pt.x - dst_pt.x) < 2.0:
 					pts.append(src_pt)
 					pts.append(dst_pt)
@@ -609,22 +927,26 @@ func _route_all_edges(tech_by_id: Dictionary, node_row_index: Dictionary, canvas
 					pts.append(Vector2(dst_pt.x, mid_y))
 					pts.append(dst_pt)
 			else:
-				# Long-range / cross-era connection: route cleanly via left or right outer margin channel!
+				# Multi-row or cross-era edge: route down the NEAREST inter-column vertical corridor (ZERO card crossings!)
 				var avg_x := (src_pt.x + dst_pt.x) * 0.5
-				var use_left := avg_x < canvas_w * 0.5
-				var gutter_x: float
-				if use_left:
-					gutter_x = 18.0 + float(left_lane % 4) * 11.0
-					left_lane += 1
-				else:
-					gutter_x = canvas_w - 18.0 - float(right_lane % 4) * 11.0
-					right_lane += 1
-				var exit_y := src_pt.y + 18.0
-				var enter_y := dst_pt.y - 18.0
+				var best_ci := 0
+				var best_d := INF
+				for ci in range(vert_corridors.size()):
+					var d := absf(vert_corridors[ci] - avg_x)
+					if d < best_d:
+						best_d = d
+						best_ci = ci
+				var cu := int(corridor_usage.get(best_ci, 0))
+				corridor_usage[best_ci] = cu + 1
+				var lane_shift := float((cu % 5) - 2) * 3.2
+				var vx := vert_corridors[best_ci] + lane_shift
+
+				var exit_y := src_rect.end.y + 10.0 + float(cu % 3) * 3.0
+				var enter_y := dst_rect.position.y - 10.0 - float(p_i % 3) * 3.0
 				pts.append(src_pt)
 				pts.append(Vector2(src_pt.x, exit_y))
-				pts.append(Vector2(gutter_x, exit_y))
-				pts.append(Vector2(gutter_x, enter_y))
+				pts.append(Vector2(vx, exit_y))
+				pts.append(Vector2(vx, enter_y))
 				pts.append(Vector2(dst_pt.x, enter_y))
 				pts.append(dst_pt)
 
@@ -635,21 +957,9 @@ func _route_all_edges(tech_by_id: Dictionary, node_row_index: Dictionary, canvas
 			})
 
 
-func _segment_hits_any_card(src_pt: Vector2, dst_pt: Vector2, ignore_a: StringName, ignore_b: StringName) -> bool:
-	var mid_y := (src_pt.y + dst_pt.y) * 0.5
-	var min_x := minf(src_pt.x, dst_pt.x)
-	var max_x := maxf(src_pt.x, dst_pt.x)
-	var h_rect := Rect2(Vector2(min_x, mid_y - 4.0), Vector2(maxf(4.0, max_x - min_x), 8.0))
-	for cid in _card_rects:
-		if cid == ignore_a or cid == ignore_b:
-			continue
-		var r: Rect2 = (_card_rects[cid] as Rect2).grow(6.0)
-		if r.intersects(h_rect):
-			return true
-	return false
-
-
-# --- REFRESH & STATE SYNCHRONIZATION ---
+# ==============================================================================
+# REFRESH & STATE SYNCHRONIZATION
+# ==============================================================================
 
 func refresh() -> void:
 	if _simulation == null or _registry == null:
@@ -659,21 +969,18 @@ func refresh() -> void:
 
 	var total_techs := _registry.get_all_tech_ids().size()
 	var unlocked_total := _simulation.get_unlocked_tech_count()
-	_progress_summary_lbl.text = "%d / %d technologies maîtrisées  •  Molette ou cliquer-glisser pour parcourir" % [unlocked_total, total_techs]
+	_progress_summary_lbl.text = "%d / %d maîtrisées • Ctrl+Molette : zoom • Glisser : déplacer" % [unlocked_total, total_techs]
 
-	# Update era quick-jump button badges
 	for era_idx in _era_jump_buttons:
 		var btn: Button = _era_jump_buttons[era_idx]
 		var era_ids := _registry.get_tech_ids_for_era(era_idx)
 		var era_done := _simulation.get_era_unlocked_count(era_idx)
 		btn.text = "%s (%d/%d)" % [str(ERA_SHORT_LABELS.get(era_idx, "Ère %d" % era_idx)), era_done, era_ids.size()]
 
-	# Update every card
 	for tid in _cards:
 		var card: TechTreeCard = _cards[tid]
 		card.update_from_simulation(_simulation, _registry, _item_icon_fn)
 
-	# Update era banner stats & connection states
 	_lines_layer.update_states(_simulation, _registry, _hovered_tech_id, _selected_tech_id)
 	_update_highlights()
 	_refresh_details_panel()
@@ -682,16 +989,20 @@ func refresh() -> void:
 func _update_highlights() -> void:
 	var focus_id := _hovered_tech_id if _hovered_tech_id != &"" else _selected_tech_id
 	var prereq_set: Dictionary = {}
+	var dep_set: Dictionary = {}
 	if focus_id != &"" and _registry != null:
 		_collect_prereq_ancestors(focus_id, prereq_set)
+		_collect_dependents(focus_id, dep_set)
 
 	for tid in _cards:
 		var card: TechTreeCard = _cards[tid]
-		if tid == _selected_tech_id:
+		if tid == _selected_tech_id or tid == _hovered_tech_id:
 			card.set_highlight_mode(TechTreeCard.HighlightMode.SELECTED)
 		elif prereq_set.has(tid):
 			card.set_highlight_mode(TechTreeCard.HighlightMode.PREREQ)
-		elif _hovered_tech_id != &"" and tid != _hovered_tech_id:
+		elif dep_set.has(tid):
+			card.set_highlight_mode(TechTreeCard.HighlightMode.DEPENDENT)
+		elif _hovered_tech_id != &"":
 			card.set_highlight_mode(TechTreeCard.HighlightMode.DIMMED)
 		else:
 			card.set_highlight_mode(TechTreeCard.HighlightMode.NORMAL)
@@ -707,6 +1018,14 @@ func _collect_prereq_ancestors(tid: StringName, out_set: Dictionary) -> void:
 			_collect_prereq_ancestors(pid, out_set)
 
 
+func _collect_dependents(tid: StringName, out_set: Dictionary) -> void:
+	for other_id in _registry.get_all_tech_ids():
+		var ot := _registry.get_tech(other_id)
+		if ot != null and ot.prerequisites.has(tid) and not out_set.has(other_id):
+			out_set[other_id] = true
+			_collect_dependents(other_id, out_set)
+
+
 func _refresh_details_panel() -> void:
 	if _simulation == null or _registry == null:
 		return
@@ -718,13 +1037,17 @@ func _refresh_details_panel() -> void:
 
 	var tex := AssetLibrary.get_tech_icon(tech.id)
 	if tex == null:
-		tex = AssetLibrary.get_resource_icon(DataRegistry.ITEM_PAPYRUS_SCROLL)
+		if not tech.unlocks_buildings.is_empty():
+			tex = AssetLibrary.get_building_sprite(tech.unlocks_buildings[0])
+		elif not tech.unlocks_monuments.is_empty():
+			tex = AssetLibrary.get_building_sprite(tech.unlocks_monuments[0])
+		if tex == null:
+			tex = AssetLibrary.get_resource_icon(DataRegistry.ITEM_PAPYRUS_SCROLL)
 	_detail_icon_rect.texture = tex
 	_detail_title_lbl.text = tech.display_name
 	_detail_era_lbl.text = str(ERA_FULL_TITLES.get(tech.era, "Ère %d" % tech.era))
 	_detail_desc_lbl.text = tech.description
 
-	# Prerequisites list (clickable chips!)
 	for c in _detail_prereqs_vbox.get_children():
 		c.queue_free()
 	if tech.prerequisites.is_empty():
@@ -740,7 +1063,7 @@ func _refresh_details_panel() -> void:
 			btn.text = "%s %s" % ["✓" if done else "⊘", _registry.get_tech_display_name(pid)]
 			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			btn.focus_mode = Control.FOCUS_NONE
-			btn.custom_minimum_size = Vector2(0, 26)
+			btn.custom_minimum_size = Vector2(0, 24)
 			btn.add_theme_font_size_override("font_size", 11)
 			btn.add_theme_color_override("font_color", Color(0.46, 0.92, 0.62) if done else Color(0.95, 0.72, 0.45))
 			var cap_pid := pid
@@ -750,7 +1073,6 @@ func _refresh_details_panel() -> void:
 			)
 			_detail_prereqs_vbox.add_child(btn)
 
-	# Unlocks list with real icons/sprites
 	for c in _detail_unlocks_vbox.get_children():
 		c.queue_free()
 	for bid in tech.unlocks_buildings:
@@ -768,7 +1090,7 @@ func _refresh_details_panel() -> void:
 			_add_unlock_row(AssetLibrary.get_building_sprite(mid), "Monument : %s" % m.display_name)
 	for dep_id in tech.reveals_deposit_hints:
 		var item_d := _registry.get_item(dep_id)
-		var it_tex: Texture2D = _item_icon_fn.call(item_d, 18) if _item_icon_fn.is_valid() else null
+		var it_tex: Texture2D = _item_icon_fn.call(item_d, 18) if _item_icon_fn.is_valid() else AssetLibrary.get_resource_icon(dep_id)
 		_add_unlock_row(it_tex, "Boussole : repère les gisements (%s)" % _registry.get_item_display_name(dep_id))
 	if tech.unlocks_carts:
 		_add_unlock_row(null, "Transport : Charrettes (4 unités / trajet)")
@@ -787,7 +1109,6 @@ func _refresh_details_panel() -> void:
 	if tech.ration_bonus_upgrade > 0.0:
 		_add_unlock_row(null, "Bonus : Buff Pain & Bière porté à +75 %")
 
-	# Costs & Stock breakdown
 	for c in _detail_costs_vbox.get_children():
 		c.queue_free()
 	var unlocked := _simulation.is_tech_unlocked(tech.id)
@@ -806,6 +1127,8 @@ func _refresh_details_panel() -> void:
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		if _item_icon_fn.is_valid():
 			ic.texture = _item_icon_fn.call(item_data, 18)
+		else:
+			ic.texture = AssetLibrary.get_resource_icon(item_id)
 		row.add_child(ic)
 
 		var lbl := Label.new()
@@ -818,7 +1141,7 @@ func _refresh_details_panel() -> void:
 
 		if not met:
 			var st_lbl := Label.new()
-			st_lbl.text = "(%d dispo)" % stock_qty
+			st_lbl.text = "(%d)" % stock_qty
 			st_lbl.add_theme_font_size_override("font_size", 10)
 			st_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT if stock_qty > 0 else Color(0.86, 0.52, 0.46))
 			row.add_child(st_lbl)
@@ -827,12 +1150,11 @@ func _refresh_details_panel() -> void:
 	var ratio := _simulation.get_tech_progress_ratio(tech.id)
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Color(0.32, 0.84, 0.56) if unlocked else (KemetTheme.TURQUOISE if _simulation.active_research_id == tech.id else KemetTheme.GOLD_BRIGHT)
-	fill.set_corner_radius_all(5)
+	fill.set_corner_radius_all(4)
 	_detail_progress_bar.add_theme_stylebox_override("fill", fill)
 	_detail_progress_bar.value = 100.0 if unlocked else ratio * 100.0
 	_detail_progress_lbl.text = "Maîtrisée (100 %)" if unlocked else "Progression : %d %%" % int(round(ratio * 100.0))
 
-	# Action buttons state
 	var prereqs_ok := _simulation.are_tech_prerequisites_met(tech.id)
 	var is_auto := (_simulation.active_research_id == tech.id)
 	var check := _simulation.can_contribute_to_tech(tech.id)
@@ -881,7 +1203,7 @@ func _add_unlock_row(icon_tex: Texture2D, text_fr: String) -> void:
 	if icon_tex != null:
 		var tr := TextureRect.new()
 		tr.texture = icon_tex
-		tr.custom_minimum_size = Vector2(20, 20)
+		tr.custom_minimum_size = Vector2(18, 18)
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		h.add_child(tr)
@@ -930,11 +1252,16 @@ func _on_card_unhovered(tid: StringName) -> void:
 func _on_canvas_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if mb.ctrl_pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			var delta_z := ZOOM_STEP if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -ZOOM_STEP
+			set_zoom(_zoom + delta_z)
+			_canvas.accept_event()
+			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_is_dragging_scroll = true
-				_drag_start_y = get_global_mouse_position().y
-				_drag_start_scroll = _scroll.scroll_vertical
+				_drag_start_pos = get_global_mouse_position()
+				_drag_start_scroll = Vector2i(_scroll.scroll_horizontal, _scroll.scroll_vertical)
 				_canvas.mouse_default_cursor_shape = Control.CURSOR_DRAG
 			else:
 				_is_dragging_scroll = false
@@ -944,26 +1271,29 @@ func _on_canvas_gui_input(event: InputEvent) -> void:
 			_is_dragging_scroll = false
 			_canvas.mouse_default_cursor_shape = Control.CURSOR_ARROW
 			return
-		var dy := get_global_mouse_position().y - _drag_start_y
-		_scroll.scroll_vertical = maxi(0, _drag_start_scroll - int(round(dy)))
+		var delta := get_global_mouse_position() - _drag_start_pos
+		_scroll.scroll_horizontal = maxi(0, _drag_start_scroll.x - int(round(delta.x)))
+		_scroll.scroll_vertical = maxi(0, _drag_start_scroll.y - int(round(delta.y)))
 		_saved_scroll_y = _scroll.scroll_vertical
 
 
-# --- INTERNAL CUSTOM-DRAWN LAYER FOR ERA BANNERS & DEPENDENCY CONNECTIONS ---
+# --- INTERNAL CUSTOM-DRAWN LAYER FOR ERA BANNERS & NON-CROSSING ORTHOGONAL EDGES ---
 
 class _TechTreeLinesLayer extends Control:
 	var _era_banners: Dictionary = {} # int -> Rect2
 	var _edges: Array[Dictionary] = []
 	var _card_rects: Dictionary = {} # StringName -> Rect2
+	var _children_map: Dictionary = {} # StringName -> Array[StringName]
 	var _sim: SimulationEngine = null
 	var _reg: DataRegistry = null
 	var _hovered_id: StringName = &""
 	var _selected_id: StringName = &""
 
-	func set_geometry(era_banners: Dictionary, edges: Array[Dictionary], card_rects: Dictionary) -> void:
+	func set_geometry(era_banners: Dictionary, edges: Array[Dictionary], card_rects: Dictionary, children_map: Dictionary = {}) -> void:
 		_era_banners = era_banners
 		_edges = edges
 		_card_rects = card_rects
+		_children_map = children_map
 		queue_redraw()
 
 	func update_states(sim: SimulationEngine, reg: DataRegistry, hovered_id: StringName, selected_id: StringName) -> void:
@@ -975,8 +1305,7 @@ class _TechTreeLinesLayer extends Control:
 
 	func _draw() -> void:
 		var sz := size
-		# Subtle background architectural grid
-		var grid_col := Color(0.14, 0.28, 0.42, 0.14)
+		var grid_col := Color(0.14, 0.28, 0.42, 0.12)
 		var step := 48.0
 		var x := step
 		while x < sz.x:
@@ -987,19 +1316,23 @@ class _TechTreeLinesLayer extends Control:
 			draw_line(Vector2(0.0, y), Vector2(sz.x, y), grid_col, 1.0)
 			y += step
 
-		# Compute highlighted ancestor edge set for hover or selection
 		var focus_id := _hovered_id if _hovered_id != &"" else _selected_id
-		var highlighted_nodes: Dictionary = {}
+		var ancestor_nodes: Dictionary = {}
+		var dependent_nodes: Dictionary = {}
 		if focus_id != &"" and _reg != null:
-			highlighted_nodes[focus_id] = true
-			_mark_ancestors(focus_id, highlighted_nodes)
+			ancestor_nodes[focus_id] = true
+			dependent_nodes[focus_id] = true
+			_mark_ancestors(focus_id, ancestor_nodes)
+			_mark_dependents(focus_id, dependent_nodes)
 
-		# 1. Draw non-highlighted edges first, then highlighted edges on top!
+		# Pass 0: Dimmed / unrelated edges; Pass 1: Highlighted prerequisite & dependent edges on top!
 		for pass_idx in range(2):
 			for edge in _edges:
 				var from_id: StringName = edge["from"]
 				var to_id: StringName = edge["to"]
-				var is_hl := (focus_id != &"" and highlighted_nodes.has(from_id) and highlighted_nodes.has(to_id))
+				var is_prereq_edge := (focus_id != &"" and ancestor_nodes.has(from_id) and ancestor_nodes.has(to_id))
+				var is_dep_edge := (focus_id != &"" and dependent_nodes.has(from_id) and dependent_nodes.has(to_id))
+				var is_hl := is_prereq_edge or is_dep_edge
 				if (pass_idx == 0 and is_hl) or (pass_idx == 1 and not is_hl):
 					continue
 				var pts: PackedVector2Array = edge["points"]
@@ -1011,44 +1344,45 @@ class _TechTreeLinesLayer extends Control:
 				var to_avail := _sim != null and _sim.are_tech_prerequisites_met(to_id)
 
 				var col: Color
-				var width := 2.4
-				if is_hl:
-					col = KemetTheme.TURQUOISE if not to_done else KemetTheme.GOLD_BRIGHT
-					width = 3.6
-				elif from_done and to_done:
-					col = Color(0.42, 0.88, 0.60, 0.92)
+				var width := 2.0
+				if is_prereq_edge:
+					col = KemetTheme.TURQUOISE if not to_done else Color(0.42, 0.92, 0.64)
+					width = 3.2
+				elif is_dep_edge:
+					col = KemetTheme.GOLD_BRIGHT
 					width = 3.0
+				elif from_done and to_done:
+					col = Color(0.42, 0.88, 0.60, 0.85)
+					width = 2.4
 				elif from_done and to_avail:
 					col = KemetTheme.GOLD_BRIGHT
-					width = 2.8
+					width = 2.2
 				elif from_done:
-					col = Color(KemetTheme.GOLD_BASE.r, KemetTheme.GOLD_BASE.g, KemetTheme.GOLD_BASE.b, 0.82)
-					width = 2.4
-				else:
-					col = Color(0.32, 0.45, 0.58, 0.52)
+					col = Color(KemetTheme.GOLD_BASE.r, KemetTheme.GOLD_BASE.g, KemetTheme.GOLD_BASE.b, 0.72)
 					width = 2.0
+				else:
+					col = Color(0.32, 0.45, 0.58, 0.44)
+					width = 1.6
 
+				# Strongly attenuate unrelated connections when hovering or selecting a tech!
 				if focus_id != &"" and not is_hl:
-					col.a *= 0.42
+					col.a *= 0.20
 
-				# Soft outer glow pass for highlighted or unlocked lines
-				if is_hl or (from_done and to_done):
-					var glow_col := Color(col.r, col.g, col.b, col.a * 0.28)
-					draw_polyline(pts, glow_col, width + 5.0, true)
+				if is_hl:
+					var glow_col := Color(col.r, col.g, col.b, col.a * 0.18)
+					draw_polyline(pts, glow_col, width + 3.0, true)
 
 				draw_polyline(pts, col, width, true)
-
-				# Start port dot & End arrowhead
-				draw_circle(pts[0], 3.5 if is_hl else 2.8, col)
+				draw_circle(pts[0], 3.0 if is_hl else 2.2, col)
 				var tip := pts[pts.size() - 1]
 				var arrow := PackedVector2Array([
 					tip,
-					tip + Vector2(-5.5, -8.5),
-					tip + Vector2(5.5, -8.5),
+					tip + Vector2(-4.5, -7.0),
+					tip + Vector2(4.5, -7.0),
 				])
 				draw_colored_polygon(arrow, col)
 
-		# 2. Draw Era Horizontal Banners on top of grid (clear of cards)
+		# Era Horizontal Banners
 		var title_font := KemetTheme.get_title_font()
 		var body_font := KemetTheme.get_body_font()
 		for era_idx in _era_banners:
@@ -1057,25 +1391,21 @@ class _TechTreeLinesLayer extends Control:
 			var era_done := _sim.get_era_unlocked_count(int(era_idx)) if _sim != null else 0
 			var all_done := (era_ids.size() > 0 and era_done >= era_ids.size())
 
-			var bg_col := Color(0.06, 0.21, 0.22, 0.92) if all_done else Color(0.065, 0.165, 0.265, 0.94)
+			var bg_col := Color(0.06, 0.21, 0.22, 0.94) if all_done else Color(0.065, 0.165, 0.265, 0.96)
 			var border_col := Color(0.36, 0.84, 0.58, 0.90) if all_done else KemetTheme.GOLD_BASE
 			draw_rect(r, bg_col, true)
 			draw_rect(r, border_col, false, 1.5)
-			# Ornamental top & bottom gold accent lines
-			draw_line(Vector2(r.position.x + 12.0, r.position.y + 4.0), Vector2(r.end.x - 12.0, r.position.y + 4.0), Color(border_col.r, border_col.g, border_col.b, 0.35), 1.0)
-			draw_line(Vector2(r.position.x + 12.0, r.end.y - 4.0), Vector2(r.end.x - 12.0, r.end.y - 4.0), Color(border_col.r, border_col.g, border_col.b, 0.35), 1.0)
 
-			# Left & right diamond jewels
 			var cy := r.get_center().y
-			_draw_diamond(Vector2(r.position.x + 18.0, cy), 5.0, border_col)
-			_draw_diamond(Vector2(r.end.x - 18.0, cy), 5.0, border_col)
+			_draw_diamond(Vector2(r.position.x + 14.0, cy), 4.0, border_col)
+			_draw_diamond(Vector2(r.end.x - 14.0, cy), 4.0, border_col)
 
 			var era_title := str(TechTreePanel.ERA_FULL_TITLES.get(int(era_idx), "Ère %d" % int(era_idx)))
-			draw_string(title_font, Vector2(r.position.x + 34.0, cy + 6.0), era_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, KemetTheme.GOLD_BRIGHT if not all_done else Color(0.55, 0.95, 0.70))
+			draw_string(title_font, Vector2(r.position.x + 28.0, cy + 5.0), era_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, KemetTheme.GOLD_BRIGHT if not all_done else Color(0.55, 0.95, 0.70))
 
 			var prog_txt := "%d / %d maîtrisées" % [era_done, era_ids.size()]
 			var prog_col := Color(0.46, 0.92, 0.64) if all_done else KemetTheme.TEXT_ON_LAPIS_MUTED
-			draw_string(body_font, Vector2(r.end.x - 180.0, cy + 5.0), prog_txt, HORIZONTAL_ALIGNMENT_RIGHT, 146.0, 12, prog_col)
+			draw_string(body_font, Vector2(r.end.x - 165.0, cy + 4.0), prog_txt, HORIZONTAL_ALIGNMENT_RIGHT, 138.0, 11, prog_col)
 
 	func _draw_diamond(center: Vector2, rad: float, col: Color) -> void:
 		var pts := PackedVector2Array([
@@ -1094,3 +1424,9 @@ class _TechTreeLinesLayer extends Control:
 			if not out_set.has(pid):
 				out_set[pid] = true
 				_mark_ancestors(pid, out_set)
+
+	func _mark_dependents(tid: StringName, out_set: Dictionary) -> void:
+		for cid in _children_map.get(tid, []):
+			if not out_set.has(cid):
+				out_set[cid] = true
+				_mark_dependents(cid, out_set)

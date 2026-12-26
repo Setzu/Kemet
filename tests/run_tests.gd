@@ -204,6 +204,7 @@ func _run_all_tests() -> void:
 	await test_ux_dock_categories_alerts_inspector_actions_and_help()
 	await test_minimap_layers_navigation_and_reset()
 	await test_ui_resolutions_100_resources_100_buildings_and_assets()
+	await test_tech_tree_dag_layout_scaling_and_zoom()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -1249,6 +1250,151 @@ func test_ui_resolutions_100_resources_100_buildings_and_assets() -> void:
 	main_node.select_building(wh.id)
 	await process_frame
 	_assert(hud._insp_logistics_section != null and hud._insp_logistics_section.visible, "Inspector must display Logistics/Warehouse configuration section")
+
+	main_node.queue_free()
+
+
+func _segment_intersects_rect_interior(a: Vector2, b: Vector2, rect: Rect2) -> bool:
+	# Shrink rect slightly so touching an edge boundary is not counted as cutting through
+	var inner := rect.grow(-2.0)
+	if inner.size.x <= 0.0 or inner.size.y <= 0.0:
+		return false
+	if absf(a.x - b.x) < 0.5:
+		# Vertical segment
+		var x := (a.x + b.x) * 0.5
+		if x <= inner.position.x or x >= inner.end.x:
+			return false
+		var y0 := minf(a.y, b.y)
+		var y1 := maxf(a.y, b.y)
+		return y1 > inner.position.y and y0 < inner.end.y
+	if absf(a.y - b.y) < 0.5:
+		# Horizontal segment
+		var y := (a.y + b.y) * 0.5
+		if y <= inner.position.y or y >= inner.end.y:
+			return false
+		var x0 := minf(a.x, b.x)
+		var x1 := maxf(a.x, b.x)
+		return x1 > inner.position.x and x0 < inner.end.x
+	return false
+
+
+func test_tech_tree_dag_layout_scaling_and_zoom() -> void:
+	var scene := load("res://scenes/main.tscn") as PackedScene
+	var main_node := scene.instantiate()
+	root.add_child(main_node)
+	await process_frame
+	await process_frame
+
+	var sim: SimulationEngine = main_node.simulation
+	var hud: HudController = main_node.hud
+	var tree_panel: TechTreePanel = hud._research_panel
+	_assert(tree_panel != null, "TechTreePanel must exist in HudController")
+
+	hud.set_research_open(true)
+	await process_frame
+
+	# 1. Test multi-resolution layout bounds, zoom, fit-to-width, and collapsible details with real 39 techs
+	for res_size: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080), Vector2(2560, 1440)]:
+		hud._root_control.size = res_size
+		tree_panel.size = res_size * Vector2(0.92, 0.88)
+		tree_panel.on_opened()
+		await process_frame
+		await process_frame
+
+		var m := tree_panel.get_layout_metrics()
+		var cols := int(m["columns"])
+		var csize: Vector2 = m["canvas_size"]
+		_assert(cols >= 3 and cols <= 4, "Columns must stay in [3, 4] at %s (got %d)" % [str(res_size), cols])
+		_assert(csize.x <= 1060.0, "Tech tree width must stay compact/bounded at %s (got %.1f)" % [str(res_size), csize.x])
+
+		tree_panel.set_zoom(0.75)
+		_assert(absf(float(tree_panel.get_layout_metrics()["zoom"]) - 0.75) < 0.01, "set_zoom(0.75) must apply")
+		tree_panel.reset_zoom()
+		_assert(absf(float(tree_panel.get_layout_metrics()["zoom"]) - 1.0) < 0.01, "reset_zoom() must restore 100%")
+		tree_panel.fit_to_width()
+		var fit_z := float(tree_panel.get_layout_metrics()["zoom"])
+		_assert(fit_z >= TechTreePanel.MIN_ZOOM - 0.01 and fit_z <= TechTreePanel.MAX_ZOOM + 0.01, "fit_to_width() zoom must be clamped cleanly")
+
+		tree_panel.set_detail_collapsed(true)
+		await process_frame
+		_assert(not tree_panel._detail_panel.visible, "Collapsing details sidebar must hide detail panel")
+		tree_panel.set_detail_collapsed(false)
+		await process_frame
+		_assert(tree_panel._detail_panel.visible, "Expanding details sidebar must show detail panel")
+
+	# 2. Test automatic DAG layout geometry at 39, 60, 100, and 150 technologies!
+	var branches: Array[StringName] = [&"agriculture", &"construction", &"craft", &"metallurgy", &"logistics", &"navigation", &"exploration", &"administration"]
+	var base_count := sim.registry.get_all_tech_ids().size()
+	_assert(base_count >= 39, "Base registry must have at least 39 technologies (got %d)" % base_count)
+
+	for target_count: int in [base_count, 60, 100, 150]:
+		var cur_ids := sim.registry.get_all_tech_ids()
+		while cur_ids.size() < target_count:
+			var idx := cur_ids.size() + 1
+			var td := TechData.new()
+			td.id = StringName("synth_tech_%d" % idx)
+			td.display_name = "Synth Tech %d" % idx
+			td.era = clampi(1 + ((idx - 1) % 4), 1, 4)
+			td.branch = branches[idx % branches.size()]
+			td.cost = {DataRegistry.ITEM_BRICK: 10}
+			# Attach 1-2 realistic earlier-or-same-era prerequisites
+			var same_or_prev: Array[StringName] = []
+			for existing_id in cur_ids:
+				var et := sim.registry.get_tech(existing_id)
+				if et != null and et.era <= td.era:
+					same_or_prev.append(existing_id)
+			if not same_or_prev.is_empty():
+				var p1 := same_or_prev[maxi(0, same_or_prev.size() - 1 - (idx % 5))]
+				td.prerequisites.append(p1)
+				if idx % 3 == 0 and same_or_prev.size() >= 4:
+					var p2 := same_or_prev[maxi(0, same_or_prev.size() - 3 - (idx % 4))]
+					if p2 != p1:
+						td.prerequisites.append(p2)
+			sim.registry.register_tech(td)
+			cur_ids.append(td.id)
+
+		tree_panel.bind(sim, sim.registry, Callable(hud, "_get_item_icon"))
+		await process_frame
+
+		var m := tree_panel.get_layout_metrics()
+		var rects: Dictionary = m["card_rects"]
+		var edges: Array = m["edges"]
+		var banners: Dictionary = m["era_banners"]
+		var csize: Vector2 = m["canvas_size"]
+
+		_assert(rects.size() == target_count, "Layout must place all %d techs (placed %d)" % [target_count, rects.size()])
+		_assert(csize.x <= 1060.0, "Canvas width must stay bounded at %d techs (got %.1f)" % [target_count, csize.x])
+
+		# Vertical era monotonicity
+		for e in range(1, 4):
+			if banners.has(e) and banners.has(e + 1):
+				_assert((banners[e] as Rect2).end.y < (banners[e + 1] as Rect2).position.y, "Era %d must be strictly above Era %d at %d techs" % [e, e + 1, target_count])
+
+		# Zero card-to-card overlaps
+		var ids := rects.keys()
+		for i in range(ids.size()):
+			var ra: Rect2 = rects[ids[i]]
+			for j in range(i + 1, ids.size()):
+				var rb: Rect2 = rects[ids[j]]
+				_assert(not ra.intersects(rb), "Tech cards %s and %s must not overlap at %d techs" % [str(ids[i]), str(ids[j]), target_count])
+
+		# Zero edge segments cutting through non-endpoint card interiors
+		var card_crossings := 0
+		for edge_var in edges:
+			var edge: Dictionary = edge_var
+			var fid: StringName = edge["from"]
+			var tid: StringName = edge["to"]
+			var pts: PackedVector2Array = edge["points"]
+			for s in range(pts.size() - 1):
+				var p0 := pts[s]
+				var p1 := pts[s + 1]
+				for cid in ids:
+					if cid == fid or cid == tid:
+						continue
+					if _segment_intersects_rect_interior(p0, p1, rects[cid] as Rect2):
+						card_crossings += 1
+						break
+		_assert(card_crossings == 0, "Orthogonal edges must never cross through unrelated cards at %d techs (found %d crossings)" % [target_count, card_crossings])
 
 	main_node.queue_free()
 
