@@ -120,3 +120,24 @@ Mesures réelles effectuées via `tests/bench_scale.gd` (Godot 4.7.1 `--headless
   2. `_step_ration_buff()` : consomme 1 ration physique exportable sur le réseau principal via `consume_local_physical_stock()`.
   3. `place_building(..., instant_build=true)` : réservé exclusivement à l'initialisation du monde (`setup_starting_map`) et aux tests unitaires ; jamais utilisé par le joueur en partie.
   4. `consume_global_stock()` / `spend_cost()` : conservées uniquement pour rétrocompatibilité tests/initialisation ; aucune mécanique de gameplay ne les appelle plus.
+
+---
+
+## Extension Architecturale — Refonte Boucle de Gameplay (v0.9)
+
+### Nouveaux sous-systèmes découplés (`scripts/core/systems/`)
+- `prosperity_system.gd` : calcul lissé des 7 facteurs de prospérité et du niveau de menace.
+- `threat_defense_system.gd` : camps de bandits procéduraux, pillards, interception automatique (usure uniquement sur escarmouche) et expéditions de sécurité.
+- `exploration_poi_system.gd` : 6 archétypes de POI procéduraux, fouille conditionnée par outils/techs, butin physique (`salvage_piles`).
+- `royal_commission_system.gd` : contrats royaux facultatifs évolutifs et synchronisation automatique des filtres d'importation des `royal_depot`.
+- `environment_system.gd` : cycle prévisible des 4 saisons du Nil, prévisions météo à 30 s, modificateurs agricoles/logistiques, protection par digues et irrigation par canaux.
+- `river_logistics_system.gd` : ports fluviaux, chantiers navals, 3 classes de navires, transport physique multimodal influencé par le courant et la météo.
+- `trade_system.gd` : contrats commerciaux automatisés avec seuils min/max sur `trading_post` et `river_port`.
+- `regional_district_system.gd` : analyse des centres industriels par secteur et composante `RoadNetwork`.
+- `notification_manager.gd` : file d'alertes hiérarchisées (`CRITICAL`/`WARNING`/`INFO`) avec regroupement par `group_key`.
+- `scripts/data/game_mode_config.gd` : préréglages *Paisible*, *Standard*, *Difficile* et personnalisation.
+
+### Benchmarks mesurés (Godot 4.7.1 headless, v0.9, 11 sous-systèmes actifs)
+- **200 bâtiments + 20 améliorations physiques simultanées** : `2,12 ms/tick` (20 ticks = 42,3 ms).
+- **302 bâtiments full-stack (tous les 11 sous-systèmes actifs)** : `1,48 ms/tick` (40 ticks = 59,0 ms).
+- **Suite de validation** : **52/52 tests automatisés verts** (`tests/run_tests.gd`), zéro téléportation, persistance `SaveManager` v9 intégrale.

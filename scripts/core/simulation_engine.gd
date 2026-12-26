@@ -34,6 +34,7 @@ const RiverLogisticsSystemScript := preload("res://scripts/core/systems/river_lo
 const TradeSystemScript := preload("res://scripts/core/systems/trade_system.gd")
 const RegionalDistrictSystemScript := preload("res://scripts/core/systems/regional_district_system.gd")
 const GameModeConfigScript := preload("res://scripts/data/game_mode_config.gd")
+const NotificationManagerScript := preload("res://scripts/core/systems/notification_manager.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -64,6 +65,7 @@ var river_logistics: RiverLogisticsSystemScript = RiverLogisticsSystemScript.new
 var trade: TradeSystemScript = TradeSystemScript.new()
 var regions: RegionalDistrictSystemScript = RegionalDistrictSystemScript.new()
 var game_mode: GameModeConfigScript = GameModeConfigScript.new()
+var notifications: NotificationManagerScript = NotificationManagerScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -147,6 +149,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	river_logistics.reset()
 	trade.reset()
 	regions.reset()
+	notifications.reset()
 	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0
@@ -2412,13 +2415,23 @@ func _run_simulation_tick(step_dt: float) -> void:
 	prosperity.tick(step_dt, self)
 	threats.tick(step_dt, self)
 	for al in threats.pop_alerts():
-		threat_alert.emit(str(al.get("title_fr", "")), al.get("world_pos", Vector2.ZERO))
+		var msg := str(al.get("title_fr", ""))
+		var wp: Vector2 = al.get("world_pos", Vector2.ZERO)
+		notifications.push(&"threat", msg, NotificationManagerScript.Severity.CRITICAL, wp, sim_time)
+		threat_alert.emit(msg, wp)
 	commissions.tick(self, step_dt)
 	for cal in commissions.pop_alerts():
-		threat_alert.emit(str(cal.get("message_fr", "")), cal.get("world_pos", Vector2.ZERO))
+		var cmsg := str(cal.get("message_fr", ""))
+		var cwp: Vector2 = cal.get("world_pos", Vector2.ZERO)
+		notifications.push(StringName(str(cal.get("kind", "commission"))), cmsg, NotificationManagerScript.Severity.INFO, cwp, sim_time)
+		threat_alert.emit(cmsg, cwp)
 	environment.tick(self, step_dt)
 	for eal in environment.pop_alerts():
-		threat_alert.emit(str(eal.get("message_fr", "")), eal.get("world_pos", Vector2.ZERO))
+		var emsg := str(eal.get("message_fr", ""))
+		var ewp: Vector2 = eal.get("world_pos", Vector2.ZERO)
+		var sev := NotificationManagerScript.Severity.WARNING if str(eal.get("kind", "")) == "event_forecast" else NotificationManagerScript.Severity.INFO
+		notifications.push(StringName(str(eal.get("kind", "env"))), emsg, sev, ewp, sim_time)
+		threat_alert.emit(emsg, ewp)
 	river_logistics.tick(self, step_dt)
 	trade.tick(self, step_dt)
 

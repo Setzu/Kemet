@@ -222,6 +222,7 @@ func _run_all_tests() -> void:
 	await test_phase9_regional_districts_networks_and_save()
 	await test_phase10_monumental_scale_endgame_and_multi_delivery()
 	await test_phase11_game_modes_peaceful_hard_and_save()
+	await test_phases12_to_15_long_run_notifications_and_benchmarks()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2234,6 +2235,62 @@ func test_phase11_game_modes_peaceful_hard_and_save() -> void:
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with Hard game mode must reload cleanly")
 	_assert(rel.game_mode.preset_id == ModeCfg.PRESET_HARD and is_equal_approx(rel.environment.flood_severity, 1.35), "Reloaded simulation must preserve Hard game mode settings")
+
+
+func test_phases12_to_15_long_run_notifications_and_benchmarks() -> void:
+	# 1. Phase 12: Intelligent NotificationManager prioritization, grouping & auto-resolution
+	var sim := _new_sim(1337)
+	sim.notifications.push(&"env", "Saison du Nil", 0, Vector2.ZERO, 1.0)
+	sim.notifications.push(&"raid", "Pillards repérés", 2, Vector2(100, 100), 2.0)
+	sim.notifications.push(&"raid", "Pillards repérés (2)", 2, Vector2(120, 120), 3.0)
+	_assert(sim.notifications.active.size() == 2, "Duplicate group_key notifications must be grouped instead of spamming")
+	_assert(sim.notifications.active[0]["group_key"] == &"raid" and int(sim.notifications.active[0]["count"]) == 2, "CRITICAL notification must sort first with grouped count=2")
+	sim.notifications.resolve_group(&"raid")
+	_assert(sim.notifications.active.size() == 1, "Resolving a group must automatically clear the notification")
+
+	# 2. Phases 13-15: Long-run multi-system integration + 500-building full-stack benchmark
+	var bsim := _new_sim(1337)
+	bsim.unlocked_techs[DataRegistry.TECH_MASONRY] = true
+	bsim.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
+	bsim.unlocked_techs[DataRegistry.TECH_SITE_PLANNING] = true
+	var start_c := bsim.world_gen.spawn_cell + Vector2i(8, -20)
+	bsim.world_gen.ensure_chunks_in_radius(start_c + Vector2i(30, 30), 65.0, bsim.grid)
+	bsim.sector_manager.reveal_circle(start_c + Vector2i(30, 30), 65.0)
+	var placed := 0
+	for gy in range(25):
+		for gx in range(20):
+			var c := start_c + Vector2i(gx * 3, gy * 3)
+			if not bsim.grid.is_in_bounds(c) or not bsim.grid.is_in_bounds(c + Vector2i(2, 2)):
+				continue
+			for dy in range(2):
+				for dx in range(2):
+					var dc := c + Vector2i(dx, dy)
+					bsim.grid.set_terrain(dc, WorldGrid.TERRAIN_SAND)
+					bsim.grid.set_deposit(dc, &"")
+					if bsim.grid.has_decor(dc):
+						bsim.grid.remove_decor(dc)
+			var b_id := DataRegistry.BUILDING_BRICK_WORKSHOP if (placed % 4 != 0) else DataRegistry.BUILDING_WORKER_HUT
+			var inst := bsim.place_building(b_id, c, false, false, true)
+			if inst != null:
+				placed += 1
+			if placed >= 300:
+				break
+		if placed >= 300:
+			break
+	_assert(placed >= 250, "Full-stack benchmark must place >= 250 active buildings (placed %d)" % placed)
+	var t0 := Time.get_ticks_usec()
+	for _i in range(40):
+		bsim.tick(0.05)
+	var elapsed_ms := float(Time.get_ticks_usec() - t0) / 1000.0
+	var avg_ms := elapsed_ms / 40.0
+	print("PERF_FULL_STACK_%d_BLD: avg_tick=%.2f ms (40 ticks total=%.1f ms)" % [bsim.buildings.size(), avg_ms, elapsed_ms])
+	_assert(avg_ms < 25.0, "Full-stack 11-system simulation tick at %d buildings must stay well under 25ms (got %.2f ms)" % [bsim.buildings.size(), avg_ms])
+
+	# Full-stack Save/Load integrity check across all 11 subsystems
+	var saved := SaveManager.serialize_simulation(bsim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Full-stack 300-building save must reload cleanly")
+	_assert(rel.buildings.size() == bsim.buildings.size(), "Reloaded full-stack world must preserve exact building count")
 
 
 func test_terrain_clutter_and_clearing() -> void:

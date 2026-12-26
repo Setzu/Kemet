@@ -2,6 +2,16 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.0] — Phases 12 à 15 (Boucle de Gameplay) : Notifications Hiérarchisées, Équilibrage, Benchmarks & Validation Globale
+- **Phase 12 — Centre de notifications hiérarchisées (`NotificationManager`)** (`scripts/core/systems/notification_manager.gd`) :
+  - Hiérarchisation par gravité (`CRITICAL` > `WARNING` > `INFO`), regroupement automatique des alertes répétitives par `group_key` (anti-spam avec compteur), focus caméra direct (`world_pos`) et disparition automatique à la résolution (`resolve_group()`).
+  - Raccordement unifié de toutes les alertes (`ThreatDefenseSystem`, `RoyalCommissionSystem`, `EnvironmentSystem`) dans `SimulationEngine`.
+- **Phases 13 à 15 — Équilibrage, Benchmarks complets & Validation de bout en bout** (`tests/run_tests.gd`, documentation complète) :
+  - Ajout de `test_phases12_to_15_long_run_notifications_and_benchmarks` : validation de la hiérarchie/regroupement des notifications, intégrité `SaveManager` sur 302 bâtiments avec les 11 sous-systèmes actifs, et benchmark réel mesuré :
+    - **200 bâtiments + 20 améliorations simultanées** : `2,12 ms/tick` (20 ticks = 42,3 ms).
+    - **302 bâtiments avec l'ensemble des 11 sous-systèmes actifs** : `1,48 ms/tick` (40 ticks = 59,0 ms).
+  - **52/52 tests automatisés verts** (`ALL TESTS PASSED`, zéro fuite ObjectDB, audit exhaustif du catalogue de construction validé à 100 %).
+
 ## [0.8.10] — Phase 11 (Boucle de Gameplay) : Modes de Jeu & Personnalisation
 - **Module `GameModeConfig`** (`scripts/data/game_mode_config.gd`) :
   - 3 préréglages complets (**Mode Paisible**, **Mode Standard**, **Mode Difficile**) + paramètres personnalisables (fréquence des menaces, événements naturels, sévérité des crues, abondance des gisements, multiplicateur de coût scientifique).

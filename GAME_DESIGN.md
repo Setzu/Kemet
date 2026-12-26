@@ -103,3 +103,19 @@ L'ambition de profondeur est comparable à celle de *Factorio*, tout en conserva
 - **Exception volontaire pour les routes** : par confort de jeu, les routes en terre restent gratuites et les routes pavées/royales se construisent instantanément (y compris en tracé continu) en prélevant uniquement les matériaux **exportables** du réseau connecté (dans le strict respect des réserves protégées `min_reserve` des entrepôts).
 - **Prospérité et attractivité du royaume (Phase 2)** : indice progressif et lissé calculé sur 7 facteurs (population, infrastructures, production/min, richesses précieuses, monuments, territoire, commerce), structurant 5 stades (*Petit village* → *Capitale impériale*) et un niveau de convoitise/menace extérieure (0 % en mode paisible) visible dans le HUD et le Tableau de bord.
 - **Contrôles sans ambiguïté** : Clic gauche = inspection ; `E` = interaction personnage exclusivement ; `G` = Économie & Diagnostics ; `I` = Ressources ; Clic droit = annuler / désélectionner / déplacer la caméra (jamais de démolition) ; `Ctrl+Z` = annulation rapide d'une fondation récente.
+
+---
+
+## Refonte majeure de la boucle de gameplay (v0.8 → v0.9 — Phases 1 à 15)
+
+- **Recherche industrielle (Phase 1)** : 4 générations de packs scientifiques (`science_tablet`, `science_manuscript`, `science_instrument`, `tech_treatise`), Maisons de Vie T1/T2 parallèles (12 & 24 packs/min), file d'attente complète avec ajout automatique des prérequis.
+- **Prospérité & Menace (Phase 2)** : `ProsperitySystem` sur 7 facteurs lissés et 5 stades, attractivité/menace extérieure 0–100 % (0 % en mode paisible).
+- **Défense automatisée & Industrie militaire (Phase 3)** : `ThreatDefenseSystem` (camps procéduraux dans le désert, interception automatique sans usure passive, expéditions Caserne), Armurerie + 4 équipements + 4 bâtiments défensifs + calque `DEFENSE_COVERAGE`.
+- **Exploration physique & POI (Phase 4)** : `ExplorationPoiSystem` (6 types de vestiges procéduraux, outils cuivre/bronze requis pour tombeaux/temples, récompenses physiques au sol via `E`).
+- **Commandes royales (Phase 5)** : `RoyalCommissionSystem` + **Comptoir royal** (`royal_depot`) auto-filtré en `IMPORT_ONLY`, contrats facultatifs sans sanction punitive.
+- **Environnement dynamique (Phase 6)** : `EnvironmentSystem` (4 saisons prévisibles du Nil, tempêtes de sable & événements positifs annoncés 30 s à l'avance), **Digue du Nil** et **Canal d'irrigation**.
+- **Navigation fluviale sur le Nil (Phase 7)** : `RiverLogisticsSystem`, **Port fluvial**, **Chantier naval**, 3 classes de navires (Barque 20 / Cargo 45 / Barge 90) construits physiquement, courant du Nil + météo, calque `RIVER_ROUTES`.
+- **Commerce extérieur (Phase 8)** : `TradeSystem`, **Comptoir commercial** (`trading_post`), 6 partenaires étrangers sur 4 Ères, contrats automatisés avec réserves min/max.
+- **Spécialisation régionale (Phase 9)** : `RegionalDistrictSystem` détectant automatiquement les centres industriels, leurs spécialisations, réseaux routiers et boutons de navigation rapide.
+- **Monuments & Endgame (Phase 10)** : projets monumentaux constructibles multi-étapes (**Obélisque monumental** 3×3, **Grand Temple de Rê** 5×5, **Palais royal de Memphis** 5×5) coexistant avec la chaîne de la Grande Pyramide.
+- **Modes de jeu & Notifications (Phases 11–12)** : `GameModeConfig` (*Paisible*, *Standard*, *Difficile*, *Personnalisé*) et `NotificationManager` hiérarchisé anti-spam.

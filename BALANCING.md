@@ -76,3 +76,15 @@
 
 - **Cadence des laboratoires** : *Maison de Vie* T1 = **12 packs/min** (1 pack / 5 s) ; *Grande Maison de Vie* T2 = **24 packs/min** (1 pack / 2,5 s). Cumulables en parallèle.
 - **Coûts technologiques** : Ère I (`15–25` Tablettes), Ère II (`30–35` Tablettes + `20` Manuscrits), Ère III (`40–45` Tablettes + `30–35` Manuscrits + `20` Instruments), Ère IV (`55–84` Tablettes + `45–70` Manuscrits + `30–49` Instruments + `20–28` Traités royaux), avec passerelles sans cycle.
+
+---
+
+## Équilibrage — Refonte Boucle de Gameplay (v0.9)
+
+- **Recherche scientifique** : `house_of_life` = 12 packs/min, `grand_house_of_life` = 24 packs/min ; 4 générations de packs (`science_tablet` → `science_manuscript` → `science_instrument` → `tech_treatise`) avec recettes alternatives haute productivité.
+- **Prospérité & Menace** : seuil paisible initial < 100 pts ; 5 stades jusqu'à *Capitale impériale* (1 000+ pts) ; `peaceful_mode` verrouille la menace à 0 % et les camps à 0.
+- **Défense automatisée** : `guard_post` (rayon 10, puissance 1,2), `watchtower` (rayon 12, surveillance 18), `barracks` (rayon 16, puissance 2,5, expéditions = 3 équipements), `fortified_wall` (rayon 4, puissance 0,6). **0 consommation passive d'équipement au repos**.
+- **Crues & Météo** : saisons de 90 s (année = 360 s) : *Montée* ×1,15, *Crue* ×1,45, *Décrue* ×1,55, *Saison sèche* ×0,85 (`irrigation_canal` : ×1,30 sur 8 cases). `flood_dike` protège sur 7 cases.
+- **Navigation fluviale** : Barque (cap. 20, 165 px/s), Cargo (cap. 45, 140 px/s), Barge (cap. 90, 115 px/s) ; courant aval ×1,12 / amont ×0,92.
+- **Commerce extérieur** : cycles de 45 à 60 s (complète l'industrie sans court-circuiter les chaînes locales), +2,5 prospérité commerciale par échange.
+- **Modes de jeu** : *Paisible* (menaces 0, crues ×0,75, gisements ×1,25), *Standard* (×1,0), *Difficile* (menaces ×1,5, crues ×1,35, gisements ×0,80, recherche ×1,25).
