@@ -307,7 +307,8 @@ func get_free_input_space(item_id: StringName, storage_mult: float = 1.0) -> int
 		var req_res := int(research_requirements.get(item_id, 0))
 		if req_res <= 0:
 			return 0
-		return maxi(0, req_res - get_reserved_count(item_id))
+		var lab_cap := mini(maxi(1, data.max_input_storage), req_res)
+		return maxi(0, lab_cap - get_input_count(item_id) - get_reserved_count(item_id))
 	if data.category == BuildingData.Category.STORAGE:
 		var wh_free := 0
 		if logistics.can_warehouse_receive(item_id):

@@ -98,10 +98,13 @@ static func _register_items(reg: DataRegistry) -> void:
 		[&"dates", "Datte", "Dattes", true, Color(0.56, 0.30, 0.16), &"food", true, false, 12.0],
 		[&"fish", "Poisson", "Poissons", false, Color(0.42, 0.66, 0.76), &"food", true, false, 15.0],
 		[&"oil", "Huile", "Huiles", true, Color(0.88, 0.76, 0.24), &"food", true, false, 0.0],
-		# Knowledge
+		# Knowledge & Science Packs (4 Eras)
 		[&"ink", "Encre", "Encres", true, Color(0.18, 0.20, 0.28), &"knowledge", true, false, 0.0],
+		[&"science_tablet", "Tablette de savoir", "Tablettes de savoir", true, Color(0.84, 0.56, 0.30), &"knowledge", true, false, 0.0],
+		[&"science_manuscript", "Manuscrit savant", "Manuscrits savants", false, Color(0.28, 0.78, 0.74), &"knowledge", true, false, 0.0],
+		[&"science_instrument", "Instrument scientifique", "Instruments scientifiques", false, Color(0.76, 0.62, 0.26), &"knowledge", true, false, 0.0],
 		[&"admin_doc", "Document administratif", "Documents administratifs", false, Color(0.92, 0.84, 0.62), &"knowledge", true, true, 0.0],
-		[&"tech_treatise", "Traité technique", "Traités techniques", false, Color(0.24, 0.56, 0.78), &"knowledge", true, true, 0.0],
+		[&"tech_treatise", "Traité royal", "Traités royaux", false, Color(0.95, 0.78, 0.28), &"knowledge", true, false, 0.0],
 		[&"imperial_archive", "Archive impériale", "Archives impériales", true, Color(0.95, 0.78, 0.28), &"knowledge", true, true, 0.0],
 	]
 	for d in defs:
@@ -168,14 +171,56 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		_make_building(&"grain_mill", "Moulin à grain", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"stewardship", {&"brick": 16, &"cut_stone": 8}, {&"wheat": 2}, {&"flour": 2}, 5.0),
 		_make_building(&"fishery", "Pêcherie du Nil", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.ADJACENT_TO_WATER, &"", {&"brick": 12}, {}, {&"fish": 1}, 4.0),
 		_make_building(&"date_grove", "Palmeraie de dattes", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.NEAR_WATER, &"", {&"brick": 12}, {}, {&"dates": 1}, 4.2),
-		# Knowledge & Research
-		_make_building(&"house_of_life", "Maison de Vie", BuildingData.Category.RESEARCH, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 15}, {}, {}, 0.0, Vector2i(3, 3), 0),
+		# Knowledge & Research (Labs + 4-Era Science Pack Workshops)
+		_make_house_of_life(&"house_of_life", "Maison de Vie", 12.0, 24, true, &"grand_house_of_life", {&"cut_stone": 30, &"copper_ingot": 12, &"planks": 15}, &"accounting"),
+		_make_house_of_life(&"grand_house_of_life", "Grande Maison de Vie", 24.0, 40, false, &"", {}, &""),
+		_make_science_workshop(&"tablet_workshop", "Atelier de tablettes", &"", {&"brick": 15}, {&"clay": 1, &"papyrus_scroll": 1}, {&"science_tablet": 1}, 8.0, &"scribe_workshop"),
+		_make_science_workshop(&"scriptorium", "Scriptorium savant", &"copper_prospecting", {&"brick": 20, &"cut_stone": 12}, {&"papyrus_scroll": 1, &"cut_stone": 1, &"copper_ingot": 1}, {&"science_manuscript": 1}, 10.0, &"ink_workshop"),
+		_make_science_workshop(&"instrument_workshop", "Atelier d'instruments", &"bronze_alloy", {&"cut_stone": 25, &"planks": 15, &"bronze_ingot": 8}, {&"bronze_ingot": 1, &"planks": 1, &"rope": 1}, {&"science_instrument": 1}, 12.0, &"toolmaker"),
 		_make_building(&"ink_workshop", "Atelier d'encre", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"accounting", {&"brick": 16}, {&"charcoal": 1, &"water": 1}, {&"ink": 2}, 5.5),
 		_make_building(&"academy", "Académie royale", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"imperial_admin", {&"cut_stone": 30, &"polished_stone": 15, &"gold_bar": 8}, {&"papyrus_scroll": 2, &"ink": 1}, {&"tech_treatise": 1}, 12.0, Vector2i(3, 3), 3),
 	]
 	for b in bdefs:
 		if reg.get_building(b.id) == null:
 			reg.register_building(b)
+
+
+static func _make_house_of_life(
+	id: StringName,
+	display_name: String,
+	rate_per_min: float,
+	max_in: int,
+	buildable: bool,
+	upg_to: StringName,
+	upg_cost: Dictionary,
+	upg_tech: StringName
+) -> BuildingData:
+	var b := _make_building(id, display_name, BuildingData.Category.RESEARCH, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 15}, {}, {}, 0.0, Vector2i(3, 3), 0)
+	b.research_rate_per_min = rate_per_min
+	b.max_input_storage = max_in
+	b.buildable_directly = buildable
+	b.building_tier = 1 if buildable else 2
+	b.visual_style = &"house_of_life"
+	b.upgrade_to_id = upg_to
+	b.upgrade_cost = upg_cost
+	b.upgrade_required_tech_id = upg_tech
+	b.tooltip = "Consomme physiquement les packs scientifiques pour faire progresser la recherche active (%.0f packs/min)." % rate_per_min
+	return b
+
+
+static func _make_science_workshop(
+	id: StringName,
+	display_name: String,
+	req_tech: StringName,
+	cost: Dictionary,
+	inputs: Dictionary,
+	outputs: Dictionary,
+	craft_time: float,
+	fallback_visual: StringName
+) -> BuildingData:
+	var b := _make_building(id, display_name, BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, req_tech, cost, inputs, outputs, craft_time)
+	b.visual_style = fallback_visual
+	return b
 
 
 static func _make_recipe(
@@ -223,6 +268,11 @@ static func _register_recipes(reg: DataRegistry) -> void:
 		# Alternative recipes for Rope Maker (Reeds vs Plant Fiber coproduct reuse!)
 		_make_recipe(&"rope_reeds", "Cordages de roseaux", &"rope_maker", {&"papyrus_reed": 2}, {&"rope": 1}, 5.0),
 		_make_recipe(&"rope_fiber", "Cordages de fibres végétales", &"rope_maker", {&"plant_fiber": 2}, {&"rope": 1}, 4.0),
+		# Alternative recipes for Scriptorium & Royal Academy (Science Packs)
+		_make_recipe(&"scriptorium_classic", "Manuscrits gravés (Pierre + Cuivre)", &"scriptorium", {&"papyrus_scroll": 1, &"cut_stone": 1, &"copper_ingot": 1}, {&"science_manuscript": 1}, 10.0),
+		_make_recipe(&"scriptorium_ink", "Manuscrits enluminés (Encre, ×2)", &"scriptorium", {&"papyrus_scroll": 1, &"ink": 1, &"copper_ingot": 1}, {&"science_manuscript": 2}, 9.0, [], &"accounting"),
+		_make_recipe(&"academy_classic", "Traités royaux classiques", &"academy", {&"papyrus_scroll": 2, &"ink": 1}, {&"tech_treatise": 1}, 12.0),
+		_make_recipe(&"academy_gilded", "Traités royaux dorés (Or, ×2)", &"academy", {&"papyrus_scroll": 2, &"ink": 1, &"gold_bar": 1}, {&"tech_treatise": 2}, 10.0, [], &"goldsmithing"),
 	]
 	for r in recipes:
 		reg.register_recipe(r)

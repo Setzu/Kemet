@@ -8,11 +8,12 @@ const BUILDING_SPRITE_DIR: String = "res://assets/sprites/buildings/"
 const TILE_DIR: String = "res://assets/tiles/"
 
 const WORKER_COLS: int = 4
-const WORKER_ROWS: int = 4
+const WORKER_ROWS: int = 5
 const WORKER_ROW_WALK: int = 0
 const WORKER_ROW_CARRY: int = 1
 const WORKER_ROW_MINE: int = 2
 const WORKER_ROW_BUILDER_WALK: int = 3
+const WORKER_ROW_BUILD: int = 4
 
 static var _worker_sheet: Texture2D = null
 static var _worker_sheet_loaded: bool = false
@@ -54,6 +55,13 @@ static func _load_texture_with_fallback(res_path: String) -> Texture2D:
 	return null
 
 
+const RESOURCE_ICON_FALLBACKS: Dictionary = {
+	&"science_tablet": &"papyrus_scroll",
+	&"science_manuscript": &"admin_doc",
+	&"science_instrument": &"copper_tools",
+}
+
+
 static func get_resource_icon(item_id: StringName) -> Texture2D:
 	if item_id == &"":
 		return null
@@ -61,6 +69,9 @@ static func get_resource_icon(item_id: StringName) -> Texture2D:
 		return _resource_icons[item_id]
 	var path := RESOURCE_ICON_DIR + String(item_id) + ".png"
 	var tex := _load_texture_with_fallback(path)
+	if tex == null and RESOURCE_ICON_FALLBACKS.has(item_id):
+		var fb_path := RESOURCE_ICON_DIR + String(RESOURCE_ICON_FALLBACKS[item_id]) + ".png"
+		tex = _load_texture_with_fallback(fb_path)
 	_resource_icons[item_id] = tex
 	return tex
 

@@ -47,23 +47,35 @@
 
 ## État d'avancement des phases
 
+### Socle technique et logistique physique (Terminé — v0.1 → v0.7.2)
+
 | Phase | Intitulé | Dépendances | Statut | Notes |
 |---|---|---|---|---|
-| 0 | Analyse, Documentation & Réparation des tests | — | **Terminée** | 5 documents créés + suite de 30 tests 100 % verte sur le monde procédural 224×160 |
-| 1 | Consolidation technique & performances | Phase 0 | **Terminée** | Index O(1) (`SimulationIndex`), A* tas binaire + composantes connexes, rendu cullé par chunks, benchmarks 20→5000 en scaling linéaire (1 000 bât. = 10,05 ms) |
-| 2 | Logistique configurable | Phase 1 | **Terminée** | Entrepôts configurables (`LogisticsConfig` + 5 préréglages), préférences bâtiments, routes logistiques dédiées (`LogisticsRoute`), anti-boucles, persistance v6 |
-| 3 | Statistiques & diagnostics industriels | Phase 1, 2 | **Terminée** | `StatisticsTracker` (1m/5m/15m, stats bâtiments, heatmap trafic), `DiagnosticsAnalyzer` (8 causes de goulots cliquables), 8 calques dans `WorldRenderer` |
-| 4 | Expansion des chaînes industrielles | Phase 1, 2 | **Terminée** | 48 ressources, 46 bâtiments, `RecipeData` (14 recettes alternatives & coproduits sans blocage) sur 6 filières industrielles |
-| 5 | Refonte de la progression technologique | Phase 4 | **Terminée** | 39 technologies réparties sur 4 Ères et 8 branches interconnectées + validateur automatique de graphe DAG sans cycle |
-| 5b | Refonte UI, Illustrations & Interfaces Phases 2–4 | Phase 5 | **Terminée** | Barre supérieure à favoris, Inventaire global 8 catégories, Dock scrollable + recherche, 53 PNG dédiés, UI entrepôts/routes/recettes/graphiques/diagnostics/8 calques, validé 720p/1080p/1440p à 100 ressources & 100 bâtiments |
-| 5c | Refonte de la disposition de l'arbre technologique | Phase 5 | **Terminée** | Algorithme DAG vertical à largeur bornée (3–4 col.), cartes compactes `226×90`, routage orthogonal sans traversée, mise en évidence prérequis/dépendants, zoom/pan/ajuster, panneau détails repliable, validé visuellement et testé jusqu'à 150 technologies |
-| 5d | Consolidation Logistique Physique, Contrôles & Maison de Vie | Phase 5 | **Terminée** | Contrôles clarifiés (E/G/I, clic droit non destructeur), zéro téléportation, chantiers & améliorations physiques + `TerrainPathfinder`, tech *Planification*, bâtiment *Maison de Vie* (proximité manuelle), recyclage physique (`salvage_piles`), réserves protégées, `INDUSTRIAL_AUDIT.md`, Save v7 + migration, 39/39 tests verts (200 bât./20 amélio. = 1,93 ms/tick) |
-| 6 | Transport fluvial et navigation sur le Nil | Phase 2, 4, 5 | Planifiée | Ports, chantiers navals, bateaux, lignes fluviales, chaînes multimodales |
-| 7 | Agriculture, irrigation et crues du Nil | Phase 4, 5 | Planifiée | Fertilité des sols, canaux/bassins/chadoufs, cycle saisonnier des crues |
-| 8 | Construction automatisée et plans | Phase 2, 5 | Planifiée | Blueprints, rotation, bibliothèque persistante, bureaux de construction, actions de masse |
-| 9 | Exploration et économie territoriale | Phase 6, 7 | Planifiée | Régions naturelles, avant-postes, districts, ânes/caravanes/relais, découvertes |
-| 10 | Population et organisation du travail | Phase 4, 9 | Planifiée | Logements avancés, spécialisations automatiques, priorités de main-d'œuvre |
-| 11 | Monuments et endgame | Phase 4, 5, 10 | Planifiée | Nouveaux monuments par étapes visibles, mode continu, records et objectifs |
-| 12 | Rejouabilité et personnalisation | Phase 7, 9 | Planifiée | Paramètres de génération du monde, préréglages, mode bac à sable |
-| 13 | Direction artistique, interface et audio | Continue | Planifiée | Assets cohérents 2D zénithale, UI lapis/ivoire/or, identité sonore |
-| 14 | Équilibrage et validation globale | Toutes | Planifiée | Simulateur économique automatisé, validation de seeds, non-régression |
+| S0 | Analyse, Documentation & Réparation des tests | — | **Terminée** | 5 documents créés + suite de tests sur monde procédural 224×160 |
+| S1 | Consolidation technique & performances | S0 | **Terminée** | Index O(1) (`SimulationIndex`), A* tas binaire + composantes connexes, rendu cullé par chunks, benchmarks 20→5000 en scaling linéaire (1 000 bât. = 10,05 ms) |
+| S2 | Logistique configurable | S1 | **Terminée** | Entrepôts configurables (`LogisticsConfig` + 5 préréglages), préférences bâtiments, routes logistiques dédiées (`LogisticsRoute`), anti-boucles, persistance v6 |
+| S3 | Statistiques & diagnostics industriels | S1, S2 | **Terminée** | `StatisticsTracker` (1m/5m/15m, stats bâtiments, heatmap trafic), `DiagnosticsAnalyzer` (8 causes cliquables), 8 calques dans `WorldRenderer` |
+| S4 | Expansion des chaînes industrielles | S1, S2 | **Terminée** | 48 ressources, 47 bâtiments, `RecipeData` (14 recettes alternatives & coproduits sans blocage) sur 6 filières industrielles |
+| S5 | Arbre technologique DAG vertical, HUD & Logistique physique intégrale | S4 | **Terminée** | 40 techs sur 4 Ères / 8 branches, arbre DAG vertical compact + zoom/pan, zéro téléportation, chantiers & améliorations physiques, `TerrainPathfinder`, *Maison de Vie*, recyclage physique (`salvage_piles`), Save v7, 40/40 tests verts |
+
+---
+
+### Refonte majeure de la boucle de gameplay (Phases 1 à 15)
+
+| Phase | Intitulé | Dépendances | Statut | Notes |
+|---|---|---|---|---|
+| 1 | Refonte du système de recherche | Socle S5 | **Terminée** | 4 packs scientifiques (Ères I–IV) + 3 ateliers dédiés, Maisons de Vie laboratoires (12 & 24 packs/min) en parallèle, file d'attente complète avec prérequis auto + pause/reprise + UI, Save v8, 41/41 tests verts |
+| 2 | Prospérité et attractivité du royaume | Phase 1 | Planifiée | Indice progressif de prospérité (pop, prod, monuments, commerce) & niveau de menace associé + UI |
+| 3 | Bandits, industrie militaire et défense automatisée | Phase 2 | Planifiée | Camps de bandits procéduraux, postes de garde/tours/casernes/patrouilles, chaînes d'armes/boucliers, overlay défensif |
+| 4 | Exploration physique et découvertes (POI) | Socle S5, Phase 3 | Planifiée | Ruines, tombeaux, oasis, vestiges nécessitant outils/techs, récompenses persistantes |
+| 5 | Commandes royales et objectifs secondaires | Phase 1, 2 | Planifiée | Contrats facultatifs évolutifs, bâtiment de réception physique, interface de suivi |
+| 6 | Environnement dynamique et imprévus | Phase 2 | Planifiée | Cycles prévisibles de crues du Nil (digues/canaux/fertilité), tempêtes de sable, événements positifs/négatifs |
+| 7 | Navigation et logistique fluviale sur le Nil | Phase 1, 6 | Planifiée | Ports, quais, chantiers navals, bateaux, lignes fluviales multimodales |
+| 8 | Commerce extérieur | Phase 2, 7 | Planifiée | Caravanes, comptoirs, ports commerciaux, contrats automatisés avec seuils min/max |
+| 9 | Expansion territoriale et spécialisation régionale | Phase 4, 7, 8 | Planifiée | Centres industriels spécialisés, statistiques et diagnostics régionaux |
+| 10 | Refonte des monuments et objectifs endgame | Phase 1, 7, 9 | Planifiée | Grande échelle visuelle/physique, multi-points de livraison, projets post-Grande Pyramide |
+| 11 | Modes de jeu et personnalisation | Phase 3, 6 | Planifiée | Modes Paisible / Standard / Difficile + curseurs personnalisés de génération & menaces |
+| 12 | Interface, ergonomie, overlays et notifications | Continue (Phases 1–11) | Planifiée | Notifications hiérarchisées/regroupées, tous overlays, audit exhaustif du catalogue |
+| 13 | Équilibrage de la boucle de gameplay | Phases 1–11 | Planifiée | Analyse du rythme, élimination des temps morts AFK, ajustements économiques |
+| 14 | Architecture, performances et sauvegardes | Continue (Phases 1–13) | Planifiée | Benchmarks milliers d'entités (simulation & rendu), migrations de sauvegardes |
+| 15 | Tests d'intégration et validation réelle | Continue (Phases 1–14) | Planifiée | Scénarios joueurs de bout en bout, simulations de parties longues, non-régression |

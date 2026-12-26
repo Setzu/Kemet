@@ -2,6 +2,22 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.0] — Phase 1 (Boucle de Gameplay) : Packs Scientifiques, Maisons de Vie Laboratoires & File d'Attente
+- **4 ressources scientifiques progressives** (`industrial_expansion.gd`, `data_registry.gd`, `tech_expansion.gd`) :
+  - Ère I : **Tablette de savoir** (`science_tablet`, *Atelier de tablettes* : `1 Argile + 1 Rouleau de papyrus`, débloqué dès le début).
+  - Ère II : **Manuscrit savant** (`science_manuscript`, *Scriptorium savant* : `1 Rouleau + 1 Bloc taillé + 1 Lingot de cuivre`, + recette alternative à l'encre `×2`).
+  - Ère III : **Instrument scientifique** (`science_instrument`, *Atelier d'instruments* : `1 Lingot de bronze + 1 Planche + 1 Cordage`).
+  - Ère IV : **Traité royal** (`tech_treatise`, *Académie royale* : `2 Rouleaux + 1 Encre`, + recette dorée `×2` à l'or).
+  - Rééquilibrage sans cycle des 40 technologies sur ces 4 packs multi-générations (les technologies avancées conservent l'utilité des anciennes chaînes).
+- **Maisons de Vie laboratoires à cadence/min** (`building_data.gd`, `building_instance.gd`, `simulation_engine.gd`, `hud_controller.gd`) :
+  - *Maison de Vie* (Niv. 1 : **12 packs/min**) et *Grande Maison de Vie* (Niv. 2 : **24 packs/min**, améliorable via *Comptabilité royale*).
+  - Consommation progressive des packs physiquement livrés, parallélisation réelle sur plusieurs laboratoires, suspension automatique en cas de pénurie, et inspecteur affichant capacité, efficacité et réserve locale.
+- **File d'attente des recherches & métriques** (`simulation_engine.gd`, `tech_tree_panel.gd`, `save_manager.gd`) :
+  - Ajout avec prérequis automatiques en ordre topologique (`queue_research`), réorganisation respectant les dépendances (`move_research_in_queue`), retrait avec nettoyage des dépendants (`remove_from_research_queue`), pause/reprise sans perte de progression (`set_research_paused`), et enchaînement automatique.
+  - Bandeau de file d'attente, débit scientifique (`réel / capacité packs/min`) et diagnostics de goulots intégrés dans l'Arbre des Savoirs ; persistance `SaveManager` v8.
+- **Assets manquants** (`MISSING_ASSETS.md`) : 7 icônes/sprites dédiés listés explicitement sans génération PIL de substitution.
+- **Tests** (`tests/run_tests.gd`) : ajout de `test_phase1_science_packs_labs_and_research_queue` (**41/41 tests verts**, 200 bât./20 amélio. = 1,99 ms/tick).
+
 ## [0.7.2] — Correctif Catalogue : Maison de Vie & Onglet « Savoirs »
 - **Catalogue de construction & onglet « Savoirs »** (`hud_controller.gd`) : ajout de `BuildingData.Category.RESEARCH` dans `_rebuild_toolbar()` et `_tool_matches_dock_category()`, création du nouvel onglet dédié **« Savoirs »** (`DOCK_CAT_KNOWLEDGE`) regroupant la *Maison de Vie* et les ateliers du savoir (`scribe_workshop`, `ink_workshop`, `academy`).
 - **Accessibilité début de partie** (`industrial_expansion.gd`) : *Maison de Vie* débloquée dès le début sans prérequis technologique, coût ajusté à **15 briques** (avec son sprite dédié `assets/sprites/buildings/house_of_life.png`).

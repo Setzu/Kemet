@@ -271,6 +271,8 @@ func is_research_open() -> bool:
 
 
 func set_research_open(open: bool) -> void:
+	if open != is_research_open():
+		UiAudio.play(&"open" if open else &"close")
 	if _research_backdrop == null or _research_panel == null:
 		return
 	hide_floating_tooltip()
@@ -292,6 +294,8 @@ func is_resources_open() -> bool:
 
 
 func set_resources_open(open: bool) -> void:
+	if open != is_resources_open():
+		UiAudio.play(&"open" if open else &"close")
 	if _resources_backdrop == null or _resources_panel == null:
 		return
 	hide_floating_tooltip()
@@ -313,6 +317,8 @@ func is_economy_open() -> bool:
 
 
 func set_economy_open(open: bool) -> void:
+	if open != is_economy_open():
+		UiAudio.play(&"open" if open else &"close")
 	if _economy_panel == null:
 		return
 	hide_floating_tooltip()
@@ -333,6 +339,8 @@ func is_help_open() -> bool:
 
 
 func set_help_open(open: bool) -> void:
+	if open != is_help_open():
+		UiAudio.play(&"open" if open else &"close")
 	if _help_backdrop == null or _help_panel == null:
 		return
 	hide_floating_tooltip()
@@ -391,11 +399,14 @@ func show_delete_confirmation(building: BuildingInstance, detail_fr: String) -> 
 	if _delete_confirm_backdrop == null or building == null:
 		return
 	_pending_delete_building_id = building.id
+	UiAudio.play(&"open")
 	_delete_confirm_label.text = "Voulez-vous vraiment supprimer « %s » ?\n%s" % [building.data.display_name, detail_fr]
 	_delete_confirm_backdrop.visible = true
 
 
 func hide_delete_confirmation() -> void:
+	if is_delete_confirm_open():
+		UiAudio.play(&"close")
 	_pending_delete_building_id = -1
 	if _delete_confirm_backdrop != null:
 		_delete_confirm_backdrop.visible = false
@@ -405,6 +416,7 @@ func toggle_dock_search() -> void:
 	if _dock_search_edit == null:
 		return
 	var opening := not _dock_search_edit.visible
+	UiAudio.play(&"open" if opening else &"close")
 	_dock_search_edit.visible = opening
 	if _dock_search_btn != null:
 		_dock_search_btn.theme_type_variation = &"IvoryTabActive" if opening else &"LapisTab"
@@ -428,6 +440,7 @@ func set_dock_category(cat_id: StringName) -> void:
 
 
 func cycle_dock_category() -> void:
+	UiAudio.play(&"click")
 	var idx := DOCK_CAT_ORDER.find(active_dock_category)
 	var nxt := DOCK_CAT_ORDER[(idx + 1) % DOCK_CAT_ORDER.size()]
 	set_dock_category(nxt)
@@ -595,6 +608,12 @@ func _compact_button_name(bd: BuildingData) -> String:
 			return "Blé"
 		DataRegistry.BUILDING_HOUSE_OF_LIFE:
 			return "Maison de Vie"
+		DataRegistry.BUILDING_TABLET_WORKSHOP:
+			return "Tablettes"
+		DataRegistry.BUILDING_SCRIPTORIUM:
+			return "Scriptorium"
+		DataRegistry.BUILDING_INSTRUMENT_WORKSHOP:
+			return "Instruments"
 		DataRegistry.BUILDING_COPPER_MINE:
 			return "Cuivre"
 		DataRegistry.BUILDING_TIN_MINE:
@@ -867,7 +886,7 @@ func _tool_matches_dock_category(tid: StringName, cat_id: StringName) -> bool:
 		BuildingData.Category.EXTRACTION:
 			return cat_id == DOCK_CAT_EXTRACTION
 		BuildingData.Category.PRODUCTION:
-			if bd.id == DataRegistry.BUILDING_SCRIBE_WORKSHOP or bd.id == &"ink_workshop" or bd.id == &"academy":
+			if bd.id in [DataRegistry.BUILDING_SCRIBE_WORKSHOP, DataRegistry.BUILDING_TABLET_WORKSHOP, DataRegistry.BUILDING_SCRIPTORIUM, DataRegistry.BUILDING_INSTRUMENT_WORKSHOP, &"ink_workshop", &"academy"]:
 				return cat_id == DOCK_CAT_PRODUCTION or cat_id == DOCK_CAT_KNOWLEDGE
 			return cat_id == DOCK_CAT_PRODUCTION
 		BuildingData.Category.STORAGE, BuildingData.Category.EXPLORATION, BuildingData.Category.HOUSING:
@@ -1264,11 +1283,16 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 				stock_lines.append("• %s : %d / %d" % [nm, mini(have_q, req_q), req_q])
 	elif b_data.category == BuildingData.Category.RESEARCH:
 		var active_tid: StringName = _simulation.active_research_id if _simulation != null else &""
+		var cap_pm := b_data.research_rate_per_min if b_data.research_rate_per_min > 0.0 else 12.0
+		var eff_pct := int(round((b.time_working_sec / maxf(0.1, b.time_tracked_sec)) * 100.0)) if b.time_tracked_sec > 0.5 else (100 if b.is_working else 0)
+		stock_lines.append("Capacité : %.0f packs/min • Efficacité : %d %%" % [cap_pm, eff_pct])
 		if b.is_paused:
 			stock_lines.append("Maison de Vie en pause — aucune livraison reçue.")
+		elif _simulation != null and _simulation.research_paused:
+			stock_lines.append("Recherche du royaume en pause (reprendre dans l'Arbre des Savoirs).")
 		elif active_tid == &"":
 			stock_lines.append("Aucune recherche active.")
-			stock_lines.append("• Sélectionnez une technologie dans l'Arbre des Savoirs (R) pour lancer les livraisons.")
+			stock_lines.append("• Sélectionnez ou mettez en file une technologie dans l'Arbre des Savoirs (R).")
 		else:
 			var t_data := registry.get_tech(active_tid)
 			var t_name := t_data.display_name if t_data != null else String(active_tid)
@@ -1280,9 +1304,10 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 			for key in breakdown:
 				var iid := StringName(key)
 				var st: Dictionary = breakdown[key]
+				var in_lab := b.get_input_count(iid)
 				var nm := registry.get_item_display_name_for_qty(iid, int(st["required"]))
-				stock_lines.append("• %s : %d/%d livrées • %d rés. • %d transit • %d manq." % [
-					nm, int(st["delivered"]), int(st["required"]), int(st["reserved"]), int(st["in_transit"]), int(st["missing"])
+				stock_lines.append("• %s : %d/%d étudiées • %d en labo • %d transit • %d manq." % [
+					nm, int(st["delivered"]), int(st["required"]), in_lab, int(st["in_transit"]), int(st["missing"])
 				])
 	elif b_data.category == BuildingData.Category.MONUMENT:
 		var reqs := b.get_current_tier_requirements()
@@ -2767,6 +2792,7 @@ func _register_tool_btn(parent: HBoxContainer, tool_id: StringName, base_label: 
 
 	btn.pressed.connect(func() -> void:
 		if _simulation != null and not _simulation.is_tech_unlocked(required_tech):
+			UiAudio.play(&"denied")
 			show_toast("Recherche requise : %s" % _registry.get_tech_display_name(required_tech), 2.5)
 			return
 		set_active_tool(tool_id)

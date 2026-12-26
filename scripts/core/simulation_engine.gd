@@ -59,6 +59,8 @@ var lifetime_produced: Dictionary = {} # StringName -> int
 var unlocked_techs: Dictionary = {} # StringName -> bool
 var tech_progress: Dictionary = {} # StringName -> Dictionary { StringName -> int }
 var active_research_id: StringName = &""
+var research_queue: Array[StringName] = []
+var research_paused: bool = false
 var ration_buff_timer: float = 0.0
 var active_monument_id: StringName = DataRegistry.BUILDING_MASTABA
 var victory_achieved_flag: bool = false
@@ -102,6 +104,8 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	tech_progress.clear()
 	lifetime_produced.clear()
 	active_research_id = &""
+	research_queue.clear()
+	research_paused = false
 	victory_achieved_flag = false
 	_next_building_id = 1
 	_next_worker_id = 1
@@ -269,7 +273,8 @@ func transfer_manual_item_to_building(building_id: int, item_id: StringName, req
 		else:
 			accepted = upg_acc
 	elif building.data.category == BuildingData.Category.RESEARCH:
-		accepted = _deliver_to_research_building(building, item_id, accepted, null)
+		# Manual E deposit into House of Life stores science packs in the lab for consumption!
+		building.add_input(item_id, accepted)
 	elif building.data.category == BuildingData.Category.MONUMENT:
 		accepted = _deliver_to_monument(building, item_id, accepted)
 	elif building.data.category == BuildingData.Category.EXPLORATION:
@@ -896,44 +901,252 @@ func _deliver_to_research_building(res_b: BuildingInstance, item_id: StringName,
 		if source_b != null:
 			_refund_surplus_delivery(item_id, qty, source_b)
 		return 0
-	var tech := registry.get_tech(active_research_id)
-	if tech == null or not tech.cost.has(item_id):
+	var rem := get_tech_remaining_cost(active_research_id)
+	var need := int(rem.get(item_id, 0))
+	if need <= 0:
 		if source_b != null:
 			_refund_surplus_delivery(item_id, qty, source_b)
 		return 0
+	var lab_cap := mini(maxi(1, res_b.data.max_input_storage), need)
+	var free_in := maxi(0, lab_cap - res_b.get_input_count(item_id))
+	var accepted := mini(qty, free_in)
+	var surplus := qty - accepted
+	if accepted > 0:
+		res_b.add_input(item_id, accepted)
+		economy_changed.emit()
+	if surplus > 0 and source_b != null:
+		_refund_surplus_delivery(item_id, surplus, source_b)
+	return accepted
+
+
+func _credit_research_progress(res_b: BuildingInstance, item_id: StringName, qty: int) -> void:
+	if qty <= 0 or active_research_id == &"" or is_tech_unlocked(active_research_id):
+		return
+	var tech := registry.get_tech(active_research_id)
+	if tech == null or not tech.cost.has(item_id):
+		return
 	if not tech_progress.has(active_research_id):
 		tech_progress[active_research_id] = {}
 	var prog: Dictionary = tech_progress[active_research_id]
 	var req := int(tech.cost[item_id])
 	var paid := int(prog.get(item_id, 0))
-	var accepted := mini(qty, maxi(0, req - paid))
-	var surplus := qty - accepted
+	var add_q := mini(qty, maxi(0, req - paid))
+	if add_q <= 0:
+		return
+	prog[item_id] = paid + add_q
+	stats.record_consumed(item_id, add_q)
+	if res_b != null:
+		res_b.record_throughput_event(sim_time, add_q)
+	if get_tech_remaining_cost(active_research_id).is_empty():
+		_complete_active_research()
+	else:
+		_sync_research_buildings()
+	economy_changed.emit()
 
-	if accepted > 0:
-		prog[item_id] = paid + accepted
-		res_b.record_throughput_event(sim_time, accepted)
-		var unlocked_now := get_tech_remaining_cost(active_research_id).is_empty()
-		if unlocked_now:
-			var completed_id := active_research_id
-			unlocked_techs[completed_id] = true
-			sim_index.mark_tech_changed()
-			tech_progress.erase(completed_id)
-			active_research_id = &""
-			for b_id in buildings:
-				var rb: BuildingInstance = buildings[b_id]
-				if rb.data.category == BuildingData.Category.RESEARCH:
-					_cancel_in_transit_deliveries_to(rb)
-			_sync_research_buildings()
-			tech_unlocked.emit(completed_id, tech.display_name)
-			_emit_monument_snapshot()
-			map_changed.emit()
-		else:
-			_sync_research_buildings()
-		economy_changed.emit()
 
-	if surplus > 0 and source_b != null:
-		_refund_surplus_delivery(item_id, surplus, source_b)
-	return accepted
+func _complete_active_research() -> void:
+	var completed_id := active_research_id
+	if completed_id == &"":
+		return
+	var tech := registry.get_tech(completed_id)
+	unlocked_techs[completed_id] = true
+	sim_index.mark_tech_changed()
+	tech_progress.erase(completed_id)
+	research_queue.erase(completed_id)
+	active_research_id = &""
+	for b_id in buildings:
+		var rb: BuildingInstance = buildings[b_id]
+		if rb.data.category == BuildingData.Category.RESEARCH:
+			_cancel_in_transit_deliveries_to(rb)
+	_advance_research_queue()
+	_sync_research_buildings()
+	if tech != null:
+		tech_unlocked.emit(completed_id, tech.display_name)
+	_emit_monument_snapshot()
+	map_changed.emit()
+
+
+func _step_research_building(b: BuildingInstance, step_dt: float) -> void:
+	b.time_tracked_sec += step_dt
+	if active_research_id == &"" or research_paused or is_tech_unlocked(active_research_id):
+		b.is_working = false
+		b.work_progress = 0.0
+		return
+	var rem := get_tech_remaining_cost(active_research_id)
+	if rem.is_empty():
+		_complete_active_research()
+		return
+	var chosen_item: StringName = &""
+	for k in rem:
+		var iid := StringName(k)
+		if b.get_input_count(iid) > 0:
+			chosen_item = iid
+			break
+	if chosen_item == &"":
+		b.is_working = false
+		b.work_progress = 0.0
+		b.time_starved_sec += step_dt
+		return
+	var rate_pm := maxf(1.0, b.data.research_rate_per_min if b.data.research_rate_per_min > 0.0 else 12.0)
+	var cycle_time := 60.0 / rate_pm
+	var speed_mult := (1.0 + get_effective_ration_speed_bonus()) if is_ration_buff_active() else 1.0
+	b.is_working = true
+	b.time_working_sec += step_dt
+	b.work_timer += step_dt * speed_mult
+	b.work_progress = clampf(b.work_timer / cycle_time, 0.0, 1.0)
+	if b.work_timer >= cycle_time:
+		b.work_timer -= cycle_time
+		if b.take_stored(chosen_item, 1):
+			_credit_research_progress(b, chosen_item, 1)
+		b.work_progress = clampf(b.work_timer / cycle_time, 0.0, 1.0)
+
+
+func queue_research(tech_id: StringName, auto_add_prereqs: bool = true) -> Array[StringName]:
+	var added: Array[StringName] = []
+	if tech_id == &"" or registry.get_tech(tech_id) == null or is_tech_unlocked(tech_id):
+		return added
+	var chain: Array[StringName] = []
+	if auto_add_prereqs:
+		_collect_prereqs_topo(tech_id, chain, {})
+	else:
+		if not are_tech_prerequisites_met(tech_id):
+			return added
+		chain.append(tech_id)
+	for tid in chain:
+		if is_tech_unlocked(tid):
+			continue
+		if tid == active_research_id or research_queue.has(tid):
+			continue
+		research_queue.append(tid)
+		added.append(tid)
+	if active_research_id == &"":
+		_advance_research_queue()
+	_sync_research_buildings()
+	economy_changed.emit()
+	return added
+
+
+func _collect_prereqs_topo(tid: StringName, out: Array[StringName], visited: Dictionary) -> void:
+	if visited.has(tid) or is_tech_unlocked(tid):
+		return
+	visited[tid] = true
+	var t := registry.get_tech(tid)
+	if t == null:
+		return
+	for pre_id in t.prerequisites:
+		_collect_prereqs_topo(pre_id, out, visited)
+	out.append(tid)
+
+
+func remove_from_research_queue(tech_id: StringName) -> bool:
+	var changed := false
+	if active_research_id == tech_id:
+		active_research_id = &""
+		changed = true
+	if research_queue.has(tech_id):
+		research_queue.erase(tech_id)
+		changed = true
+	if not changed:
+		return false
+	var cleaned: Array[StringName] = []
+	for tid in research_queue:
+		var t := registry.get_tech(tid)
+		if t == null or is_tech_unlocked(tid):
+			continue
+		var ok := true
+		for pre in t.prerequisites:
+			if not is_tech_unlocked(pre) and pre != active_research_id and not cleaned.has(pre):
+				ok = false
+				break
+		if ok:
+			cleaned.append(tid)
+	research_queue = cleaned
+	if active_research_id == &"":
+		_advance_research_queue()
+	_sync_research_buildings()
+	economy_changed.emit()
+	return true
+
+
+func move_research_in_queue(tech_id: StringName, delta: int) -> bool:
+	var idx := research_queue.find(tech_id)
+	if idx == -1:
+		return false
+	var target_idx := clampi(idx + delta, 0, research_queue.size() - 1)
+	if target_idx == idx:
+		return false
+	var tmp := research_queue.duplicate()
+	tmp.remove_at(idx)
+	tmp.insert(target_idx, tech_id)
+	for i in range(tmp.size()):
+		var t := registry.get_tech(tmp[i])
+		if t == null:
+			continue
+		for pre in t.prerequisites:
+			if not is_tech_unlocked(pre) and pre != active_research_id:
+				var pre_pos := tmp.find(pre)
+				if pre_pos == -1 or pre_pos > i:
+					return false
+	research_queue = tmp
+	economy_changed.emit()
+	return true
+
+
+func set_research_paused(paused: bool) -> void:
+	if research_paused == paused:
+		return
+	research_paused = paused
+	_status_dirty = true
+	economy_changed.emit()
+
+
+func _advance_research_queue() -> void:
+	for i in range(research_queue.size()):
+		var cand := research_queue[i]
+		if not is_tech_unlocked(cand) and are_tech_prerequisites_met(cand):
+			active_research_id = cand
+			research_queue.remove_at(i)
+			return
+
+
+func get_research_metrics() -> Dictionary:
+	var labs_total := 0
+	var labs_working := 0
+	var cap_pm := 0.0
+	var actual_pm := 0.0
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		if b.is_under_construction or b.data.category != BuildingData.Category.RESEARCH:
+			continue
+		labs_total += 1
+		if not b.is_paused and not (b.is_upgrading and b.is_upgrade_funded()):
+			cap_pm += maxf(1.0, b.data.research_rate_per_min if b.data.research_rate_per_min > 0.0 else 12.0)
+		if b.is_working:
+			labs_working += 1
+		actual_pm += b.get_throughput_per_minute(sim_time)
+	var bottleneck_fr := ""
+	if labs_total == 0:
+		bottleneck_fr = "Aucune Maison de Vie construite"
+	elif research_paused:
+		bottleneck_fr = "Recherche en pause"
+	elif active_research_id == &"":
+		bottleneck_fr = "Aucune recherche sélectionnée"
+	elif labs_working == 0:
+		var rem := get_tech_remaining_cost(active_research_id)
+		var missing_names: PackedStringArray = []
+		for k in rem:
+			missing_names.append(registry.get_item_display_name(StringName(k)))
+		bottleneck_fr = "Manque de packs : %s" % ", ".join(missing_names)
+	return {
+		"active_id": active_research_id,
+		"paused": research_paused,
+		"queue": research_queue.duplicate(),
+		"labs_total": labs_total,
+		"labs_working": labs_working,
+		"capacity_per_min": cap_pm,
+		"actual_per_min": actual_pm,
+		"bottleneck_fr": bottleneck_fr,
+	}
 
 
 func is_player_near_research_building() -> bool:
@@ -1020,14 +1233,18 @@ func contribute_to_tech(tech_id: StringName) -> Dictionary:
 	var rem_after := get_tech_remaining_cost(tech_id)
 	var unlocked_now := rem_after.is_empty()
 	if unlocked_now:
-		unlocked_techs[tech_id] = true
-		sim_index.mark_tech_changed()
-		tech_progress.erase(tech_id)
 		if active_research_id == tech_id:
-			active_research_id = &""
-		tech_unlocked.emit(tech_id, tech.display_name)
-		_emit_monument_snapshot()
-		map_changed.emit()
+			_complete_active_research()
+		else:
+			unlocked_techs[tech_id] = true
+			sim_index.mark_tech_changed()
+			tech_progress.erase(tech_id)
+			research_queue.erase(tech_id)
+			tech_unlocked.emit(tech_id, tech.display_name)
+			_emit_monument_snapshot()
+			map_changed.emit()
+	elif total_added > 0:
+		_sync_research_buildings()
 
 	if total_added > 0 or unlocked_now:
 		economy_changed.emit()
@@ -2131,9 +2348,12 @@ func _run_simulation_tick(step_dt: float) -> void:
 		var b: BuildingInstance = buildings[b_id]
 		if b.is_paused or b.is_under_construction:
 			continue
-		# Suspend production ONLY while builders are performing an already-funded upgrade!
+		# Suspend production/research ONLY while builders are performing an already-funded upgrade!
 		if not (b.is_upgrading and b.is_upgrade_funded()):
-			_step_building_production(b, step_dt)
+			if b.data.category == BuildingData.Category.RESEARCH:
+				_step_research_building(b, step_dt)
+			else:
+				_step_building_production(b, step_dt)
 		if b.data.worker_capacity > 0 and b.road_connected:
 			_try_dispatch_workers(b)
 
@@ -3221,7 +3441,18 @@ func _update_building_statuses() -> void:
 			b.status_flag = BuildingInstance.StatusFlag.NO_ROAD
 			continue
 
-		if b.data.category == BuildingData.Category.MONUMENT or b.data.category == BuildingData.Category.STORAGE or b.data.category == BuildingData.Category.HOUSING or b.data.category == BuildingData.Category.RESEARCH:
+		if b.data.category == BuildingData.Category.RESEARCH:
+			b.has_reachable_target = true
+			if active_research_id != &"" and not research_paused and not b.is_working:
+				b.status_flag = BuildingInstance.StatusFlag.MISSING_INPUTS
+				for k in get_tech_remaining_cost(active_research_id):
+					var iid := StringName(k)
+					if b.get_input_count(iid) <= 0:
+						b.missing_input_items.append(iid)
+			else:
+				b.status_flag = BuildingInstance.StatusFlag.NONE
+			continue
+		if b.data.category == BuildingData.Category.MONUMENT or b.data.category == BuildingData.Category.STORAGE or b.data.category == BuildingData.Category.HOUSING:
 			b.has_reachable_target = true
 			b.status_flag = BuildingInstance.StatusFlag.NONE
 			continue

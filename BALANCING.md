@@ -62,3 +62,17 @@
 | Raffinerie d'or | 2 Minerai or + 1 Lingot bronze | 1 Lingot d'or | 7.0 s | 8.6/min |
 
 *(Les nouvelles chaînes de la Phase 4 et les coûts technologiques de la Phase 5 seront documentés ici au fur et à mesure de leur implémentation.)*
+
+---
+
+## 4. Système de Recherche par Packs Scientifiques (Phase 1 — v0.8.0)
+
+| Pack scientifique | Ère | Atelier | Recette standard | Recette alternative |
+|---|---|---|---|---|
+| Tablette de savoir (`science_tablet`) | I | Atelier de tablettes | 1 Argile + 1 Rouleau (8 s) | — |
+| Manuscrit savant (`science_manuscript`) | II | Scriptorium savant | 1 Rouleau + 1 Bloc taillé + 1 Lingot de cuivre (10 s) | 1 Rouleau + 1 Encre + 1 Lingot de cuivre → 2 (9 s, *Comptabilité royale*) |
+| Instrument scientifique (`science_instrument`) | III | Atelier d'instruments | 1 Lingot de bronze + 1 Planche + 1 Cordage (12 s) | — |
+| Traité royal (`tech_treatise`) | IV | Académie royale | 2 Rouleaux + 1 Encre (12 s) | 2 Rouleaux + 1 Encre + 1 Lingot d'or → 2 (10 s, *Orfèvrerie*) |
+
+- **Cadence des laboratoires** : *Maison de Vie* T1 = **12 packs/min** (1 pack / 5 s) ; *Grande Maison de Vie* T2 = **24 packs/min** (1 pack / 2,5 s). Cumulables en parallèle.
+- **Coûts technologiques** : Ère I (`15–25` Tablettes), Ère II (`30–35` Tablettes + `20` Manuscrits), Ère III (`40–45` Tablettes + `30–35` Manuscrits + `20` Instruments), Ère IV (`55–84` Tablettes + `45–70` Manuscrits + `30–49` Instruments + `20–28` Traités royaux), avec passerelles sans cycle.

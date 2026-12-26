@@ -44,6 +44,7 @@ enum PlacementMode {
 @export var max_output_storage: int = 12
 @export var worker_capacity: int = 2
 @export var housing_capacity: int = 0
+@export var research_rate_per_min: float = 0.0 # Research packs consumed per minute by RESEARCH labs (0 = non-lab)
 
 # Generic in-place upgrade (works for Tier-2 workshops and Monument chaining!).
 @export var upgrade_to_id: StringName = &""

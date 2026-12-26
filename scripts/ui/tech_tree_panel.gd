@@ -55,6 +55,10 @@ var _item_icon_fn: Callable = Callable()
 
 var _progress_summary_lbl: Label
 var _no_house_banner: PanelContainer
+var _queue_bar_panel: PanelContainer
+var _queue_metrics_lbl: Label
+var _queue_pause_btn: Button
+var _queue_items_hbox: HBoxContainer
 var _era_jump_buttons: Dictionary = {} # int -> Button
 var _zoom_label: Button
 var _recenter_btn: Button
@@ -78,6 +82,7 @@ var _detail_costs_vbox: VBoxContainer
 var _detail_progress_bar: ProgressBar
 var _detail_progress_lbl: Label
 var _detail_auto_btn: Button
+var _detail_queue_btn: Button
 var _detail_action_btn: Button
 var _detail_status_hint: Label
 
@@ -443,6 +448,44 @@ func _build_shell() -> void:
 	_no_house_banner.add_child(nh_lbl)
 	root_v.add_child(_no_house_banner)
 
+	# Research Queue & Science Cadence Bar (Phase 1)
+	_queue_bar_panel = PanelContainer.new()
+	_queue_bar_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.045, 0.115, 0.185, 0.96), KemetTheme.GOLD_DIM, 8, 1, 10, 5, 0))
+	root_v.add_child(_queue_bar_panel)
+	var q_hbox := HBoxContainer.new()
+	q_hbox.add_theme_constant_override("separation", 8)
+	_queue_bar_panel.add_child(q_hbox)
+
+	_queue_pause_btn = Button.new()
+	_queue_pause_btn.text = "⏸ Pause"
+	_queue_pause_btn.focus_mode = Control.FOCUS_NONE
+	_queue_pause_btn.custom_minimum_size = Vector2(78, 24)
+	_queue_pause_btn.add_theme_font_size_override("font_size", 10)
+	_queue_pause_btn.tooltip_text = "Suspendre / reprendre la recherche sans perdre la progression"
+	_queue_pause_btn.pressed.connect(func() -> void:
+		if _simulation != null:
+			_simulation.set_research_paused(not _simulation.research_paused)
+			refresh()
+	)
+	q_hbox.add_child(_queue_pause_btn)
+
+	_queue_metrics_lbl = Label.new()
+	_queue_metrics_lbl.text = "Labos : 0 • 0 packs/min"
+	_queue_metrics_lbl.add_theme_font_size_override("font_size", 11)
+	_queue_metrics_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	q_hbox.add_child(_queue_metrics_lbl)
+
+	var q_scroll := ScrollContainer.new()
+	q_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	q_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	q_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	q_scroll.custom_minimum_size = Vector2(180, 26)
+	q_hbox.add_child(q_scroll)
+
+	_queue_items_hbox = HBoxContainer.new()
+	_queue_items_hbox.add_theme_constant_override("separation", 5)
+	q_scroll.add_child(_queue_items_hbox)
+
 	# --- Main Content: Scrollable Vertical Tree (Left) + Collapsible Detail Sidebar (Right) ---
 	var body_h := HBoxContainer.new()
 	body_h.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -600,6 +643,18 @@ func _build_shell() -> void:
 		active_research_toggled.emit(&"" if is_auto else _selected_tech_id)
 	)
 	d_outer.add_child(_detail_auto_btn)
+
+	_detail_queue_btn = Button.new()
+	_detail_queue_btn.text = "+ File d'attente (avec prérequis)"
+	_detail_queue_btn.focus_mode = Control.FOCUS_NONE
+	_detail_queue_btn.custom_minimum_size = Vector2(0, 30)
+	_detail_queue_btn.add_theme_font_size_override("font_size", 11)
+	_detail_queue_btn.pressed.connect(func() -> void:
+		if _selected_tech_id != &"" and _simulation != null:
+			_simulation.queue_research(_selected_tech_id, true)
+			refresh()
+	)
+	d_outer.add_child(_detail_queue_btn)
 
 
 func _make_small_divider(label_fr: String) -> Control:
@@ -985,6 +1040,7 @@ func refresh() -> void:
 	_progress_summary_lbl.text = "%d / %d maîtrisées • Ctrl+Molette : zoom • Glisser : déplacer" % [unlocked_total, total_techs]
 	if _no_house_banner != null:
 		_no_house_banner.visible = not _simulation.has_research_building()
+	_refresh_queue_bar()
 
 	for era_idx in _era_jump_buttons:
 		var btn: Button = _era_jump_buttons[era_idx]
@@ -1203,6 +1259,8 @@ func _refresh_details_panel() -> void:
 		_detail_action_btn.disabled = true
 		_detail_action_btn.theme_type_variation = &""
 		_detail_auto_btn.visible = false
+		if _detail_queue_btn != null:
+			_detail_queue_btn.visible = false
 	elif not prereqs_ok:
 		_detail_status_hint.text = str(check["reason_fr"])
 		_detail_status_hint.add_theme_color_override("font_color", Color(0.95, 0.66, 0.44))
@@ -1210,8 +1268,18 @@ func _refresh_details_panel() -> void:
 		_detail_action_btn.disabled = true
 		_detail_action_btn.theme_type_variation = &""
 		_detail_auto_btn.visible = false
+		if _detail_queue_btn != null:
+			_detail_queue_btn.visible = true
+			var in_q := _simulation.research_queue.has(tech.id)
+			_detail_queue_btn.text = "✓ Déjà en file d'attente" if in_q else "+ File d'attente (avec prérequis)"
+			_detail_queue_btn.disabled = in_q
 	else:
 		_detail_auto_btn.visible = true
+		if _detail_queue_btn != null:
+			_detail_queue_btn.visible = not is_auto
+			var in_q2 := _simulation.research_queue.has(tech.id)
+			_detail_queue_btn.text = "✓ En file d'attente" if in_q2 else "+ Ajouter à la file d'attente"
+			_detail_queue_btn.disabled = in_q2
 		_detail_auto_btn.text = "✦ Recherche auto active (Désactiver)" if is_auto else "✦ Activer la recherche auto"
 		_detail_auto_btn.theme_type_variation = &"GoldAction" if is_auto else &""
 		var near_hol := bool(check.get("near_research", false))
@@ -1243,6 +1311,94 @@ func _refresh_details_panel() -> void:
 			_detail_action_btn.tooltip_text = "Prenez des ressources compatibles dans votre sac (E) près d'un entrepôt ou atelier."
 			_detail_action_btn.disabled = true
 			_detail_action_btn.theme_type_variation = &""
+
+
+func _refresh_queue_bar() -> void:
+	if _simulation == null or _registry == null or _queue_items_hbox == null:
+		return
+	var m := _simulation.get_research_metrics()
+	if _queue_pause_btn != null:
+		_queue_pause_btn.text = "▶ Reprendre" if bool(m["paused"]) else "⏸ Pause"
+	if _queue_metrics_lbl != null:
+		var bn := str(m.get("bottleneck_fr", ""))
+		var base_txt := "Maisons de Vie : %d/%d • %.1f / %.0f packs/min" % [int(m["labs_working"]), int(m["labs_total"]), float(m["actual_per_min"]), float(m["capacity_per_min"])]
+		_queue_metrics_lbl.text = (base_txt + " • ⚠ " + bn) if not bn.is_empty() else base_txt
+		_queue_metrics_lbl.add_theme_color_override("font_color", Color(0.98, 0.72, 0.44) if not bn.is_empty() else KemetTheme.TURQUOISE)
+
+	for ch in _queue_items_hbox.get_children():
+		ch.queue_free()
+
+	var act_id: StringName = m["active_id"]
+	if act_id != &"":
+		_add_queue_chip(act_id, true, -1, 0)
+	var q: Array = m["queue"]
+	for i in range(q.size()):
+		_add_queue_chip(StringName(q[i]), false, i, q.size())
+	if act_id == &"" and q.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "File vide — cliquez sur une technologie pour l'ajouter."
+		empty_lbl.add_theme_font_size_override("font_size", 10)
+		empty_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+		_queue_items_hbox.add_child(empty_lbl)
+
+
+func _add_queue_chip(tid: StringName, is_active: bool, q_idx: int, q_len: int) -> void:
+	var t := _registry.get_tech(tid)
+	if t == null:
+		return
+	var chip := PanelContainer.new()
+	var border := KemetTheme.TURQUOISE if is_active else KemetTheme.GOLD_DIM
+	chip.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.08, 0.21, 0.32, 0.96), border, 6, 1, 6, 2, 0))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 3)
+	chip.add_child(h)
+
+	var name_btn := Button.new()
+	var pct := int(round(_simulation.get_tech_progress_ratio(tid) * 100.0))
+	name_btn.text = ("✦ %s (%d%%)" % [t.display_name, pct]) if is_active else ("%d. %s" % [q_idx + 1, t.display_name])
+	name_btn.flat = true
+	name_btn.focus_mode = Control.FOCUS_NONE
+	name_btn.add_theme_font_size_override("font_size", 10)
+	name_btn.pressed.connect(func() -> void:
+		_select_tech(tid)
+		scroll_to_tech(tid, true)
+	)
+	h.add_child(name_btn)
+
+	if not is_active and q_idx > 0:
+		var up_b := Button.new()
+		up_b.text = "◀"
+		up_b.flat = true
+		up_b.focus_mode = Control.FOCUS_NONE
+		up_b.add_theme_font_size_override("font_size", 9)
+		up_b.pressed.connect(func() -> void:
+			_simulation.move_research_in_queue(tid, -1)
+			refresh()
+		)
+		h.add_child(up_b)
+	if not is_active and q_idx < q_len - 1:
+		var dn_b := Button.new()
+		dn_b.text = "▶"
+		dn_b.flat = true
+		dn_b.focus_mode = Control.FOCUS_NONE
+		dn_b.add_theme_font_size_override("font_size", 9)
+		dn_b.pressed.connect(func() -> void:
+			_simulation.move_research_in_queue(tid, 1)
+			refresh()
+		)
+		h.add_child(dn_b)
+
+	var rm_b := Button.new()
+	rm_b.text = "✕"
+	rm_b.flat = true
+	rm_b.focus_mode = Control.FOCUS_NONE
+	rm_b.add_theme_font_size_override("font_size", 9)
+	rm_b.pressed.connect(func() -> void:
+		_simulation.remove_from_research_queue(tid)
+		refresh()
+	)
+	h.add_child(rm_b)
+	_queue_items_hbox.add_child(chip)
 
 
 func _add_unlock_row(icon_tex: Texture2D, text_fr: String) -> void:

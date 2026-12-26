@@ -208,6 +208,7 @@ func _run_all_tests() -> void:
 	await test_physical_logistics_overhaul_all_scenarios()
 	await test_logistics_consistency_upgrades_research_and_reserves()
 	await test_new_game_maison_de_vie_catalog_to_first_research()
+	await test_phase1_science_packs_labs_and_research_queue()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -758,12 +759,11 @@ func test_progressive_tech_funding_and_auto_research() -> void:
 	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
 	var hol := sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, base + Vector2i(4, 0), false, false, true)
 	_connect_buildings_road(sim, wh, hol)
-	wh.add_input(DataRegistry.ITEM_BRICK, 50)
-	wh.add_input(DataRegistry.ITEM_PAPYRUS_SCROLL, 25)
+	wh.add_input(DataRegistry.ITEM_SCIENCE_TABLET, 20)
 	sim.set_active_research(DataRegistry.TECH_MASONRY)
 
-	# Workers must physically haul bricks & scrolls from Warehouse to Maison de Vie to unlock Masonry!
-	for _i in range(800):
+	# Workers must physically haul Science Tablets from Warehouse to Maison de Vie, which consumes them at 12/min to unlock Masonry!
+	for _i in range(1000):
 		sim.tick(0.2)
 		if sim.is_tech_unlocked(DataRegistry.TECH_MASONRY):
 			break
@@ -1011,9 +1011,12 @@ func test_toolbar_declutter_unlock_flash_and_escape_chain() -> void:
 	_prepare_pad(main_node.simulation, ws_pos, Vector2i(6, 4))
 	var hol := main_node.simulation.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, ws_pos, false, false, true)
 	main_node.simulation.set_active_research(DataRegistry.TECH_MASONRY)
-	main_node.simulation.transfer_manual_item_to_building(hol.id, DataRegistry.ITEM_PAPYRUS_SCROLL, 20)
-	main_node.simulation.transfer_manual_item_to_building(hol.id, DataRegistry.ITEM_BRICK, 45)
-	_assert(main_node.simulation.is_tech_unlocked(DataRegistry.TECH_MASONRY), "Masonry should unlock via Maison de Vie delivery")
+	main_node.simulation.transfer_manual_item_to_building(hol.id, DataRegistry.ITEM_SCIENCE_TABLET, 15)
+	for _i in range(600):
+		main_node.simulation.tick(0.2)
+		if main_node.simulation.is_tech_unlocked(DataRegistry.TECH_MASONRY):
+			break
+	_assert(main_node.simulation.is_tech_unlocked(DataRegistry.TECH_MASONRY), "Masonry should unlock via Maison de Vie science tablet study")
 	_assert(main_node.hud.is_tool_button_visible(HudController.TOOL_PAVED_ROAD), "Paved Road must appear immediately upon unlocking Masonry")
 	_assert(main_node.hud.is_tool_button_visible(DataRegistry.BUILDING_STONE_MASON), "Stone Mason must appear immediately upon unlocking Masonry")
 
@@ -1635,13 +1638,13 @@ func test_logistics_consistency_upgrades_research_and_reserves() -> void:
 	var hol_pos := m_sim.world_gen.spawn_cell + Vector2i(10, 0)
 	_prepare_pad(m_sim, hol_pos, Vector2i(4, 4))
 	var hol := m_sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, hol_pos, false, false, true)
-	main_node.player.add_item(DataRegistry.ITEM_PAPYRUS_SCROLL, 5)
+	main_node.player.add_item(DataRegistry.ITEM_SCIENCE_TABLET, 5)
 	main_node.player.global_position = m_sim.grid.cell_to_world_center(m_sim.world_gen.spawn_cell)
 	_assert(not m_sim.is_player_near_research_building(), "Player at spawn must not be near distant Maison de Vie")
 	var far_check := m_sim.can_contribute_to_tech(DataRegistry.TECH_MASONRY)
 	_assert(not bool(far_check["ok"]) and not bool(far_check["near_research"]), "Manual research contribution must be REFUSED when far from Maison de Vie")
 	var far_res := m_sim.contribute_to_tech(DataRegistry.TECH_MASONRY)
-	_assert(int(far_res["contributed"]) == 0 and main_node.player.get_item_count(DataRegistry.ITEM_PAPYRUS_SCROLL) == 5, "Distant manual contribution must consume 0 items")
+	_assert(int(far_res["contributed"]) == 0 and main_node.player.get_item_count(DataRegistry.ITEM_SCIENCE_TABLET) == 5, "Distant manual contribution must consume 0 items")
 
 	# Move player right next to the operational Maison de Vie -> manual contribution SUCCEEDS!
 	main_node.player.global_position = hol.get_world_center() + Vector2(0.0, 64.0)
@@ -1649,7 +1652,7 @@ func test_logistics_consistency_upgrades_research_and_reserves() -> void:
 	var near_check := m_sim.can_contribute_to_tech(DataRegistry.TECH_MASONRY)
 	_assert(bool(near_check["ok"]) and bool(near_check["near_research"]), "Manual research contribution must be ALLOWED beside operational Maison de Vie")
 	var near_res := m_sim.contribute_to_tech(DataRegistry.TECH_MASONRY)
-	_assert(int(near_res["contributed"]) == 5 and main_node.player.get_item_count(DataRegistry.ITEM_PAPYRUS_SCROLL) == 0, "Nearby manual contribution must invest 5 scrolls physically")
+	_assert(int(near_res["contributed"]) == 5 and main_node.player.get_item_count(DataRegistry.ITEM_SCIENCE_TABLET) == 0, "Nearby manual contribution must invest 5 tablets physically")
 	main_node.queue_free()
 
 	# 10. Performance check: 200 buildings + 20 simultaneous physical upgrades stays well under 20Hz budget!
@@ -1759,20 +1762,74 @@ func test_new_game_maison_de_vie_catalog_to_first_research() -> void:
 	await process_frame
 	_assert(hud._insp_stocks_label.text.contains("Maçonnerie"), "Maison de Vie inspector must display active research name and supply progress")
 
-	# 6. Complete first research (Masonry: 20 scrolls + 45 bricks) using BOTH manual player contribution AND automated worker deliveries!
+	# 6. Complete first research (Masonry: 15 science_tablet) using BOTH manual player contribution AND automated worker deliveries!
 	main_node.player.global_position = hol.get_world_center() + Vector2(0.0, 64.0)
-	main_node.player.add_item(DataRegistry.ITEM_PAPYRUS_SCROLL, 10)
+	main_node.player.add_item(DataRegistry.ITEM_SCIENCE_TABLET, 5)
 	var manual_res := sim.contribute_to_tech(DataRegistry.TECH_MASONRY)
-	_assert(int(manual_res["contributed"]) == 10, "Manual contribution beside Maison de Vie must deliver 10 scrolls")
+	_assert(int(manual_res["contributed"]) == 5, "Manual contribution beside Maison de Vie must deliver 5 science tablets")
 
-	# Add remaining 10 scrolls into Starter Warehouse (which already has 50 bricks left after 15 for Maison de Vie!)
-	starter_wh.add_input(DataRegistry.ITEM_PAPYRUS_SCROLL, 10)
+	# Add remaining 10 science tablets into Starter Warehouse -> workers deliver & Maison de Vie consumes them!
+	starter_wh.add_input(DataRegistry.ITEM_SCIENCE_TABLET, 10)
 	for _i in range(1200):
 		sim.tick(0.2)
 		if sim.is_tech_unlocked(DataRegistry.TECH_MASONRY):
 			break
 	_assert(sim.is_tech_unlocked(DataRegistry.TECH_MASONRY), "Combined manual + automated Maison de Vie deliveries must unlock first research (Masonry)")
 	main_node.queue_free()
+
+
+func test_phase1_science_packs_labs_and_research_queue() -> void:
+	var sim := _new_sim(1337)
+	# 1. Verify all 4 science packs & workshops exist and DAG is cycle-free
+	for iid: StringName in [DataRegistry.ITEM_SCIENCE_TABLET, DataRegistry.ITEM_SCIENCE_MANUSCRIPT, DataRegistry.ITEM_SCIENCE_INSTRUMENT, DataRegistry.ITEM_TECH_TREATISE]:
+		_assert(sim.registry.get_item(iid) != null, "Science pack '%s' must be registered" % String(iid))
+	for bid: StringName in [DataRegistry.BUILDING_HOUSE_OF_LIFE, DataRegistry.BUILDING_GRAND_HOUSE_OF_LIFE, DataRegistry.BUILDING_TABLET_WORKSHOP, DataRegistry.BUILDING_SCRIPTORIUM, DataRegistry.BUILDING_INSTRUMENT_WORKSHOP]:
+		_assert(sim.registry.get_building(bid) != null, "Science building '%s' must be registered" % String(bid))
+
+	# 2. Research Queue: queuing a deep Era II tech auto-enqueues all missing prerequisites in topological order!
+	var added := sim.queue_research(DataRegistry.TECH_COPPER_TOOLS, true)
+	_assert(added.size() >= 3, "Queuing Copper Tools must auto-enqueue its prerequisites")
+	_assert(sim.active_research_id == DataRegistry.TECH_MASONRY or sim.active_research_id == DataRegistry.TECH_LOGISTICS, "First prereq must start automatically")
+	_assert(sim.research_queue.has(DataRegistry.TECH_COPPER_TOOLS), "Target tech must be in research_queue")
+
+	# Pause & resume without losing progress
+	sim.set_research_paused(true)
+	_assert(sim.research_paused, "Research pause flag must toggle on")
+	var base := sim.world_gen.spawn_cell + Vector2i(8, -2)
+	_prepare_pad(sim, base, Vector2i(14, 6))
+	var lab1 := sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, base, false, false, true)
+	var lab2 := sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, base + Vector2i(4, 0), false, false, true)
+	lab1.add_input(DataRegistry.ITEM_SCIENCE_TABLET, 15)
+	lab2.add_input(DataRegistry.ITEM_SCIENCE_TABLET, 15)
+	for _i in range(40):
+		sim.tick(0.2)
+	_assert(sim.get_tech_progress_ratio(sim.active_research_id) == 0.0, "Paused research must consume 0 packs")
+
+	# Save v8 round-trip preserves research_queue & research_paused!
+	var saved_v8 := SaveManager.serialize_simulation(sim)
+	_assert(int(saved_v8.get("version", 0)) == 8, "SaveManager must emit version 8")
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved_v8), "Save v8 must reload cleanly")
+	_assert(rel.research_paused and rel.research_queue.size() == sim.research_queue.size(), "Save v8 must preserve research_queue and research_paused")
+
+	# Resume -> 2 labs working in parallel run at 24 packs/min capacity & auto-advance queue on completion!
+	sim.set_research_paused(false)
+	var first_active := sim.active_research_id
+	sim.tick(0.2)
+	var metrics := sim.get_research_metrics()
+	_assert(int(metrics["labs_total"]) == 2 and int(metrics["labs_working"]) == 2, "Both Houses of Life must work in parallel")
+	_assert(is_equal_approx(float(metrics["capacity_per_min"]), 24.0), "2 Tier-1 Houses of Life must provide 24 packs/min capacity")
+
+	for _i in range(400):
+		sim.tick(0.2)
+		if sim.is_tech_unlocked(first_active):
+			break
+	_assert(sim.is_tech_unlocked(first_active), "Parallel Houses of Life must complete first queued tech")
+	_assert(sim.active_research_id != &"" and sim.active_research_id != first_active, "Research queue must auto-advance to the next queued tech!")
+
+	# Remove from queue cleans up dependents cleanly
+	_assert(sim.remove_from_research_queue(DataRegistry.TECH_COPPER_PROSPECTING), "Removing queued tech must succeed")
+	_assert(not sim.research_queue.has(DataRegistry.TECH_COPPER_TOOLS), "Removing prerequisite from queue must also prune dependent queued tech")
 
 
 func test_terrain_clutter_and_clearing() -> void:
@@ -1922,12 +1979,18 @@ func test_player_build_overlap_and_unstuck() -> void:
 	var sprite := player.get_node("AnimatedSprite2D") as AnimatedSprite2D
 	var frames := sprite.sprite_frames
 	if frames != null:
-		for direction in ["down", "left", "right", "up"]:
+		var directions := ["right", "down_right", "down", "down_left", "left", "up_left", "up", "up_right"]
+		for i in directions.size():
+			var direction: String = directions[i]
+			player._update_facing_direction(Vector2.RIGHT.rotated(i * PI / 4.0))
+			player._update_player_animation(true)
+			_assert(sprite.animation == StringName("walk_" + direction), "Incorrect facing for " + direction)
+			_assert(frames.get_frame_count("mine_" + direction) == 4, "Missing mining frames for " + direction)
 			_assert(frames.has_animation("idle_" + direction), "Player should have an idle animation for " + direction)
 			_assert(frames.has_animation("walk_" + direction), "Player should have a walk animation for " + direction)
 			_assert(frames.get_frame_count("walk_" + direction) == 4, "Each walk animation should have four frames")
 		var left_frame := frames.get_frame_texture("walk_left", 0) as AtlasTexture
-		_assert(left_frame != null and left_frame.region == Rect2(0, 64, 64, 64), "Left-facing frames should use the second sprite-sheet row")
+		_assert(left_frame != null and left_frame.region == Rect2(0, 128, 128, 128), "Left-facing frames should use the second sprite-sheet row")
 	player.bind_simulation(sim)
 	var monument := sim.get_monument_building()
 	var far_footprint_cell := monument.origin + monument.data.footprint - Vector2i.ONE
@@ -2231,11 +2294,10 @@ func test_warehouse_full_redistribution_cycle() -> void:
 	var wh_r := sim_r.place_building(DataRegistry.BUILDING_WAREHOUSE, rbase, false, false, true)
 	var hol_r := sim_r.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, rbase + Vector2i(4, 0), false, false, true)
 	_connect_buildings_road(sim_r, wh_r, hol_r)
-	wh_r.add_input(DataRegistry.ITEM_PAPYRUS_SCROLL, 10)
-	wh_r.add_input(DataRegistry.ITEM_CUT_STONE, 10)
+	wh_r.add_input(DataRegistry.ITEM_SCIENCE_TABLET, 10)
 	sim_r.set_active_research(DataRegistry.TECH_COPPER_PROSPECTING)
-	for _i in range(250):
+	for _i in range(600):
 		sim_r.tick(0.2)
-		if sim_r.get_tech_contributed(DataRegistry.TECH_COPPER_PROSPECTING, DataRegistry.ITEM_PAPYRUS_SCROLL) >= 10:
+		if sim_r.get_tech_contributed(DataRegistry.TECH_COPPER_PROSPECTING, DataRegistry.ITEM_SCIENCE_TABLET) >= 10:
 			break
-	_assert(sim_r.get_tech_contributed(DataRegistry.TECH_COPPER_PROSPECTING, DataRegistry.ITEM_PAPYRUS_SCROLL) >= 10, "Workers must physically haul scrolls from Warehouse to Maison de Vie")
+	_assert(sim_r.get_tech_contributed(DataRegistry.TECH_COPPER_PROSPECTING, DataRegistry.ITEM_SCIENCE_TABLET) >= 10, "Workers must physically haul science tablets from Warehouse to Maison de Vie")

@@ -2,7 +2,7 @@ class_name SaveManager
 extends RefCounted
 
 const DEFAULT_SAVE_PATH: String = "user://savegame.json"
-const SAVE_VERSION: int = 7
+const SAVE_VERSION: int = 8
 const LogisticsRouteScript := preload("res://scripts/core/systems/logistics_route.gd")
 
 
@@ -203,6 +203,8 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"ration_buff_timer": sim.ration_buff_timer,
 		"active_monument_id": String(sim.active_monument_id),
 		"active_research_id": String(sim.active_research_id),
+		"research_queue": sim.research_queue.map(func(t: StringName) -> String: return String(t)),
+		"research_paused": sim.research_paused,
 		"victory_achieved_flag": sim.victory_achieved_flag,
 		"persisted_monument_tier": sim.persisted_monument_tier,
 		"persisted_monument_delivered": _dict_sn_to_str(sim.persisted_monument_delivered),
@@ -327,6 +329,12 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 	sim.active_monument_id = StringName(str(data.get("active_monument_id", "mastaba")))
 	var raw_active_research := StringName(str(data.get("active_research_id", "")))
 	sim.active_research_id = _migrate_tech_id(raw_active_research) if raw_active_research != &"" else &""
+	sim.research_queue.clear()
+	for q_str in data.get("research_queue", []):
+		var mq := _migrate_tech_id(StringName(str(q_str)))
+		if mq != &"" and sim.registry.get_tech(mq) != null:
+			sim.research_queue.append(mq)
+	sim.research_paused = bool(data.get("research_paused", false))
 	sim.victory_achieved_flag = bool(data.get("victory_achieved_flag", false))
 	sim.persisted_monument_tier = int(data.get("persisted_monument_tier", 0))
 	sim.persisted_monument_delivered = _dict_str_to_sn(data.get("persisted_monument_delivered", {}))

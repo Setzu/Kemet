@@ -100,6 +100,54 @@ static func register_all(registry: DataRegistry) -> void:
 
 		registry.register_tech(t)
 
+	_apply_science_pack_progression(registry)
+
+
+static func _apply_science_pack_progression(registry: DataRegistry) -> void:
+	# Ensure science workshop unlocks are visible in tech details
+	var t_copper := registry.get_tech(&"copper_prospecting")
+	if t_copper != null and not t_copper.unlocks_buildings.has(&"scriptorium"):
+		t_copper.unlocks_buildings.append(&"scriptorium")
+	var t_bronze := registry.get_tech(&"bronze_alloy")
+	if t_bronze != null and not t_bronze.unlocks_buildings.has(&"instrument_workshop"):
+		t_bronze.unlocks_buildings.append(&"instrument_workshop")
+
+	# Rebalance all 40 tech costs onto the 4 progressive Science Packs without circular locks.
+	# Gateways that unlock the next tier's science workshop ONLY require prior-tier packs!
+	var gateway_era2: Array[StringName] = [&"copper_prospecting", &"carpentry", &"animal_transport", &"primitive_navigation", &"lifting_techniques"]
+	var gateway_era3: Array[StringName] = [&"bronze_alloy"]
+	var gateway_era4: Array[StringName] = [&"imperial_admin", &"goldsmithing", &"royal_academies"]
+
+	for tid in registry.get_all_tech_ids():
+		var t := registry.get_tech(tid)
+		if t == null:
+			continue
+		match t.era:
+			1:
+				var qty1 := 15 if tid == &"masonry" else (20 if tid in [&"logistics", &"weaving", &"pottery", &"cartography"] else 25)
+				t.cost = {&"science_tablet": qty1}
+			2:
+				if gateway_era2.has(tid):
+					t.cost = {&"science_tablet": 35}
+				else:
+					t.cost = {&"science_tablet": 30, &"science_manuscript": 20}
+			3:
+				if gateway_era3.has(tid):
+					t.cost = {&"science_tablet": 45, &"science_manuscript": 35}
+				else:
+					t.cost = {&"science_tablet": 40, &"science_manuscript": 30, &"science_instrument": 20}
+			4:
+				if gateway_era4.has(tid):
+					t.cost = {&"science_tablet": 55, &"science_manuscript": 45, &"science_instrument": 30}
+				else:
+					var scale4 := 1.4 if tid == &"great_pyramid_tech" else 1.0
+					t.cost = {
+						&"science_tablet": int(round(60.0 * scale4)),
+						&"science_manuscript": int(round(50.0 * scale4)),
+						&"science_instrument": int(round(35.0 * scale4)),
+						&"tech_treatise": int(round(20.0 * scale4)),
+					}
+
 
 ## Automated Phase 5 & Phase 14 graph validator: verifies zero cycles, valid prereqs,
 ## monotonic era dependencies, valid cost items, and valid building/recipe tech references.
