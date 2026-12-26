@@ -30,4 +30,4 @@ craft_time = 4.4
 max_input_storage = 18
 max_output_storage = 18
 worker_capacity = 3
-visual_style = &"brick_workshop"
+visual_style = &"brick_workshop_t2"

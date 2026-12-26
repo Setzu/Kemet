@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://g0n4ugnsjilw"
-path="res://.godot/imported/scribe_workshop.png-a2b321f5c3866523732641eae899ea70.ctex"
+uid="uid://1h1br6l8vx1i"
+path="res://.godot/imported/great_pyramid_1.png-679f01c35016eed22dd4c8d57871d2c1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/buildings/pilots/scribe_workshop.png"
-dest_files=["res://.godot/imported/scribe_workshop.png-a2b321f5c3866523732641eae899ea70.ctex"]
+source_file="res://assets/sprites/buildings/great_pyramid_1.png"
+dest_files=["res://.godot/imported/great_pyramid_1.png-679f01c35016eed22dd4c8d57871d2c1.ctex"]
 
 [params]
 

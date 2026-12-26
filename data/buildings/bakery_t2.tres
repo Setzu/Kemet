@@ -30,4 +30,4 @@ craft_time = 5.5
 max_input_storage = 18
 max_output_storage = 18
 worker_capacity = 3
-visual_style = &"bakery"
+visual_style = &"bakery_t2"

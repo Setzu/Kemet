@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d357qjixjxutb"
-path="res://.godot/imported/brick_workshop.png-d72cc879ddd041673edfeb446990f4c6.ctex"
+uid="uid://d2jr36prk64ew"
+path="res://.godot/imported/great_pyramid_2.png-a3cf056fa48f0526430dedabe9d17232.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/buildings/pilots/brick_workshop.png"
-dest_files=["res://.godot/imported/brick_workshop.png-d72cc879ddd041673edfeb446990f4c6.ctex"]
+source_file="res://assets/sprites/buildings/great_pyramid_2.png"
+dest_files=["res://.godot/imported/great_pyramid_2.png-a3cf056fa48f0526430dedabe9d17232.ctex"]
 
 [params]
 

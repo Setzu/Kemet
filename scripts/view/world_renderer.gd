@@ -1041,12 +1041,15 @@ func _draw_shadows() -> void:
 			draw_circle(db_sh + Vector2(2.0, -8.0) * s, 8.0 * s, SHADOW_COLOR)
 
 
-# Key by building ID because upgraded workshops share their catalogue visual_style.
-const WORLD_SPRITES := {
-	DataRegistry.BUILDING_BRICK_WORKSHOP: preload("res://assets/sprites/buildings/pilots/brick_workshop.png"),
-	DataRegistry.BUILDING_SCRIBE_WORKSHOP: preload("res://assets/sprites/buildings/pilots/scribe_workshop.png"),
-	DataRegistry.BUILDING_WATER_PUMP: preload("res://assets/sprites/buildings/pilots/water_pump.png"),
-}
+func _world_sprite(data: BuildingData, tier: int) -> Texture2D:
+	if data.sprite_texture != null:
+		return data.sprite_texture
+	# The catalogue uses the completed monument. Only the map shows construction stages.
+	if data.category == BuildingData.Category.MONUMENT and tier < data.tier_requirements.size():
+		var stage := AssetLibrary.get_building_sprite(StringName("%s_%d" % [data.visual_style, tier]))
+		if stage != null:
+			return stage
+	return AssetLibrary.get_building_sprite(data.visual_style)
 
 
 func _draw_buildings() -> void:
@@ -1069,9 +1072,7 @@ func _draw_buildings() -> void:
 			_draw_construction_progress_bar(b, rect)
 			continue
 
-		var b_tex: Texture2D = WORLD_SPRITES.get(b.data.id, b.data.sprite_texture)
-		if b_tex == null:
-			b_tex = AssetLibrary.get_building_sprite(b.data.visual_style)
+		var b_tex := _world_sprite(b.data, b.tier)
 		if b_tex != null:
 			draw_texture_rect(b_tex, local_rect.grow(6.0), false)
 			for item_id in b.data.get_output_item_ids():
@@ -1959,10 +1960,6 @@ func _draw_foundry(
 
 
 func _draw_tier2_ornament(r: Rect2) -> void:
-	# Crisp gilded double rim + top-left royal "II" crest badge on Tier-2 workshops.
-	var rim := r.grow(-4.0)
-	draw_rect(rim, Color(0.98, 0.82, 0.28, 0.92), false, 2.6)
-	draw_rect(rim.grow(-2.6), Color(0.68, 0.48, 0.12, 0.72), false, 1.2)
 	var badge_c := Vector2(r.position.x + 16.0, r.position.y + 16.0)
 	draw_circle(badge_c + Vector2(1.5, 2.0), 10.5, Color(0.18, 0.10, 0.03, 0.45))
 	draw_circle(badge_c, 10.5, Color(0.97, 0.80, 0.24))
@@ -3153,7 +3150,7 @@ func _draw_tool_preview() -> void:
 		grid.cell_to_world_origin(preview_cell),
 		Vector2(b_data.footprint.x * ts, b_data.footprint.y * ts)
 	)
-	var ghost_texture: Texture2D = WORLD_SPRITES.get(b_data.id, b_data.sprite_texture)
+	var ghost_texture := _world_sprite(b_data, simulation.persisted_monument_tier)
 	if ghost_texture != null:
 		draw_texture_rect(ghost_texture, ghost_rect, false, Color(1.0, 1.0, 1.0, 0.65))
 	var fill_col := Color(0.28, 0.78, 0.36, 0.28) if preview_valid else Color(0.92, 0.24, 0.19, 0.32)
