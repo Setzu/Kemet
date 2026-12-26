@@ -1,6 +1,18 @@
 class_name WorldRenderer
 extends Node2D
 
+enum InfoOverlay {
+	NONE = 0,
+	GOODS_FLOW = 1,
+	TRAFFIC_DENSITY = 2,
+	UNDER_SUPPLIED = 3,
+	SATURATED = 4,
+	STORAGE_ZONES = 5,
+	LOGISTICS_NETWORK = 6,
+	FERTILITY = 7,
+	NATURAL_RESOURCES = 8,
+}
+
 const SHADOW_COLOR := Color(0.28, 0.17, 0.08, 0.34)
 const SHADOW_DIR := Vector2(0.86, 1.0) # Late afternoon sun from upper-left
 const PLAYER_FOG_VISION_INNER: float = 135.0
@@ -19,6 +31,12 @@ var preview_cost_fr: String = ""
 var interaction_highlight_rect: Rect2 = Rect2()
 var interaction_highlight_progress: float = 0.0
 var selected_building_id: int = -1
+var active_info_overlay: int = InfoOverlay.NONE
+
+
+func set_info_overlay(overlay_mode: int) -> void:
+	active_info_overlay = clampi(overlay_mode, InfoOverlay.NONE, InfoOverlay.NATURAL_RESOURCES)
+	queue_redraw()
 
 var _sand_texture: Texture2D = null
 var _nile_texture: Texture2D = null
@@ -247,6 +265,7 @@ func _draw() -> void:
 	_draw_placement_hints()
 	_draw_compass_hints()
 	_draw_selection_flow_lines()
+	_draw_info_overlay()
 	_draw_selection_highlight()
 	_draw_status_badges()
 	_draw_particles_and_popups()
@@ -3334,3 +3353,96 @@ func _generate_sand_fog_texture(size: int) -> ImageTexture:
 			img.set_pixel(x, y, col)
 
 	return ImageTexture.create_from_image(img)
+
+
+func _draw_info_overlay() -> void:
+	if active_info_overlay == InfoOverlay.NONE or simulation == null:
+		return
+	var grid := simulation.grid
+	var ts := float(WorldGrid.TILE_SIZE)
+
+	match active_info_overlay:
+		InfoOverlay.GOODS_FLOW:
+			for w_id in simulation.workers:
+				var w: WorkerAgent = simulation.workers[w_id]
+				if w.is_builder() or not w.is_carrying_to_target():
+					continue
+				var home_b: BuildingInstance = simulation.buildings.get(w.home_building_id, null)
+				var tgt_b: BuildingInstance = simulation.buildings.get(w.target_building_id, null)
+				if home_b != null and tgt_b != null:
+					var item_d := simulation.registry.get_item(w.carried_resource_id)
+					var col := item_d.primary_color if item_d != null else Color(0.95, 0.80, 0.30)
+					col.a = 0.65
+					draw_line(home_b.get_world_center(), tgt_b.get_world_center(), col, 3.0)
+
+		InfoOverlay.TRAFFIC_DENSITY:
+			if simulation.stats != null:
+				var vis_roads := grid.get_roads_in_rect(_vis_bounds)
+				for c in vis_roads:
+					var density := float(simulation.stats.road_traffic.get(c, 0.0))
+					if density <= 0.05:
+						continue
+					var t := clampf(density / 8.0, 0.0, 1.0)
+					var col := Color(0.25, 0.85, 0.45, 0.42).lerp(Color(0.96, 0.25, 0.18, 0.68), t)
+					draw_rect(Rect2(grid.cell_to_world_origin(c), Vector2(ts, ts)), col, true)
+
+		InfoOverlay.UNDER_SUPPLIED:
+			for b_id in simulation.buildings:
+				var b: BuildingInstance = simulation.buildings[b_id]
+				if b.status_flag == BuildingInstance.StatusFlag.MISSING_INPUTS or b.status_flag == BuildingInstance.StatusFlag.NO_ROAD:
+					draw_rect(b.get_world_rect().grow(3.0), Color(0.95, 0.30, 0.22, 0.45), true)
+					draw_rect(b.get_world_rect().grow(3.0), Color(1.0, 0.45, 0.30, 0.95), false, 3.0)
+
+		InfoOverlay.SATURATED:
+			for b_id in simulation.buildings:
+				var b: BuildingInstance = simulation.buildings[b_id]
+				if b.status_flag == BuildingInstance.StatusFlag.OUTPUT_FULL or b.status_flag == BuildingInstance.StatusFlag.NO_ROUTE_TARGET:
+					draw_rect(b.get_world_rect().grow(3.0), Color(0.98, 0.72, 0.18, 0.45), true)
+					draw_rect(b.get_world_rect().grow(3.0), Color(1.0, 0.84, 0.28, 0.95), false, 3.0)
+
+		InfoOverlay.STORAGE_ZONES:
+			for b_id in simulation.buildings:
+				var b: BuildingInstance = simulation.buildings[b_id]
+				if b.data.category == BuildingData.Category.STORAGE:
+					var c := b.get_world_center()
+					draw_circle(c, ts * 4.5, Color(0.18, 0.66, 0.82, 0.16))
+					draw_arc(c, ts * 4.5, 0.0, TAU, 36, Color(0.32, 0.84, 0.96, 0.65), 2.0)
+
+		InfoOverlay.LOGISTICS_NETWORK:
+			for r_id in simulation.logistics_routes:
+				var r: Variant = simulation.logistics_routes[r_id]
+				if not r.enabled:
+					continue
+				var orig_b: BuildingInstance = simulation.buildings.get(r.origin_id, null)
+				var dst_b: BuildingInstance = simulation.buildings.get(r.destination_id, null)
+				if orig_b != null and dst_b != null:
+					draw_line(orig_b.get_world_center(), dst_b.get_world_center(), Color(0.98, 0.82, 0.30, 0.85), 3.5)
+					draw_circle(dst_b.get_world_center(), 8.0, Color(0.98, 0.82, 0.30, 0.92))
+
+		InfoOverlay.FERTILITY:
+			for y in range(_vis_bounds.position.y, _vis_bounds.end.y):
+				for x in range(_vis_bounds.position.x, _vis_bounds.end.x):
+					var cell := Vector2i(x, y)
+					if grid.is_water(cell) or not _is_cell_revealed_for_draw(cell):
+						continue
+					var near_w := false
+					for dy in range(-3, 4):
+						for dx in range(-3, 4):
+							if absi(dx) + absi(dy) <= 3 and grid.is_water(cell + Vector2i(dx, dy)):
+								near_w = true
+								break
+						if near_w:
+							break
+					if near_w:
+						draw_rect(Rect2(grid.cell_to_world_origin(cell), Vector2(ts, ts)), Color(0.32, 0.78, 0.30, 0.28), true)
+
+		InfoOverlay.NATURAL_RESOURCES:
+			var vis_deps := grid.get_deposits_in_rect(_vis_bounds)
+			for cell in vis_deps:
+				if not _is_cell_revealed_for_draw(cell):
+					continue
+				var item_d := simulation.registry.get_item(grid.get_deposit(cell))
+				var col := item_d.primary_color if item_d != null else Color.WHITE
+				col.a = 0.48
+				draw_rect(Rect2(grid.cell_to_world_origin(cell), Vector2(ts, ts)), col, true)
+

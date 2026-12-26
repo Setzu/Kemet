@@ -2,6 +2,12 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.4.0] — Phase 3 : Statistiques et Diagnostics Industriels
+- **`StatisticsTracker`** (`scripts/core/systems/statistics_tracker.gd`) : suivi par ressource (production/min, consommation/min, net, transporté/min, en transit, stock, capacité), séries historiques échantillonnées toutes les 5 s sur fenêtres 1 min / 5 min / 15 min, heatmap de densité de trafic routier, et métriques individuelles par bâtiment (théorique vs réel, taux d'activité, manque d'entrées, saturation de sortie, efficacité logistique).
+- **`DiagnosticsAnalyzer`** (`scripts/core/systems/diagnostics_analyzer.gd`) : détection automatique de 8 catégories de goulots d'étranglement (`MISSING_ROAD`, `NO_DESTINATION`, `MISSING_RAW_MATERIALS`, `INSUFFICIENT_TRANSPORT`, `STORAGE_SATURATED`, `WORKER_SHORTAGE`, `EXCESSIVE_DISTANCE`, `UNBALANCED_PRODUCTION`) avec coordonnées et ID de bâtiment pour focalisation directe.
+- **`WorldRenderer` — Calques d'information** : 8 calques facultatifs (`GOODS_FLOW`, `TRAFFIC_DENSITY`, `UNDER_SUPPLIED`, `SATURATED`, `STORAGE_ZONES`, `LOGISTICS_NETWORK`, `FERTILITY`, `NATURAL_RESOURCES`).
+- Ajout de `test_phase3_statistics_diagnostics_and_overlays` (33/33 tests verts).
+
 ## [0.3.0] — Phase 2 : Logistique Configurable
 - **`LogisticsConfig`** (`scripts/core/systems/logistics_config.gd`) : configuration par entrepôt (modes *Bidirectionnel*, *Importation seule*, *Exportation seule*, ressources autorisées/interdites, stock minimal souhaité, plafond maximal, réserve minimale non exportable, priorités de réception/expédition, et 5 préréglages : `balanced`, `construction_depot`, `raw_materials`, `import_hub`, `export_hub`) et par bâtiment (mode *Auto* par défaut vs *Personnalisé*, fournisseurs/destinations préférés, objectifs de stockage).
 - **`LogisticsRoute`** (`scripts/core/systems/logistics_route.gd`) : liaisons logistiques dédiées (origine, destination, ressources filtrées, quantité cible maintenue à destination, priorité, mode de transport *Auto/Ouvrier/Charrette*, condition de départ *Immédiat/Charge complète/Au-dessus de réserve*).

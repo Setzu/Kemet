@@ -64,6 +64,12 @@ var survey_completed: bool = false
 var created_at_time: float = 0.0
 var throughput_events: Array[float] = []
 
+# Phase 3 individual building telemetry (zero-alloc counters)
+var time_tracked_sec: float = 0.0
+var time_working_sec: float = 0.0
+var time_starved_sec: float = 0.0
+var time_blocked_sec: float = 0.0
+
 var pop_anim_timer: float = 0.0
 var work_anim_phase: float = 0.0
 var tier_up_timer: float = 0.0

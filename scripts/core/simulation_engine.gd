@@ -21,6 +21,8 @@ signal tech_unlocked(tech_id: StringName, tech_name_fr: String)
 const SimulationIndexScript := preload("res://scripts/core/systems/simulation_index.gd")
 const LogisticsConfigScript := preload("res://scripts/core/systems/logistics_config.gd")
 const LogisticsRouteScript := preload("res://scripts/core/systems/logistics_route.gd")
+const StatisticsTrackerScript := preload("res://scripts/core/systems/statistics_tracker.gd")
+const DiagnosticsAnalyzerScript := preload("res://scripts/core/systems/diagnostics_analyzer.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -41,6 +43,7 @@ var sector_manager: SectorManager
 var grid: WorldGrid
 var road_network: RoadNetwork
 var sim_index: SimulationIndexScript = SimulationIndexScript.new()
+var stats: StatisticsTrackerScript = StatisticsTrackerScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -98,6 +101,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	_next_building_id = 1
 	_next_worker_id = 1
 	sim_index.invalidate_all()
+	stats.reset()
 	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0
@@ -1588,9 +1592,21 @@ func _run_simulation_tick(step_dt: float) -> void:
 		if b.data.worker_capacity > 0 and b.road_connected:
 			_try_dispatch_workers(b)
 
+	stats.tick(step_dt, self)
+
 	if _status_dirty or (tick_count % STATUS_UPDATE_INTERVAL_TICKS) == 0:
 		_status_dirty = false
 		_update_building_statuses()
+
+
+func get_industrial_diagnostics(max_issues: int = 32) -> Array[Dictionary]:
+	return DiagnosticsAnalyzerScript.analyze(self, max_issues)
+
+
+func get_building_statistics(building_id: int) -> Dictionary:
+	if not buildings.has(building_id):
+		return {}
+	return StatisticsTrackerScript.get_building_stats(buildings[building_id], self)
 
 
 func _step_ration_buff(step_dt: float) -> void:
@@ -1634,6 +1650,7 @@ func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
 	if b.data.output_items.is_empty() or b.data.craft_time <= 0.0:
 		return
 
+	b.time_tracked_sec += step_dt
 	var eff_dt := step_dt * get_building_production_speed_multiplier(b)
 
 	if b.data.input_items.is_empty():
@@ -1645,9 +1662,11 @@ func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
 		if not _can_building_store_outputs(b):
 			b.is_working = false
 			b.work_progress = 0.0
+			b.time_blocked_sec += step_dt
 			return
 
 		b.is_working = true
+		b.time_working_sec += step_dt
 		b.work_timer += eff_dt
 		b.work_progress = clampf(b.work_timer / b.data.craft_time, 0.0, 1.0)
 		if b.work_timer >= b.data.craft_time:
@@ -1660,6 +1679,9 @@ func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
 		if b.work_timer < b.data.craft_time:
 			b.work_timer = minf(b.data.craft_time, b.work_timer + eff_dt)
 			b.work_progress = clampf(b.work_timer / b.data.craft_time, 0.0, 1.0)
+			b.time_working_sec += step_dt
+		elif not _can_building_store_outputs(b):
+			b.time_blocked_sec += step_dt
 		if b.work_timer >= b.data.craft_time and _can_building_store_outputs(b):
 			_complete_production_outputs(b)
 			b.is_working = false
@@ -1668,10 +1690,16 @@ func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
 
 	if not b.is_working:
 		if b.has_all_required_inputs() and _can_building_store_outputs(b):
+			for key in b.data.input_items:
+				stats.record_consumed(StringName(key), int(b.data.input_items[key]))
 			b.consume_required_inputs()
 			b.is_working = true
 			b.work_timer = 0.0
 			b.work_progress = 0.0
+		elif not b.has_all_required_inputs():
+			b.time_starved_sec += step_dt
+		elif not _can_building_store_outputs(b):
+			b.time_blocked_sec += step_dt
 
 
 func _can_building_store_outputs(b: BuildingInstance) -> bool:
@@ -1697,6 +1725,7 @@ func _complete_production_outputs(b: BuildingInstance) -> void:
 		var item_data := registry.get_item(item_id)
 		produced_total += qty
 		lifetime_produced[item_id] = int(lifetime_produced.get(item_id, 0)) + qty
+		stats.record_produced(item_id, qty)
 
 		var auto_archive := item_data != null and item_data.auto_archive_when_no_consumer and not _has_any_reachable_consumer_for_item(b, item_id)
 		if auto_archive:
@@ -1861,6 +1890,9 @@ func _try_dispatch_workers(home_b: BuildingInstance) -> void:
 		worker.set_route(road_path, waypoints, true)
 		worker.start_loading(_get_load_duration(is_cart))
 		workers[worker.id] = worker
+		stats.record_transported(item_id, amount)
+		for rc in road_path:
+			stats.record_road_traversal(rc, 0.5)
 		sim_index.workers_by_home[home_b.id] = int(sim_index.workers_by_home.get(home_b.id, 0)) + 1
 		sim_index.workers_heading_to[target_b.id] = int(sim_index.workers_heading_to.get(target_b.id, 0)) + 1
 		sim_index._cached_worker_count = workers.size()
@@ -2736,6 +2768,7 @@ func _find_nearest_waypoint_index(pos: Vector2, waypoints: Array[Vector2]) -> in
 
 func notify_state_reloaded() -> void:
 	sim_index.invalidate_all()
+	stats.reset()
 	_status_dirty = true
 	_mark_network_dirty()
 	_refresh_road_network()

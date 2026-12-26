@@ -171,6 +171,7 @@ func _run_all_tests() -> void:
 	test_data_registry_4_eras_and_obelisk()
 	test_phase1_astar_components_and_spatial_index()
 	test_phase2_configurable_logistics_and_routes()
+	test_phase3_statistics_diagnostics_and_overlays()
 	test_procedural_world_generation_and_fog()
 	test_survey_obelisk_placement_delivery_and_reveal()
 	test_terrain_clutter_and_clearing()
@@ -338,6 +339,45 @@ func test_phase2_configurable_logistics_and_routes() -> void:
 	sim.remove_building(wh_dst.id, false)
 	_assert(sim.logistics_routes.is_empty(), "Removing a building must automatically prune all routes referencing it")
 	_assert(ws != null, "Workshop reference valid")
+
+
+func test_phase3_statistics_diagnostics_and_overlays() -> void:
+	var Diag := preload("res://scripts/core/systems/diagnostics_analyzer.gd")
+	var sim := _new_sim(1337)
+	var base := sim.world_gen.spawn_cell + Vector2i(8, 0)
+	_prepare_pad(sim, base, Vector2i(14, 6))
+
+	var ws := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base, false, false, true)
+	var ws_unlinked := sim.place_building(DataRegistry.BUILDING_STONE_MASON, base + Vector2i(6, 0), false, false, true)
+	ws.add_input(DataRegistry.ITEM_CLAY, 5)
+	ws.add_input(DataRegistry.ITEM_WATER, 5)
+	_prepare_road_cell(sim, base + Vector2i(0, 2))
+	sim.place_road(base + Vector2i(0, 2), WorldGrid.ROAD_DIRT, false)
+
+	# Tick 20 seconds so production, consumption, and 5s historical samples accumulate!
+	for _i in range(400):
+		sim.tick(0.05)
+
+	var brick_sum := sim.stats.get_item_summary(sim, DataRegistry.ITEM_BRICK)
+	_assert(float(brick_sum["produced_per_min"]) > 0.0, "StatisticsTracker must record brick production/min")
+	var clay_sum := sim.stats.get_item_summary(sim, DataRegistry.ITEM_CLAY)
+	_assert(float(clay_sum["consumed_per_min"]) > 0.0, "StatisticsTracker must record clay consumption/min")
+	_assert(sim.stats.history.size() >= 3, "StatisticsTracker must record 5s historical samples (got %d)" % sim.stats.history.size())
+
+	var series := sim.stats.get_item_history_series(DataRegistry.ITEM_BRICK)
+	_assert((series["prod_per_min"] as PackedFloat32Array).size() == sim.stats.history.size(), "History series must match sample count")
+
+	var b_stats := sim.get_building_statistics(ws.id)
+	_assert(float(b_stats["theoretical_per_min"]) > 0.0, "Building stats must compute theoretical output/min")
+	_assert(float(b_stats["activity_ratio"]) > 0.2, "Active workshop must report positive activity ratio")
+
+	var issues := sim.get_industrial_diagnostics()
+	var found_no_road := false
+	for iss in issues:
+		if int(iss["code"]) == Diag.IssueCode.MISSING_ROAD and int(iss["building_id"]) == ws_unlinked.id:
+			found_no_road = true
+			break
+	_assert(found_no_road, "DiagnosticsAnalyzer must flag unlinked Stone Mason with clickable building_id")
 
 
 func test_procedural_world_generation_and_fog() -> void:
