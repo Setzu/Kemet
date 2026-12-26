@@ -2,6 +2,13 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.7] — Indicateurs HUD : Saison du Nil, Jalon industriel repliable & Cloche de notifications
+- **Barre supérieure & HUD (`HudController`)** :
+  - Pastille compacte **Saison du Nil / Météo** (`🌊 Montée` / `🌊 Crue` / `🌿 Décrue` / `☀ Sèche` / `🌪 Tempête`) avec infobulle de prévision météo à 30 s et accès direct au Tableau de bord.
+  - **Cloche de notifications (`🔔`)** affichant le compteur d'alertes regroupées (`NotificationManager`), ouvrant un panneau déroulant avec recentrage caméra (`◎`) et fermeture individuelle (`✕`).
+  - **Encart repliable du Jalon industriel facultatif** sous la poche du personnage, avec bouton `−` / `+` et suivi en direct.
+- **Tests (`tests/run_tests.gd`)** : ajout de `test_hud_season_milestone_and_notifications` (**57/57 tests verts**, validé en 720p/1080p/1440p).
+
 ## [0.9.6] — Équilibrage anti-famine des chaînes parallèles & Inspecteurs Ports / Chantier naval / Comptoir
 - **Logistique équitable anti-famine (`SimulationEngine`)** : revalorisation du poids du niveau de stock interne (`load * 95`) et bonus de priorité naturelle (`-320` si stock vide, `-120` si 1 unité) entre consommateurs de même priorité, empêchant un atelier proche d'affamer une chaîne parallèle plus éloignée (ex. Argile entre Briqueterie et Atelier de tablettes).
 - **Inspecteurs dédiés (`HudController`)** : ajout de contrôles interactifs directement dans l'inspecteur des **Ports fluviaux** (créer/supprimer des lignes fluviales, armer Barque/Cargo/Barge avec coût et état en direct), du **Chantier naval** (armer des navires sur les lignes actives) et du **Comptoir commercial** (contrats actifs et accès rapide aux offres étrangères).

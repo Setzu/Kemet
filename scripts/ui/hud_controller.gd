@@ -95,6 +95,13 @@ var _global_stock_clip: Control
 var _global_stock_hbox: HBoxContainer
 var _resources_toggle_btn: Button
 var _prosperity_btn: Button
+var _season_btn: Button
+var _notif_bell_btn: Button
+var _notif_panel: PanelContainer
+var _notif_list_vbox: VBoxContainer
+var _ind_milestone_panel: PanelContainer
+var _ind_milestone_label: Label
+var _ind_milestone_collapsed: bool = false
 var _pop_btn: Button
 var _pop_cache: Vector2i = Vector2i(-1, -1)
 var _ration_buff_panel: PanelContainer
@@ -743,7 +750,7 @@ func refresh_economy_and_locks() -> void:
 			pinned_ids = [&"brick", &"cut_stone", &"papyrus_scroll", &"ration", &"copper_ingot", &"bronze_ingot", &"gold_bar"]
 
 		var view_w := _root_control.size.x if (_root_control != null and _root_control.size.x > 100.0) else 1280.0
-		var reserved_w := 680.0
+		var reserved_w := 810.0
 		if _ration_buff_panel != null and _ration_buff_panel.visible:
 			reserved_w += 155.0
 		var avail_w := maxf(84.0, view_w - reserved_w)
@@ -810,6 +817,56 @@ func refresh_economy_and_locks() -> void:
 		]
 		var p_col := KemetTheme.GOLD_BRIGHT if p_threat < 25 else (Color(0.98, 0.72, 0.36) if p_threat < 60 else Color(0.96, 0.45, 0.36))
 		_prosperity_btn.add_theme_color_override("font_color", p_col)
+
+	# Live Nile Season & Weather pill
+	if _season_btn != null and _simulation.environment != null:
+		var env := _simulation.environment
+		var short_season := "Montée"
+		var icon_s := "🌊"
+		match env.current_season:
+			env.Season.FLOOD:
+				short_season = "Crue"
+				icon_s = "🌊"
+			env.Season.RECEDING:
+				short_season = "Décrue"
+				icon_s = "🌿"
+			env.Season.DRY:
+				short_season = "Sèche"
+				icon_s = "☀"
+		if env.active_event == env.EventKind.SANDSTORM:
+			icon_s = "🌪"
+			short_season = "Tempête"
+		elif env.active_event == env.EventKind.BUMPER_HARVEST:
+			icon_s = "🌾"
+		_season_btn.text = "%s %s" % [icon_s, short_season]
+		_season_btn.tooltip_text = "Nil (An %d) : %s\n%s\nCliquez pour le détail." % [env.year_count, env.get_season_name_fr(), env.get_forecast_text_fr()]
+
+	# Live Notification Bell badge & dropdown
+	if _notif_bell_btn != null and _simulation.notifications != null:
+		var n_cnt := _simulation.notifications.active.size()
+		_notif_bell_btn.text = "🔔 %d" % n_cnt if n_cnt > 0 else "🔔"
+		var has_crit := false
+		for n in _simulation.notifications.active:
+			if int(n.get("severity", 0)) >= 2:
+				has_crit = true
+				break
+		_notif_bell_btn.add_theme_color_override("font_color", Color(0.98, 0.45, 0.36) if has_crit else (KemetTheme.GOLD_BRIGHT if n_cnt > 0 else KemetTheme.TEXT_ON_LAPIS_MUTED))
+		if _notif_panel != null and _notif_panel.visible:
+			_refresh_notifications_dropdown()
+
+	# Collapsible optional Industrial Milestone pill
+	if _ind_milestone_panel != null and _simulation.milestones != null:
+		var nxt := _simulation.milestones.get_next_milestone(_simulation)
+		if nxt.is_empty():
+			_ind_milestone_panel.visible = false
+		else:
+			_ind_milestone_panel.visible = true
+			if _ind_milestone_collapsed:
+				_ind_milestone_label.text = "◈ Jalon (%d/%d)" % [int(nxt["done_count"]), int(nxt["total_count"])]
+			else:
+				_ind_milestone_label.text = "◈ %s (%s)" % [str(nxt["title_fr"]), str(nxt["progress_text"])]
+			_ind_milestone_panel.tooltip_text = "%s\n%s" % [str(nxt["title_fr"]), str(nxt["hint_fr"])]
+
 	refresh_population_pill()
 
 	# Ration buff indicator pill.
@@ -1560,6 +1617,60 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 			_insp_delete_btn.tooltip_text = "Démanteler ce bâtiment (récupération physique au sol : %s)." % refund_str
 
 
+func _refresh_notifications_dropdown() -> void:
+	if _notif_list_vbox == null or _simulation == null or _simulation.notifications == null:
+		return
+	for c in _notif_list_vbox.get_children():
+		c.queue_free()
+	var items := _simulation.notifications.active
+	if items.is_empty():
+		var empty_l := Label.new()
+		empty_l.text = "Aucune notification active."
+		empty_l.add_theme_font_size_override("font_size", 11)
+		empty_l.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+		_notif_list_vbox.add_child(empty_l)
+		return
+	for n in items:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		var sev := int(n.get("severity", 0))
+		var cnt := int(n.get("count", 1))
+		var prefix := "⚠ " if sev >= 2 else ("◆ " if sev == 1 else "• ")
+		var msg := "%s%s%s" % [prefix, str(n.get("message_fr", "")), (" (×%d)" % cnt) if cnt > 1 else ""]
+		var lbl := Label.new()
+		lbl.text = msg
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color(0.98, 0.56, 0.48) if sev >= 2 else (KemetTheme.GOLD_BRIGHT if sev == 1 else KemetTheme.IVORY_LIGHT))
+		row.add_child(lbl)
+		var wp: Vector2 = n.get("world_pos", Vector2.ZERO)
+		if wp != Vector2.ZERO:
+			var go_btn := Button.new()
+			go_btn.text = "◎"
+			go_btn.tooltip_text = "Recentrer la caméra"
+			go_btn.focus_mode = Control.FOCUS_NONE
+			go_btn.custom_minimum_size = Vector2(22, 22)
+			var cap_wp := wp
+			go_btn.pressed.connect(func() -> void:
+				diagnostic_focus_requested.emit(-1, cap_wp)
+				_notif_panel.visible = false
+			)
+			row.add_child(go_btn)
+		var dis_btn := Button.new()
+		dis_btn.text = "✕"
+		dis_btn.focus_mode = Control.FOCUS_NONE
+		dis_btn.custom_minimum_size = Vector2(22, 22)
+		var cap_nid := int(n.get("id", 0))
+		dis_btn.pressed.connect(func() -> void:
+			_simulation.notifications.dismiss(cap_nid)
+			_refresh_notifications_dropdown()
+			refresh_economy_and_locks()
+		)
+		row.add_child(dis_btn)
+		_notif_list_vbox.add_child(row)
+
+
 func _refresh_inspector_special_controls(b: BuildingInstance, registry: DataRegistry) -> void:
 	if _insp_special_vbox == null or _simulation == null or b == null or b.is_under_construction:
 		if _insp_special_vbox != null:
@@ -1883,6 +1994,34 @@ func _build_ui() -> void:
 	)
 	top_hbox.add_child(_prosperity_btn)
 
+	_season_btn = Button.new()
+	_season_btn.text = "🌊 Montée"
+	_season_btn.tooltip_text = "Saison du Nil et prévisions météo"
+	_season_btn.focus_mode = Control.FOCUS_NONE
+	_season_btn.add_theme_font_size_override("font_size", 11)
+	_season_btn.add_theme_color_override("font_color", Color(0.68, 0.90, 0.98))
+	KemetTheme.bind_button_feel(_season_btn)
+	_season_btn.pressed.connect(func() -> void:
+		set_economy_open(true)
+		if _economy_panel != null and _economy_panel.has_method("set_active_tab"):
+			_economy_panel.set_active_tab(3)
+	)
+	top_hbox.add_child(_season_btn)
+
+	_notif_bell_btn = Button.new()
+	_notif_bell_btn.text = "🔔"
+	_notif_bell_btn.tooltip_text = "Centre de notifications hiérarchisées"
+	_notif_bell_btn.focus_mode = Control.FOCUS_NONE
+	_notif_bell_btn.add_theme_font_size_override("font_size", 12)
+	KemetTheme.bind_button_feel(_notif_bell_btn)
+	_notif_bell_btn.pressed.connect(func() -> void:
+		if _notif_panel != null:
+			_notif_panel.visible = not _notif_panel.visible
+			if _notif_panel.visible:
+				_refresh_notifications_dropdown()
+	)
+	top_hbox.add_child(_notif_bell_btn)
+
 	_pop_btn = Button.new()
 	_pop_btn.text = "Ouvriers 0/10"
 	_pop_btn.add_theme_font_size_override("font_size", 13)
@@ -1947,6 +2086,56 @@ func _build_ui() -> void:
 	_pocket_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.LAPIS_DEEP, KemetTheme.GOLD_DIM, 10, 1, 12, 6, 6, Vector2(0, 2)))
 	_pocket_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left_stack.add_child(_pocket_panel)
+
+	_ind_milestone_panel = PanelContainer.new()
+	_ind_milestone_panel.visible = false
+	_ind_milestone_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.LAPIS_DEEP.darkened(0.08), KemetTheme.GOLD_DIM, 8, 1, 10, 4, 4, Vector2(0, 2)))
+	left_stack.add_child(_ind_milestone_panel)
+	var ms_hb := HBoxContainer.new()
+	ms_hb.add_theme_constant_override("separation", 6)
+	_ind_milestone_panel.add_child(ms_hb)
+	_ind_milestone_label = Label.new()
+	_ind_milestone_label.add_theme_font_size_override("font_size", 11)
+	_ind_milestone_label.add_theme_color_override("font_color", Color(0.56, 0.94, 0.74))
+	ms_hb.add_child(_ind_milestone_label)
+	var ms_toggle := Button.new()
+	ms_toggle.text = "−"
+	ms_toggle.focus_mode = Control.FOCUS_NONE
+	ms_toggle.custom_minimum_size = Vector2(20, 20)
+	ms_toggle.add_theme_font_size_override("font_size", 10)
+	ms_toggle.tooltip_text = "Replier / déplier le jalon industriel"
+	ms_toggle.pressed.connect(func() -> void:
+		_ind_milestone_collapsed = not _ind_milestone_collapsed
+		ms_toggle.text = "+" if _ind_milestone_collapsed else "−"
+		refresh_economy_and_locks()
+	)
+	ms_hb.add_child(ms_toggle)
+
+	# Floating Notification Center dropdown (top-right below top bar)
+	_notif_panel = PanelContainer.new()
+	_notif_panel.visible = false
+	_notif_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_notif_panel.offset_left = -360
+	_notif_panel.offset_right = -12
+	_notif_panel.offset_top = 58
+	_notif_panel.offset_bottom = 300
+	_notif_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.LAPIS_DEEP, KemetTheme.GOLD_BRIGHT, 10, 1, 10, 8, 8))
+	root.add_child(_notif_panel)
+	var np_vb := VBoxContainer.new()
+	np_vb.add_theme_constant_override("separation", 4)
+	_notif_panel.add_child(np_vb)
+	var np_hdr := Label.new()
+	np_hdr.text = "Notifications du Royaume"
+	np_hdr.add_theme_font_size_override("font_size", 12)
+	np_hdr.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	np_vb.add_child(np_hdr)
+	var np_scroll := ScrollContainer.new()
+	np_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	np_vb.add_child(np_scroll)
+	_notif_list_vbox = VBoxContainer.new()
+	_notif_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notif_list_vbox.add_theme_constant_override("separation", 4)
+	np_scroll.add_child(_notif_list_vbox)
 
 	var pocket_content := VBoxContainer.new()
 	pocket_content.add_theme_constant_override("separation", 4)

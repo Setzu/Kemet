@@ -232,6 +232,7 @@ func _run_all_tests() -> void:
 	await test_player_squeak_through_corner_slide_and_foundations()
 	await test_resource_codex_wiki_navigation()
 	await test_fair_consumer_balancing_and_port_trade_inspector()
+	await test_hud_season_milestone_and_notifications()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2492,6 +2493,26 @@ func test_fair_consumer_balancing_and_port_trade_inspector() -> void:
 	_assert(main_s.hud._insp_special_vbox.visible and main_s.hud._insp_special_vbox.get_child_count() >= 2, "River Port inspector must display river route controls")
 	main_s.select_building(tp.id)
 	_assert(main_s.hud._insp_special_vbox.visible and main_s.hud._insp_special_vbox.get_child_count() >= 2, "Trading Post inspector must display trade contract controls")
+	main_s.queue_free()
+	await process_frame
+
+
+func test_hud_season_milestone_and_notifications() -> void:
+	var main_s: Main = preload("res://scenes/main.tscn").instantiate() as Main
+	root.add_child(main_s)
+	await process_frame
+
+	# 1. Nile Season pill displays current season & updates on Flood
+	main_s.simulation.environment.current_season = main_s.simulation.environment.Season.FLOOD
+	main_s.simulation.notifications.push(&"test_warn", "Crue imminente", 1, Vector2(128, 128), 10.0)
+	main_s.hud.refresh_economy_and_locks()
+	_assert(main_s.hud._season_btn.text.contains("Crue"), "HUD season pill must reflect current Nile Flood season")
+	_assert(main_s.hud._ind_milestone_panel.visible and main_s.hud._ind_milestone_label.text.contains("briques"), "HUD milestone card must show next optional industrial milestone")
+	_assert(main_s.hud._notif_bell_btn.text.contains("1"), "HUD notification bell must show active notification count")
+
+	main_s.hud._notif_bell_btn.pressed.emit()
+	_assert(main_s.hud._notif_panel.visible and main_s.hud._notif_list_vbox.get_child_count() == 1, "Clicking notification bell must open grouped dropdown")
+
 	main_s.queue_free()
 	await process_frame
 
