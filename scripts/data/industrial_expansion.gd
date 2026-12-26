@@ -198,10 +198,21 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		# Nile River Navigation & Ports (Phase 7)
 		_make_river_port(),
 		_make_shipyard(),
+		# External Trade (Phase 8)
+		_make_trading_post(),
 	]
 	for b in bdefs:
 		if reg.get_building(b.id) == null:
 			reg.register_building(b)
+
+
+static func _make_trading_post() -> BuildingData:
+	var b := _make_building(&"trading_post", "Comptoir commercial", BuildingData.Category.STORAGE, BuildingData.PlacementMode.OPEN_SAND, &"logistics", {&"brick": 20, &"planks": 8}, {}, {}, 0.0, Vector2i(3, 3), 2)
+	b.max_input_storage = 160
+	b.max_output_storage = 80
+	b.visual_style = &"warehouse"
+	b.tooltip = "Échange physiquement vos surplus industriels avec les caravanes étrangères (Nubie, Sinaï, Byblos, Pount, Koush) selon vos seuils."
+	return b
 
 
 static func _make_river_port() -> BuildingData:

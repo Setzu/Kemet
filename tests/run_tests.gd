@@ -216,6 +216,7 @@ func _run_all_tests() -> void:
 	await test_phase5_royal_commissions_physical_delivery_and_save()
 	await test_phase6_nile_floods_irrigation_sandstorms_and_save()
 	await test_phase7_river_ports_boats_multimodal_and_save()
+	await test_phase8_external_trade_contracts_thresholds_and_save()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2116,6 +2117,38 @@ func test_phase7_river_ports_boats_multimodal_and_save() -> void:
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with river logistics must reload cleanly")
 	_assert(rel.river_logistics.routes.size() == 1 and rel.river_logistics.boats.size() == 1 and rel.river_logistics.total_cargo_shipped >= 15, "Reloaded simulation must preserve river routes, boats, and shipped cargo stats")
+
+
+func test_phase8_external_trade_contracts_thresholds_and_save() -> void:
+	var sim := _new_sim(1337)
+	sim.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
+
+	var base := sim.world_gen.spawn_cell + Vector2i(6, 0)
+	_prepare_pad(sim, base, Vector2i(8, 6))
+	var post := sim.place_building(DataRegistry.BUILDING_TRADING_POST, base, false, false, true)
+	_assert(post != null, "Trading Post must place cleanly")
+
+	# Contract: Nubia (15 bricks -> 8 raw_wood), min_export_reserve = 10, max_import_cap = 20
+	var cid := sim.trade.create_contract(sim, post.id, &"nubia_wood", 10, 20)
+	_assert(cid > 0, "Automated trade contract must be created")
+
+	# With only 20 bricks (reserve 10 -> only 10 exportable < 15), exchange must NOT execute
+	post.add_input(DataRegistry.ITEM_BRICK, 20)
+	sim.trade.tick(sim, 60.0)
+	_assert(sim.trade.total_exchanges == 0 and post.get_input_count(&"raw_wood") == 0, "Trade contract must respect min_export_reserve threshold")
+
+	# Add 10 more bricks (30 total -> 20 exportable >= 15) -> exchange executes physically
+	post.add_input(DataRegistry.ITEM_BRICK, 10)
+	var prosp_before := sim.prosperity.trade_prosperity_bonus
+	sim.trade.tick(sim, 50.0)
+	_assert(sim.trade.total_exchanges == 1 and post.get_input_count(DataRegistry.ITEM_BRICK) == 15 and post.get_input_count(&"raw_wood") == 8, "Trade contract must physically exchange 15 bricks for 8 raw_wood")
+	_assert(sim.prosperity.trade_prosperity_bonus > prosp_before, "Completed external trade must feed trade_prosperity_bonus")
+
+	# Save/Load persistence
+	var saved := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with trade contracts must reload cleanly")
+	_assert(rel.trade.contracts.size() == 1 and rel.trade.total_exchanges == 1, "Reloaded simulation must preserve external trade contracts and exchange count")
 
 
 func test_terrain_clutter_and_clearing() -> void:

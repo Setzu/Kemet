@@ -31,6 +31,7 @@ const ExplorationPoiSystemScript := preload("res://scripts/core/systems/explorat
 const RoyalCommissionSystemScript := preload("res://scripts/core/systems/royal_commission_system.gd")
 const EnvironmentSystemScript := preload("res://scripts/core/systems/environment_system.gd")
 const RiverLogisticsSystemScript := preload("res://scripts/core/systems/river_logistics_system.gd")
+const TradeSystemScript := preload("res://scripts/core/systems/trade_system.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -58,6 +59,7 @@ var exploration_pois: ExplorationPoiSystemScript = ExplorationPoiSystemScript.ne
 var commissions: RoyalCommissionSystemScript = RoyalCommissionSystemScript.new()
 var environment: EnvironmentSystemScript = EnvironmentSystemScript.new()
 var river_logistics: RiverLogisticsSystemScript = RiverLogisticsSystemScript.new()
+var trade: TradeSystemScript = TradeSystemScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -130,6 +132,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	commissions.reset()
 	environment.reset()
 	river_logistics.reset()
+	trade.reset()
 	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0
@@ -2256,6 +2259,7 @@ func remove_building(building_id: int, refund: bool = true) -> bool:
 
 	var b: BuildingInstance = buildings[building_id]
 	river_logistics.on_building_removed(self, building_id)
+	trade.on_building_removed(building_id)
 	var center := b.get_world_center()
 	var was_monument := b.data.category == BuildingData.Category.MONUMENT
 	if was_monument:
@@ -2398,6 +2402,7 @@ func _run_simulation_tick(step_dt: float) -> void:
 	for eal in environment.pop_alerts():
 		threat_alert.emit(str(eal.get("message_fr", "")), eal.get("world_pos", Vector2.ZERO))
 	river_logistics.tick(self, step_dt)
+	trade.tick(self, step_dt)
 
 	if _status_dirty or (tick_count % STATUS_UPDATE_INTERVAL_TICKS) == 0:
 		_status_dirty = false
@@ -3606,7 +3611,7 @@ func _find_best_delivery_target(source_b: BuildingInstance, item_id: StringName)
 		if cand == null:
 			continue
 		# Anti-loop: normal warehouses never auto-send to another warehouse, EXCEPT dedicated import sinks (e.g. Royal Depot)!
-		if source_is_storage and cand.data.id != DataRegistry.BUILDING_ROYAL_DEPOT:
+		if source_is_storage and cand.data.id != DataRegistry.BUILDING_ROYAL_DEPOT and cand.data.id != DataRegistry.BUILDING_TRADING_POST:
 			continue
 		if cand.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM and not cand.logistics.preferred_suppliers.is_empty() and not cand.logistics.preferred_suppliers.has(source_b.id):
 			continue

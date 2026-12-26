@@ -112,7 +112,7 @@ func _build_ui() -> void:
 	tabs_hb.add_theme_constant_override("separation", 6)
 	root_vb.add_child(tabs_hb)
 
-	var tab_names := ["Graphiques & Débits", "Diagnostics", "Calques & Routes", "Prospérité & Menace", "Commandes Royales"]
+	var tab_names := ["Graphiques & Débits", "Diagnostics", "Calques & Routes", "Prospérité & Menace", "Commandes & Commerce"]
 	for i in range(tab_names.size()):
 		var btn := Button.new()
 		btn.text = tab_names[i]
@@ -578,6 +578,58 @@ func _refresh_commissions() -> void:
 		)
 		row.add_child(acc_btn)
 		_comm_list_vbox.add_child(row)
+
+	# Phase 8 External Trade section
+	if _simulation.trade != null:
+		_comm_list_vbox.add_child(KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM))
+		var tr_hdr := Label.new()
+		tr_hdr.text = "Commerce extérieur (%d échanges réalisés)" % _simulation.trade.total_exchanges
+		tr_hdr.add_theme_font_size_override("font_size", 12)
+		tr_hdr.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+		_comm_list_vbox.add_child(tr_hdr)
+
+		var first_post_id := -1
+		for b_id in _simulation.buildings:
+			var bb: BuildingInstance = _simulation.buildings[b_id]
+			if not bb.is_under_construction and (bb.data.id == DataRegistry.BUILDING_TRADING_POST or bb.data.id == DataRegistry.BUILDING_RIVER_PORT):
+				first_post_id = bb.id
+				break
+		if first_post_id == -1:
+			var hint := Label.new()
+			hint.text = "Construisez un Comptoir commercial ou un Port fluvial pour activer des contrats d'échange automatisés."
+			hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			hint.add_theme_font_size_override("font_size", 11)
+			hint.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+			_comm_list_vbox.add_child(hint)
+		else:
+			for oid in _simulation.trade.TRADE_OFFERS:
+				var off: Dictionary = _simulation.trade.TRADE_OFFERS[oid]
+				var orow := HBoxContainer.new()
+				orow.add_theme_constant_override("separation", 6)
+				var olbl := Label.new()
+				olbl.text = "%s : %d %s → %d %s" % [
+					str(off["partner_fr"]),
+					int(off["export_qty"]),
+					_registry.get_item_display_name(off["export_item"]),
+					int(off["import_qty"]),
+					_registry.get_item_display_name(off["import_item"]),
+				]
+				olbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				olbl.add_theme_font_size_override("font_size", 11)
+				olbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
+				orow.add_child(olbl)
+				var add_btn := Button.new()
+				add_btn.text = "+ Contrat"
+				add_btn.focus_mode = Control.FOCUS_NONE
+				add_btn.add_theme_font_size_override("font_size", 10)
+				var cap_pid := first_post_id
+				var cap_oid: StringName = oid
+				add_btn.pressed.connect(func() -> void:
+					_simulation.trade.create_contract(_simulation, cap_pid, cap_oid, 10, 120)
+					_refresh_commissions()
+				)
+				orow.add_child(add_btn)
+				_comm_list_vbox.add_child(orow)
 
 
 func _refresh_chart() -> void:

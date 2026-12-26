@@ -2,6 +2,14 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.7] — Phase 8 (Boucle de Gameplay) : Commerce Extérieur & Contrats Automatisés
+- **Module `TradeSystem`** (`scripts/core/systems/trade_system.gd`) :
+  - 6 partenaires commerciaux évolutifs sur 4 Ères (*Nubie*, *Oasis de l'Ouest*, *Sinaï*, *Byblos*, *Pays de Pount*, *Royaume de Koush*).
+  - Bâtiment **Comptoir commercial** (`trading_post`, catégorie *Logistique*, débloqué par `logistics`) et compatibilité native avec les **Ports fluviaux** (`river_port`).
+  - Contrats d'échange automatisés respectant strictement la réserve minimale d'exportation (`min_export_reserve`) et le plafond d'importation (`max_import_cap`), cadence limitée par cycle de caravane (complète l'industrie sans la court-circuiter), et alimentation du `trade_prosperity_bonus`.
+- **Interface, persistance & tests** (`industrial_dashboard_panel.gd`, `save_manager.gd`, `MISSING_ASSETS.md`, `tests/run_tests.gd`) :
+  - Onglet **« Commandes & Commerce »** enrichi avec les offres étrangères et la création de contrats en un clic, persistance `SaveManager`, et test `test_phase8_external_trade_contracts_thresholds_and_save` (**48/48 tests verts**).
+
 ## [0.8.6] — Phase 7 (Boucle de Gameplay) : Navigation & Logistique Fluviale sur le Nil
 - **Module `RiverLogisticsSystem`** (`scripts/core/systems/river_logistics_system.gd`) :
   - 3 catégories de navires construits à partir de véritables matériaux industriels (planches, cordages, voiles, poutres) : **Barque de transport** (cap. 20), **Bateau de marchandises** (cap. 45), **Grande barge du Nil** (cap. 90).

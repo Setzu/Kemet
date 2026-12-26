@@ -48,3 +48,9 @@ Conformément aux consignes de direction artistique, **aucun sprite ou icône d�
 | `assets/sprites/buildings/river_port.png` | Sprite zénithal 256×256 (Port fluvial du Nil) | `warehouse.png` |
 | `assets/sprites/buildings/shipyard.png` | Sprite zénithal 256×256 (Chantier naval) | `sawmill.png` |
 | `assets/sprites/boats/nile_barge.png` | Sprite bateau zénithal (Barque / Cargo / Barge) | Rendu vectoriel provisoire sur le Nil |
+
+## Phase 8 — Commerce Extérieur
+
+| Asset attendu | Type | Fallback temporaire actuel |
+|---|---|---|
+| `assets/sprites/buildings/trading_post.png` | Sprite zénithal 256×256 (Comptoir commercial) | `warehouse.png` |
