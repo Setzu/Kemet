@@ -172,6 +172,7 @@ func _run_all_tests() -> void:
 	test_phase1_astar_components_and_spatial_index()
 	test_phase2_configurable_logistics_and_routes()
 	test_phase3_statistics_diagnostics_and_overlays()
+	test_phase4_industrial_chains_recipes_and_coproducts()
 	test_procedural_world_generation_and_fog()
 	test_survey_obelisk_placement_delivery_and_reveal()
 	test_terrain_clutter_and_clearing()
@@ -378,6 +379,43 @@ func test_phase3_statistics_diagnostics_and_overlays() -> void:
 			found_no_road = true
 			break
 	_assert(found_no_road, "DiagnosticsAnalyzer must flag unlinked Stone Mason with clickable building_id")
+
+
+func test_phase4_industrial_chains_recipes_and_coproducts() -> void:
+	var sim := _new_sim(1337)
+	_assert(sim.registry.get_all_item_ids().size() >= 45, "Phase 4 must register >= 45 industrial items (got %d)" % sim.registry.get_all_item_ids().size())
+	_assert(sim.registry.get_all_building_ids().size() >= 45, "Phase 4 must register >= 45 building definitions (got %d)" % sim.registry.get_all_building_ids().size())
+	_assert(sim.registry.recipes.size() >= 12, "Phase 4 must register >= 12 alternative/coproduct recipes (got %d)" % sim.registry.recipes.size())
+
+	var base := sim.world_gen.spawn_cell + Vector2i(8, 0)
+	_prepare_pad(sim, base, Vector2i(14, 6))
+	sim.unlocked_techs[DataRegistry.TECH_MASONRY] = true
+	sim.unlocked_techs[&"carpentry"] = true
+
+	# 1. Test Sawmill with coproduct (planks + plant_fiber) -> coproduct full NEVER deadlocks planks!
+	var sawmill := sim.place_building(&"sawmill", base, false, false, true)
+	_assert(sawmill != null, "Sawmill should place cleanly")
+	_assert(sim.set_building_recipe(sawmill.id, &"sawmill_planks"), "Selecting sawmill_planks recipe should succeed")
+	sawmill.add_input(&"raw_wood", 6)
+	# Saturate plant_fiber coproduct output to max capacity!
+	sawmill.output_storage[&"plant_fiber"] = sawmill.data.max_output_storage
+	for _i in range(200):
+		sim.tick(0.05)
+	_assert(sawmill.get_output_count(&"planks") >= 2, "Saturated coproduct (plant_fiber) must NEVER deadlock main product (planks)")
+
+	# 2. Switch Sawmill to alternative recipe (beams) and verify it crafts beams instead!
+	_assert(sim.set_building_recipe(sawmill.id, &"sawmill_beams"), "Switching to sawmill_beams alternative recipe must succeed")
+	sawmill.add_input(&"raw_wood", 3)
+	for _i in range(200):
+		sim.tick(0.05)
+	_assert(sawmill.get_output_count(&"beams") >= 1, "Alternative recipe must craft beams from raw_wood")
+
+	# 3. Verify SaveManager preserves active_recipe_id!
+	var saved := SaveManager.serialize_simulation(sim)
+	var reloaded := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(reloaded, saved), "Save with active_recipe_id must reload cleanly")
+	var rel_saw: BuildingInstance = reloaded.buildings[sawmill.id]
+	_assert(rel_saw.active_recipe != null and rel_saw.active_recipe.id == &"sawmill_beams", "Reloaded sawmill must preserve active_recipe_id")
 
 
 func test_procedural_world_generation_and_fog() -> void:

@@ -1,0 +1,200 @@
+class_name IndustrialExpansion
+extends RefCounted
+
+## Phase 4 Industrial Expansion: registers interconnected items, buildings,
+## alternative recipes, and coproducts across Construction, Wood, Textile,
+## Metallurgy, Food, and Knowledge industries.
+
+const RecipeDataScript := preload("res://scripts/data/recipe_data.gd")
+
+static func register_all(registry: DataRegistry) -> void:
+	_register_items(registry)
+	_register_buildings(registry)
+	_register_recipes(registry)
+
+
+static func _make_item(
+	id: StringName,
+	display_name: String,
+	plural: String,
+	is_fem: bool,
+	col: Color,
+	global_stock: bool = true,
+	auto_archive: bool = false,
+	buff_sec: float = 0.0
+) -> ItemData:
+	var it := ItemData.new()
+	it.id = id
+	it.display_name = display_name
+	it.display_name_plural = plural
+	it.is_feminine = is_fem
+	it.primary_color = col
+	it.highlight_color = col.lightened(0.25)
+	it.border_color = col.darkened(0.45)
+	it.contributes_to_global_stock = global_stock
+	it.auto_archive_when_no_consumer = auto_archive
+	it.buff_duration_sec = buff_sec
+	return it
+
+
+static func _register_items(reg: DataRegistry) -> void:
+	var defs: Array[Array] = [
+		# Construction
+		[&"sand", "Sable", "Sables", false, Color(0.92, 0.82, 0.56), false, false, 0.0],
+		[&"fired_brick", "Brique cuite", "Briques cuites", true, Color(0.76, 0.30, 0.18), true, false, 0.0],
+		[&"polished_stone", "Pierre polie", "Pierres polies", true, Color(0.93, 0.91, 0.84), true, false, 0.0],
+		[&"granite", "Granite", "Blocs de granite", false, Color(0.56, 0.44, 0.44), true, false, 0.0],
+		[&"mortar", "Mortier", "Mortiers", false, Color(0.78, 0.75, 0.68), true, false, 0.0],
+		[&"plaster", "Plâtre", "Plâtres", false, Color(0.95, 0.94, 0.90), true, true, 0.0],
+		# Wood
+		[&"raw_wood", "Bois brut", "Bois bruts", false, Color(0.52, 0.34, 0.18), true, false, 0.0],
+		[&"planks", "Planche", "Planches", true, Color(0.70, 0.49, 0.27), true, false, 0.0],
+		[&"beams", "Poutre", "Poutres", true, Color(0.58, 0.39, 0.20), true, false, 0.0],
+		[&"charcoal", "Charbon de bois", "Charbons de bois", false, Color(0.22, 0.21, 0.20), true, false, 0.0],
+		[&"carpentry_parts", "Pièce de menuiserie", "Pièces de menuiserie", true, Color(0.75, 0.54, 0.30), true, false, 0.0],
+		[&"wheels", "Roue", "Roues", true, Color(0.66, 0.44, 0.22), true, false, 0.0],
+		[&"ship_parts", "Élément naval", "Éléments navals", false, Color(0.62, 0.46, 0.28), true, false, 0.0],
+		# Textile
+		[&"flax", "Lin", "Lins", false, Color(0.56, 0.72, 0.42), false, false, 0.0],
+		[&"plant_fiber", "Fibre végétale", "Fibres végétales", true, Color(0.68, 0.72, 0.40), false, true, 0.0],
+		[&"rope", "Cordage", "Cordages", false, Color(0.78, 0.66, 0.42), true, false, 0.0],
+		[&"linen_cloth", "Tissu de lin", "Tissus de lin", false, Color(0.94, 0.92, 0.85), true, false, 0.0],
+		[&"sails", "Voile", "Voiles", true, Color(0.97, 0.95, 0.88), true, false, 0.0],
+		[&"baskets", "Panier", "Paniers", false, Color(0.80, 0.65, 0.38), true, false, 0.0],
+		# Metallurgy
+		[&"copper_tools", "Outil en cuivre", "Outils en cuivre", false, Color(0.84, 0.47, 0.26), true, false, 0.0],
+		[&"bronze_tools", "Outil en bronze", "Outils en bronze", false, Color(0.78, 0.60, 0.26), true, false, 0.0],
+		[&"metal_parts", "Composant métallique", "Composants métalliques", false, Color(0.66, 0.62, 0.54), true, false, 0.0],
+		[&"precious_goods", "Objet précieux", "Objets précieux", false, Color(0.98, 0.84, 0.26), true, true, 0.0],
+		# Food
+		[&"barley", "Orge", "Orges", true, Color(0.86, 0.74, 0.36), false, false, 0.0],
+		[&"flour", "Farine", "Farines", true, Color(0.96, 0.93, 0.82), false, false, 0.0],
+		[&"bread", "Pain", "Pains", false, Color(0.82, 0.58, 0.28), true, false, 18.0],
+		[&"dates", "Datte", "Dattes", true, Color(0.56, 0.30, 0.16), true, false, 12.0],
+		[&"fish", "Poisson", "Poissons", false, Color(0.42, 0.66, 0.76), true, false, 15.0],
+		[&"oil", "Huile", "Huiles", true, Color(0.88, 0.76, 0.24), true, false, 0.0],
+		# Knowledge
+		[&"ink", "Encre", "Encres", true, Color(0.18, 0.20, 0.28), true, false, 0.0],
+		[&"admin_doc", "Document administratif", "Documents administratifs", false, Color(0.92, 0.84, 0.62), true, true, 0.0],
+		[&"tech_treatise", "Traité technique", "Traités techniques", false, Color(0.24, 0.56, 0.78), true, true, 0.0],
+		[&"imperial_archive", "Archive impériale", "Archives impériales", true, Color(0.95, 0.78, 0.28), true, true, 0.0],
+	]
+	for d in defs:
+		if reg.get_item(d[0]) == null:
+			reg.register_item(_make_item(d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]))
+
+
+static func _make_building(
+	id: StringName,
+	display_name: String,
+	category: BuildingData.Category,
+	placement: BuildingData.PlacementMode,
+	req_tech: StringName,
+	cost: Dictionary,
+	inputs: Dictionary,
+	outputs: Dictionary,
+	craft_time: float,
+	footprint: Vector2i = Vector2i(2, 2),
+	worker_cap: int = 2
+) -> BuildingData:
+	var b := BuildingData.new()
+	b.id = id
+	b.display_name = display_name
+	b.short_label = display_name
+	b.category = category
+	b.placement_mode = placement
+	b.required_tech_id = req_tech
+	b.build_cost = cost
+	b.input_items = inputs
+	b.output_items = outputs
+	b.craft_time = craft_time
+	b.footprint = footprint
+	b.worker_capacity = worker_cap
+	b.max_input_storage = 16
+	b.max_output_storage = 16
+	b.build_time = 4.5
+	return b
+
+
+static func _register_buildings(reg: DataRegistry) -> void:
+	var bdefs: Array[BuildingData] = [
+		# Construction
+		_make_building(&"sand_dredger", "Drague à sable", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 8}, {}, {&"sand": 1}, 3.0),
+		_make_building(&"brick_kiln", "Four à briques cuites", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"masonry", {&"brick": 20, &"cut_stone": 10}, {&"brick": 2, &"charcoal": 1}, {&"fired_brick": 2, &"plaster": 1}, 7.0),
+		_make_building(&"mortar_mixer", "Atelier de mortier", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"masonry", {&"brick": 15, &"cut_stone": 8}, {&"sand": 2, &"limestone": 1, &"water": 1}, {&"mortar": 2}, 6.0),
+		_make_building(&"stone_polisher", "Atelier de polissage", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"advanced_workshops", {&"cut_stone": 25, &"copper_ingot": 10}, {&"cut_stone": 2, &"sand": 1}, {&"polished_stone": 1}, 8.0),
+		# Wood
+		_make_building(&"timber_camp", "Camp de bûcherons", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.NEAR_WATER, &"", {&"brick": 10}, {}, {&"raw_wood": 1}, 4.5),
+		_make_building(&"sawmill", "Scierie", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"carpentry", {&"brick": 18, &"raw_wood": 10}, {&"raw_wood": 2}, {&"planks": 2, &"plant_fiber": 1}, 6.0),
+		_make_building(&"charcoal_burner", "Charbonnière", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"carpentry", {&"brick": 14}, {&"raw_wood": 2}, {&"charcoal": 2}, 5.5),
+		_make_building(&"wheelwright", "Charronnerie", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"carts", {&"planks": 15, &"copper_ingot": 8}, {&"planks": 2, &"copper_ingot": 1}, {&"wheels": 2}, 8.0),
+		# Textile
+		_make_building(&"flax_field", "Champ de lin", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.NEAR_WATER, &"weaving", {&"brick": 10}, {}, {&"flax": 1}, 4.0),
+		_make_building(&"rope_maker", "Corderie", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"weaving", {&"brick": 14}, {&"papyrus_reed": 2}, {&"rope": 1}, 5.0),
+		_make_building(&"loom_workshop", "Atelier de tissage", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"weaving", {&"brick": 18, &"planks": 8}, {&"flax": 2}, {&"linen_cloth": 1}, 6.5),
+		_make_building(&"sailmaker", "Voilerie", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"shipbuilding", {&"planks": 20, &"linen_cloth": 10}, {&"linen_cloth": 2, &"rope": 1}, {&"sails": 1}, 8.0),
+		# Metallurgy
+		_make_building(&"toolmaker", "Atelier d'outillage", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"copper_tools", {&"brick": 20, &"copper_ingot": 10}, {&"copper_ingot": 1, &"planks": 1}, {&"copper_tools": 1}, 7.0),
+		_make_building(&"jeweler", "Atelier d'orfèvrerie", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"goldsmithing", {&"cut_stone": 25, &"gold_bar": 6}, {&"gold_bar": 1, &"bronze_ingot": 1}, {&"precious_goods": 1}, 10.0),
+		# Food
+		_make_building(&"barley_field", "Champ d'orge", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.NEAR_WATER, &"", {&"brick": 10}, {}, {&"barley": 1}, 3.8),
+		_make_building(&"grain_mill", "Moulin à grain", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"stewardship", {&"brick": 16, &"cut_stone": 8}, {&"wheat": 2}, {&"flour": 2}, 5.0),
+		_make_building(&"fishery", "Pêcherie du Nil", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.ADJACENT_TO_WATER, &"", {&"brick": 12}, {}, {&"fish": 1}, 4.0),
+		_make_building(&"date_grove", "Palmeraie de dattes", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.NEAR_WATER, &"", {&"brick": 12}, {}, {&"dates": 1}, 4.2),
+		# Knowledge
+		_make_building(&"ink_workshop", "Atelier d'encre", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"accounting", {&"brick": 16}, {&"charcoal": 1, &"water": 1}, {&"ink": 2}, 5.5),
+		_make_building(&"academy", "Académie royale", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"imperial_admin", {&"cut_stone": 30, &"polished_stone": 15, &"gold_bar": 8}, {&"papyrus_scroll": 2, &"ink": 1}, {&"tech_treatise": 1}, 12.0, Vector2i(3, 3), 3),
+	]
+	for b in bdefs:
+		if reg.get_building(b.id) == null:
+			reg.register_building(b)
+
+
+static func _make_recipe(
+	id: StringName,
+	display_name: String,
+	building_id: StringName,
+	inputs: Dictionary,
+	outputs: Dictionary,
+	craft_time: float,
+	coproducts: Array[StringName] = [],
+	req_tech: StringName = &""
+) -> Resource:
+	var r: Resource = RecipeDataScript.new()
+	r.id = id
+	r.display_name = display_name
+	r.building_id = building_id
+	r.input_items = inputs
+	r.output_items = outputs
+	r.coproduct_items = coproducts
+	r.craft_time = craft_time
+	r.required_tech_id = req_tech
+	return r
+
+
+static func _register_recipes(reg: DataRegistry) -> void:
+	var recipes: Array[Resource] = [
+		# Alternative recipes for Brick Kiln (charcoal + plaster coproduct vs reed fuel)
+		_make_recipe(&"fired_brick_charcoal", "Cuisson au charbon (+Plâtre)", &"brick_kiln", {&"brick": 2, &"charcoal": 1}, {&"fired_brick": 2, &"plaster": 1}, 7.0, [&"plaster"]),
+		_make_recipe(&"fired_brick_reeds", "Cuisson aux roseaux (sans bois)", &"brick_kiln", {&"brick": 2, &"papyrus_reed": 3}, {&"fired_brick": 1}, 8.0),
+		# Alternative recipes for Copper Smelter (standard water vs charcoal high-yield)
+		_make_recipe(&"copper_smelt_water", "Fonte classique (Eau)", &"copper_smelter", {&"copper_ore": 2, &"water": 1}, {&"copper_ingot": 1}, 10.0),
+		_make_recipe(&"copper_smelt_charcoal", "Fonte au charbon (Rendement ×2)", &"copper_smelter", {&"copper_ore": 2, &"charcoal": 1}, {&"copper_ingot": 2}, 9.0, [], &"carpentry"),
+		# Alternative recipes for Sawmill (Planks + fiber coproduct vs Beams)
+		_make_recipe(&"sawmill_planks", "Sciage de planches (+Fibres)", &"sawmill", {&"raw_wood": 2}, {&"planks": 2, &"plant_fiber": 1}, 6.0, [&"plant_fiber"]),
+		_make_recipe(&"sawmill_beams", "Débit de poutres", &"sawmill", {&"raw_wood": 3}, {&"beams": 1}, 7.5),
+		# Alternative recipes for Grain Mill (Wheat vs Barley)
+		_make_recipe(&"mill_wheat", "Mouture de blé", &"grain_mill", {&"wheat": 2}, {&"flour": 2}, 5.0),
+		_make_recipe(&"mill_barley", "Mouture d'orge", &"grain_mill", {&"barley": 2}, {&"flour": 2}, 5.2),
+		# Alternative recipes for Bakery (Classic wheat vs Flour + Dates double yield)
+		_make_recipe(&"bakery_classic", "Rations classiques (Blé + Eau)", &"bakery", {&"wheat": 2, &"water": 1}, {&"ration": 1}, 12.0),
+		_make_recipe(&"bakery_feast", "Rations enrichies (Farine + Dattes)", &"bakery", {&"flour": 1, &"dates": 1}, {&"ration": 2}, 9.0, [], &"stewardship"),
+		# Alternative recipes for Toolmaker (Copper tools vs Bronze tools)
+		_make_recipe(&"tools_copper", "Outils en cuivre", &"toolmaker", {&"copper_ingot": 1, &"planks": 1}, {&"copper_tools": 1}, 7.0),
+		_make_recipe(&"tools_bronze", "Outils en bronze", &"toolmaker", {&"bronze_ingot": 1, &"planks": 1}, {&"bronze_tools": 1}, 8.0, [], &"bronze_alloy"),
+		# Alternative recipes for Rope Maker (Reeds vs Plant Fiber coproduct reuse!)
+		_make_recipe(&"rope_reeds", "Cordages de roseaux", &"rope_maker", {&"papyrus_reed": 2}, {&"rope": 1}, 5.0),
+		_make_recipe(&"rope_fiber", "Cordages de fibres végétales", &"rope_maker", {&"plant_fiber": 2}, {&"rope": 1}, 4.0),
+	]
+	for r in recipes:
+		reg.register_recipe(r)

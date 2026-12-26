@@ -155,7 +155,7 @@ func ensure_consumers(buildings: Dictionary, road_network: RoadNetwork = null) -
 				for key in b.survey_requirements:
 					_add_consumer(StringName(key), b.id, comps)
 			continue
-		for key in b.data.input_items:
+		for key in b.get_active_inputs():
 			_add_consumer(StringName(key), b.id, comps)
 
 

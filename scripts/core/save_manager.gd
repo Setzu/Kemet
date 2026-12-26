@@ -97,6 +97,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 			"is_paused": b.is_paused,
 			"priority": b.priority,
 			"logistics": b.logistics.to_dict(),
+			"active_recipe_id": String(b.active_recipe.id) if b.active_recipe != null else "",
 			"is_under_construction": b.is_under_construction,
 			"construction_progress": b.construction_progress,
 			"construction_time": b.construction_time,
@@ -349,6 +350,9 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 		b.priority = clampi(int(bd.get("priority", BuildingInstance.Priority.NORMAL)), BuildingInstance.Priority.LOW, BuildingInstance.Priority.HIGH)
 		if bd.has("logistics") and typeof(bd["logistics"]) == TYPE_DICTIONARY:
 			b.logistics.from_dict(bd["logistics"])
+		var rec_id := StringName(str(bd.get("active_recipe_id", "")))
+		if rec_id != &"":
+			b.active_recipe = sim.registry.get_recipe(rec_id)
 		b.is_under_construction = bool(bd.get("is_under_construction", false))
 		b.construction_progress = float(bd.get("construction_progress", 1.0 if not b.is_under_construction else 0.0))
 		b.construction_time = maxf(1.0, float(bd.get("construction_time", b_data.build_time)))

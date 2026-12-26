@@ -2,6 +2,12 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.5.0] — Phase 4 : Expansion des Chaînes Industrielles
+- **`RecipeData`** (`scripts/data/recipe_data.gd`) : système de recettes sélectionnables par atelier avec gestion sécurisée des coproduits (un coproduit saturé ne bloque jamais la production principale).
+- **`IndustrialExpansion`** (`scripts/data/industrial_expansion.gd`) : passage de 15 à **48 ressources**, de 26 à **46 bâtiments** et **14 recettes alternatives / coproduits** couvrant les 6 filières : Construction (sable, briques cuites, pierre polie, granite, mortier, plâtre), Bois (bois brut, planches, poutres, charbon, menuiserie, roues, éléments navals), Textile (lin, fibres, cordages, tissus, voiles, paniers), Métallurgie (outils cuivre/bronze, composants, objets précieux), Alimentation (orge, farine, pain, dattes, poissons, huile) et Savoir (encre, documents, traités, archives).
+- **`SaveManager`** : persistance de `active_recipe_id` par bâtiment.
+- Ajout de `test_phase4_industrial_chains_recipes_and_coproducts` (34/34 tests verts).
+
 ## [0.4.0] — Phase 3 : Statistiques et Diagnostics Industriels
 - **`StatisticsTracker`** (`scripts/core/systems/statistics_tracker.gd`) : suivi par ressource (production/min, consommation/min, net, transporté/min, en transit, stock, capacité), séries historiques échantillonnées toutes les 5 s sur fenêtres 1 min / 5 min / 15 min, heatmap de densité de trafic routier, et métriques individuelles par bâtiment (théorique vs réel, taux d'activité, manque d'entrées, saturation de sortie, efficacité logistique).
 - **`DiagnosticsAnalyzer`** (`scripts/core/systems/diagnostics_analyzer.gd`) : détection automatique de 8 catégories de goulots d'étranglement (`MISSING_ROAD`, `NO_DESTINATION`, `MISSING_RAW_MATERIALS`, `INSUFFICIENT_TRANSPORT`, `STORAGE_SATURATED`, `WORKER_SHORTAGE`, `EXCESSIVE_DISTANCE`, `UNBALANCED_PRODUCTION`) avec coordonnées et ID de bâtiment pour focalisation directe.

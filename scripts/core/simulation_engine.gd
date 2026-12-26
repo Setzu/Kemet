@@ -881,6 +881,29 @@ func set_building_distribution_mode(building_id: int, mode: int) -> bool:
 	return true
 
 
+func set_building_recipe(building_id: int, recipe_id: StringName) -> bool:
+	if not buildings.has(building_id):
+		return false
+	var b: BuildingInstance = buildings[building_id]
+	if recipe_id == &"":
+		b.active_recipe = null
+	else:
+		var rec := registry.get_recipe(recipe_id)
+		if rec == null or rec.building_id != b.data.id:
+			return false
+		if rec.required_tech_id != &"" and not is_tech_unlocked(rec.required_tech_id):
+			return false
+		b.active_recipe = rec
+	b.is_working = false
+	b.work_timer = 0.0
+	b.work_progress = 0.0
+	sim_index.mark_consumers_changed()
+	_dispatch_backoff.erase(building_id)
+	_status_dirty = true
+	map_changed.emit()
+	return true
+
+
 func create_logistics_route(
 	origin_id: int,
 	destination_id: int,
@@ -1647,13 +1670,16 @@ func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
 		return
 	if b.data.category == BuildingData.Category.MONUMENT or b.data.category == BuildingData.Category.STORAGE or b.data.category == BuildingData.Category.EXPLORATION or b.data.category == BuildingData.Category.HOUSING:
 		return
-	if b.data.output_items.is_empty() or b.data.craft_time <= 0.0:
+	var active_outputs := b.get_active_outputs()
+	var active_inputs := b.get_active_inputs()
+	var active_craft_time := b.get_active_craft_time()
+	if active_outputs.is_empty() or active_craft_time <= 0.0:
 		return
 
 	b.time_tracked_sec += step_dt
 	var eff_dt := step_dt * get_building_production_speed_multiplier(b)
 
-	if b.data.input_items.is_empty():
+	if active_inputs.is_empty():
 		if not _has_extractable_deposit(b):
 			b.is_working = false
 			b.work_timer = 0.0
@@ -1668,21 +1694,21 @@ func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
 		b.is_working = true
 		b.time_working_sec += step_dt
 		b.work_timer += eff_dt
-		b.work_progress = clampf(b.work_timer / b.data.craft_time, 0.0, 1.0)
-		if b.work_timer >= b.data.craft_time:
-			b.work_timer -= b.data.craft_time
+		b.work_progress = clampf(b.work_timer / active_craft_time, 0.0, 1.0)
+		if b.work_timer >= active_craft_time:
+			b.work_timer -= active_craft_time
 			_complete_production_outputs(b)
-			b.work_progress = clampf(b.work_timer / b.data.craft_time, 0.0, 1.0)
+			b.work_progress = clampf(b.work_timer / active_craft_time, 0.0, 1.0)
 		return
 
 	if b.is_working:
-		if b.work_timer < b.data.craft_time:
-			b.work_timer = minf(b.data.craft_time, b.work_timer + eff_dt)
-			b.work_progress = clampf(b.work_timer / b.data.craft_time, 0.0, 1.0)
+		if b.work_timer < active_craft_time:
+			b.work_timer = minf(active_craft_time, b.work_timer + eff_dt)
+			b.work_progress = clampf(b.work_timer / active_craft_time, 0.0, 1.0)
 			b.time_working_sec += step_dt
 		elif not _can_building_store_outputs(b):
 			b.time_blocked_sec += step_dt
-		if b.work_timer >= b.data.craft_time and _can_building_store_outputs(b):
+		if b.work_timer >= active_craft_time and _can_building_store_outputs(b):
 			_complete_production_outputs(b)
 			b.is_working = false
 			b.work_timer = 0.0
@@ -1690,8 +1716,8 @@ func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
 
 	if not b.is_working:
 		if b.has_all_required_inputs() and _can_building_store_outputs(b):
-			for key in b.data.input_items:
-				stats.record_consumed(StringName(key), int(b.data.input_items[key]))
+			for key in active_inputs:
+				stats.record_consumed(StringName(key), int(active_inputs[key]))
 			b.consume_required_inputs()
 			b.is_working = true
 			b.work_timer = 0.0
@@ -1704,9 +1730,11 @@ func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
 
 func _can_building_store_outputs(b: BuildingInstance) -> bool:
 	var cap := b.get_effective_max_output_storage(get_workshop_storage_multiplier())
-	for key in b.data.output_items:
+	for key in b.get_active_outputs():
 		var item_id := StringName(key)
-		var qty := int(b.data.output_items[key])
+		if b.is_coproduct_item(item_id):
+			continue # Coproducts never deadlock main production!
+		var qty := int(b.get_active_outputs()[key])
 		var item_data := registry.get_item(item_id)
 		if item_data != null and item_data.auto_archive_when_no_consumer and not _has_any_reachable_consumer_for_item(b, item_id):
 			continue
@@ -1719,9 +1747,10 @@ func _complete_production_outputs(b: BuildingInstance) -> void:
 	var storage_mult := get_workshop_storage_multiplier()
 	var produced_total := 0
 	var stock_changed := false
-	for key in b.data.output_items:
+	var outs := b.get_active_outputs()
+	for key in outs:
 		var item_id := StringName(key)
-		var qty := int(b.data.output_items[key])
+		var qty := int(outs[key])
 		var item_data := registry.get_item(item_id)
 		produced_total += qty
 		lifetime_produced[item_id] = int(lifetime_produced.get(item_id, 0)) + qty
@@ -1987,7 +2016,7 @@ func _pick_next_dispatch_job(home_b: BuildingInstance) -> Dictionary:
 			return {}
 		candidate_items = home_b.get_stored_item_ids()
 	else:
-		candidate_items = home_b.data.get_output_item_ids()
+		candidate_items = home_b.get_active_output_ids()
 
 	var item_count := candidate_items.size()
 	if item_count == 0:

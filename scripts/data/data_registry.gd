@@ -1,6 +1,8 @@
 class_name DataRegistry
 extends RefCounted
 
+const IndustrialExpansionScript := preload("res://scripts/data/industrial_expansion.gd")
+
 const ITEM_CLAY: StringName = &"clay"
 const ITEM_WATER: StringName = &"water"
 const ITEM_BRICK: StringName = &"brick"
@@ -155,6 +157,8 @@ var buildings: Dictionary = {} # StringName -> BuildingData
 var building_order: Array[StringName] = []
 var techs: Dictionary = {} # StringName -> TechData
 var tech_order: Array[StringName] = []
+var recipes: Dictionary = {} # StringName -> RecipeData
+var recipes_by_building: Dictionary = {} # StringName -> Array[Resource]
 
 
 static func load_default() -> DataRegistry:
@@ -173,6 +177,7 @@ static func load_default() -> DataRegistry:
 		var t_res: TechData = load(path)
 		if t_res != null:
 			registry.register_tech(t_res)
+	IndustrialExpansionScript.register_all(registry)
 	return registry
 
 
@@ -192,6 +197,26 @@ func register_tech(data: TechData) -> void:
 	techs[data.id] = data
 	if not tech_order.has(data.id):
 		tech_order.append(data.id)
+
+
+func register_recipe(recipe: Resource) -> void:
+	var rid: StringName = recipe.id
+	recipes[rid] = recipe
+	var bid: StringName = recipe.building_id
+	if not recipes_by_building.has(bid):
+		recipes_by_building[bid] = [recipe]
+	else:
+		var arr: Array = recipes_by_building[bid]
+		if not arr.has(recipe):
+			arr.append(recipe)
+
+
+func get_recipe(id: StringName) -> Resource:
+	return recipes.get(id, null)
+
+
+func get_recipes_for_building(building_id: StringName) -> Array:
+	return recipes_by_building.get(building_id, [])
 
 
 func get_item(id: StringName) -> ItemData:

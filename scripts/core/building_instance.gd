@@ -41,6 +41,7 @@ var use_carts: bool = false
 var is_paused: bool = false
 var priority: int = Priority.NORMAL
 var logistics: LogisticsConfigScript = LogisticsConfigScript.new()
+var active_recipe: Resource = null # Optional RecipeData override for multi-recipe buildings
 var is_under_construction: bool = false
 var construction_progress: float = 1.0
 var construction_time: float = 4.0
@@ -144,6 +145,37 @@ func get_reserved_count(item_id: StringName) -> int:
 	return int(incoming_reserved.get(item_id, 0))
 
 
+func get_active_inputs() -> Dictionary:
+	if active_recipe != null:
+		return active_recipe.input_items
+	return data.input_items
+
+
+func get_active_outputs() -> Dictionary:
+	if active_recipe != null:
+		return active_recipe.output_items
+	return data.output_items
+
+
+func get_active_output_ids() -> Array[StringName]:
+	var out: Array[StringName] = []
+	for k in get_active_outputs():
+		out.append(StringName(k))
+	return out
+
+
+func get_active_craft_time() -> float:
+	if active_recipe != null and float(active_recipe.craft_time) > 0.0:
+		return float(active_recipe.craft_time)
+	return data.craft_time
+
+
+func is_coproduct_item(item_id: StringName) -> bool:
+	if active_recipe != null:
+		return (active_recipe.coproduct_items as Array).has(item_id)
+	return false
+
+
 func accepts_delivery_item(item_id: StringName) -> bool:
 	if item_id == &"" or is_paused or is_under_construction:
 		return false
@@ -156,7 +188,7 @@ func accepts_delivery_item(item_id: StringName) -> bool:
 		return not survey_completed and survey_requirements.has(item_id)
 	if data.category == BuildingData.Category.STORAGE:
 		return logistics.can_warehouse_receive(item_id)
-	return data.accepts_input_item(item_id)
+	return get_active_inputs().has(item_id)
 
 
 func can_accept_delivery(item_id: StringName, storage_mult: float = 1.0) -> bool:
@@ -193,7 +225,7 @@ func get_free_input_space(item_id: StringName, storage_mult: float = 1.0) -> int
 		var wh_cap := logistics.get_warehouse_max_for_item(item_id, data.max_input_storage)
 		var used_s := get_input_count(item_id) + get_reserved_count(item_id)
 		return maxi(0, wh_cap - used_s)
-	if not data.input_items.has(item_id):
+	if not get_active_inputs().has(item_id):
 		return 0
 	var used := get_input_count(item_id) + get_reserved_count(item_id)
 	var eff_cap := logistics.get_building_input_cap(item_id, get_effective_max_input_storage(storage_mult))
@@ -252,9 +284,10 @@ func refund_dispatched_item(item_id: StringName, amount: int, storage_mult: floa
 
 
 func has_all_required_inputs() -> bool:
-	for key in data.input_items:
+	var reqs := get_active_inputs()
+	for key in reqs:
 		var item_id := StringName(key)
-		var required := int(data.input_items[key])
+		var required := int(reqs[key])
 		if get_input_count(item_id) < required:
 			return false
 	return true
@@ -262,9 +295,10 @@ func has_all_required_inputs() -> bool:
 
 func compute_missing_inputs() -> Array[StringName]:
 	var missing: Array[StringName] = []
-	for key in data.input_items:
+	var reqs := get_active_inputs()
+	for key in reqs:
 		var item_id := StringName(key)
-		var required := int(data.input_items[key])
+		var required := int(reqs[key])
 		if get_input_count(item_id) < required:
 			missing.append(item_id)
 	return missing
@@ -273,21 +307,25 @@ func compute_missing_inputs() -> Array[StringName]:
 func consume_required_inputs() -> bool:
 	if not has_all_required_inputs():
 		return false
-	for key in data.input_items:
+	var reqs := get_active_inputs()
+	for key in reqs:
 		var item_id := StringName(key)
-		var required := int(data.input_items[key])
+		var required := int(reqs[key])
 		input_storage[item_id] = get_input_count(item_id) - required
 	storage_mutation_version += 1
 	return true
 
 
 func has_room_for_outputs(storage_mult: float = 1.0) -> bool:
-	if data.output_items.is_empty():
+	var outs := get_active_outputs()
+	if outs.is_empty():
 		return false
 	var cap := get_effective_max_output_storage(storage_mult)
-	for key in data.output_items:
+	for key in outs:
 		var item_id := StringName(key)
-		var amount := int(data.output_items[key])
+		if is_coproduct_item(item_id):
+			continue
+		var amount := int(outs[key])
 		if get_output_count(item_id) + amount > cap:
 			return false
 	return true
@@ -295,15 +333,17 @@ func has_room_for_outputs(storage_mult: float = 1.0) -> bool:
 
 func is_any_output_full(storage_mult: float = 1.0) -> bool:
 	var cap := get_effective_max_output_storage(storage_mult)
-	for key in data.output_items:
+	for key in get_active_outputs():
 		var item_id := StringName(key)
+		if is_coproduct_item(item_id):
+			continue
 		if get_output_count(item_id) >= cap:
 			return true
 	return false
 
 
 func has_any_output_ready() -> bool:
-	for key in data.output_items:
+	for key in get_active_outputs():
 		var item_id := StringName(key)
 		if get_output_count(item_id) >= 1:
 			return true
