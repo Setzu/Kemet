@@ -8,6 +8,11 @@ func _initialize() -> void:
 
 
 func _run_async() -> void:
+	await process_frame
+	# Never allow automated tests to overwrite the player's real user://savegame.json via autosave!
+	var sm := root.get_node_or_null("SettingsManager")
+	if sm != null and "autosave_enabled" in sm:
+		sm.autosave_enabled = false
 	await _run_all_tests()
 	# Allow queued scenes and the audio mixer to release their last playbacks.
 	await create_timer(0.3, true, false, true).timeout
@@ -969,6 +974,9 @@ func test_settings_manager_persistence_and_audio_buses() -> void:
 
 
 func test_three_monuments_great_pyramid_and_victory_screen() -> void:
+	var sm_guard := root.get_node_or_null("SettingsManager")
+	if sm_guard != null and "autosave_enabled" in sm_guard:
+		sm_guard.autosave_enabled = false
 	var packed: PackedScene = load("res://scenes/main.tscn")
 	var main_node: Main = packed.instantiate()
 	root.add_child(main_node)

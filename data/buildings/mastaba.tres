@@ -13,6 +13,7 @@ placement_mode = 0
 required_deposit_id = &""
 footprint = Vector2i(3, 3)
 max_count = 1
+buildable_directly = false
 build_cost = {}
 required_tech_id = &""
 input_items = {}
