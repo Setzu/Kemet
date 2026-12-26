@@ -356,6 +356,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if ke.keycode == KEY_Z and ke.ctrl_pressed:
 			_try_quick_undo_last_placement()
 			return
+		if ke.keycode == KEY_F and ke.ctrl_pressed:
+			hud.toggle_dock_search()
+			return
 		if ke.keycode == KEY_SPACE:
 			toggle_pause()
 			return

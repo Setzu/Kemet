@@ -137,6 +137,7 @@ var _tooltip_panel: PanelContainer
 var _tooltip_label: Label
 var _dock_cat_hbox: HBoxContainer
 var _dock_cat_buttons: Dictionary = {} # StringName -> Button
+var _dock_search_btn: Button
 var _dock_search_edit: LineEdit = null
 var _dock_scroll: ScrollContainer = null
 var _row1_hbox: HBoxContainer
@@ -398,6 +399,21 @@ func hide_delete_confirmation() -> void:
 	_pending_delete_building_id = -1
 	if _delete_confirm_backdrop != null:
 		_delete_confirm_backdrop.visible = false
+
+
+func toggle_dock_search() -> void:
+	if _dock_search_edit == null:
+		return
+	var opening := not _dock_search_edit.visible
+	_dock_search_edit.visible = opening
+	if _dock_search_btn != null:
+		_dock_search_btn.theme_type_variation = &"IvoryTabActive" if opening else &"LapisTab"
+	if opening:
+		_dock_search_edit.grab_focus()
+	else:
+		_dock_search_edit.text = ""
+		_refresh_toolbar_styles()
+	_queue_bottom_layout()
 
 
 func set_dock_category(cat_id: StringName) -> void:
@@ -1893,11 +1909,28 @@ func _build_ui() -> void:
 		_dock_cat_hbox.add_child(cbtn)
 		_dock_cat_buttons[cat_id] = cbtn
 
+	_dock_search_btn = Button.new()
+	_dock_search_btn.text = "🔍"
+	_dock_search_btn.theme_type_variation = &"LapisTab"
+	_dock_search_btn.focus_mode = Control.FOCUS_NONE
+	_dock_search_btn.custom_minimum_size = Vector2(36, 0)
+	_dock_search_btn.tooltip_text = "Rechercher un bâtiment dans le catalogue (Ctrl+F)"
+	_dock_search_btn.add_theme_font_size_override("font_size", 13)
+	KemetTheme.bind_button_feel(_dock_search_btn)
+	_dock_search_btn.pressed.connect(toggle_dock_search)
+	_dock_cat_hbox.add_child(_dock_search_btn)
+
 	_dock_search_edit = LineEdit.new()
 	_dock_search_edit.placeholder_text = "Rechercher..."
+	_dock_search_edit.visible = false
 	_dock_search_edit.custom_minimum_size = Vector2(126, 26)
 	_dock_search_edit.clear_button_enabled = true
 	_dock_search_edit.add_theme_font_size_override("font_size", 11)
+	_dock_search_edit.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
+	_dock_search_edit.add_theme_color_override("font_placeholder_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+	_dock_search_edit.add_theme_color_override("caret_color", KemetTheme.GOLD_BRIGHT)
+	_dock_search_edit.add_theme_stylebox_override("normal", KemetTheme.make_box(KemetTheme.LAPIS_DEEP, KemetTheme.GOLD_BASE, 8, 1, 8, 3, 0))
+	_dock_search_edit.add_theme_stylebox_override("focus", KemetTheme.make_box(KemetTheme.LAPIS_DEEP.lightened(0.08), KemetTheme.GOLD_BRIGHT, 8, 2, 8, 3, 4))
 	_dock_search_edit.text_changed.connect(func(_txt: String) -> void:
 		_refresh_toolbar_styles()
 	)
@@ -2073,9 +2106,11 @@ func _layout_bottom_area() -> void:
 		for ch in _row1_hbox.get_children():
 			if ch is Control and (ch as Control).visible:
 				vis_cards += 1
+		var tabs_w := (_dock_cat_hbox.get_combined_minimum_size().x + 28.0) if _dock_cat_hbox != null else 0.0
 		var fixed_tools_w := _row2_hbox.get_combined_minimum_size().x + 56.0
+		var min_scroll_for_tabs := maxf(96.0, tabs_w - fixed_tools_w)
 		var max_scroll_w := maxf(140.0, free_center_w - fixed_tools_w)
-		var natural_cards_w := maxf(96.0, float(vis_cards) * 100.0)
+		var natural_cards_w := maxf(min_scroll_for_tabs, float(vis_cards) * 100.0)
 		var target_scroll_w := minf(natural_cards_w, max_scroll_w)
 		if absf(_dock_scroll.custom_minimum_size.x - target_scroll_w) > 1.0:
 			_dock_scroll.custom_minimum_size = Vector2(target_scroll_w, 108.0)
