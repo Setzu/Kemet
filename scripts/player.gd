@@ -3,6 +3,8 @@ extends CharacterBody2D
 
 signal pocket_inventory_changed(inventory: Dictionary, capacity: int)
 signal feedback_fr(message_fr: String)
+signal gathered(item: StringName)
+signal gathering_cancelled
 
 const INVALID_CELL := Vector2i(-1, -1)
 const PLAYER_RADIUS: float = 10.0
@@ -600,6 +602,7 @@ func _finish_gathering() -> void:
 	if added <= 0:
 		feedback_fr.emit("Inventaire plein.")
 		return
+	gathered.emit(item_id)
 	pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
 	_interaction_cooldown = 0.2
 	var item_name := simulation.registry.get_item_display_name_for_qty(item_id, 1)
@@ -607,6 +610,8 @@ func _finish_gathering() -> void:
 
 
 func _cancel_gathering() -> void:
+	if gather_progress > 0.0:
+		gathering_cancelled.emit()
 	gather_cell = INVALID_CELL
 	gather_progress = 0.0
 	_gather_elapsed = 0.0

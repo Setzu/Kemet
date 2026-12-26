@@ -1,0 +1,512 @@
+{
+  "step_sand": {
+    "generation_id": "8m4Y0VvNl4YWCGS9ELj2",
+    "loop": false,
+    "seconds": 0.6
+  },
+  "step_dirt": {
+    "generation_id": "7Rz98LUDZy3Pfa8KqgGN",
+    "loop": false,
+    "seconds": 0.5
+  },
+  "gather_water": {
+    "generation_id": "bn1u0aA9acenq6gfHATT",
+    "loop": false,
+    "seconds": 1.6
+  },
+  "gather_clay": {
+    "generation_id": "QYTbqr1o8s1Vthvt8gb0",
+    "loop": false,
+    "seconds": 1.1
+  },
+  "gather_reed": {
+    "generation_id": "BlMpbDbB06dIkVEaYuba",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "gather_stone": {
+    "generation_id": "r445mKLwkIz54a4xk21E",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "gather_ore": {
+    "generation_id": "cWgsYFFyXEcW3x8obsSB",
+    "loop": false,
+    "seconds": 1
+  },
+  "pocket_in": {
+    "generation_id": "kM0ksPjpJpCVxYc9GpEX",
+    "loop": false,
+    "seconds": 0.6
+  },
+  "pocket_out": {
+    "generation_id": "AyfwZr5An4vhmeHOGX1p",
+    "loop": false,
+    "seconds": 0.8
+  },
+  "build_place": {
+    "generation_id": "RaTKPtyDDMMrQOgHzmwf",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "build_done": {
+    "generation_id": "3z9bpP7CjaIMGpd4qZxd",
+    "loop": false,
+    "seconds": 1.6
+  },
+  "road_dirt": {
+    "generation_id": "f9PdJgetAAsoqiSdaegj",
+    "loop": false,
+    "seconds": 0.6
+  },
+  "road_paved": {
+    "generation_id": "KI1VqvUL4UXD7M0PUL4j",
+    "loop": false,
+    "seconds": 0.7
+  },
+  "remove_building": {
+    "generation_id": "iKoJJfRLJgAYLQHt83tE",
+    "loop": false,
+    "seconds": 2.2
+  },
+  "remove_road": {
+    "generation_id": "AmQM8sAaP1cmlkEDWfI6",
+    "loop": false,
+    "seconds": 0.7
+  },
+  "clear_palm": {
+    "generation_id": "NNWPgoJm77y3b6yF9nvf",
+    "loop": false,
+    "seconds": 1.9
+  },
+  "clear_scrub": {
+    "generation_id": "Y0QGYmeEIO81NSG8CLuI",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "cargo_load": {
+    "generation_id": "oSobk23wvSkDBAru0Tqu",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "cargo_drop": {
+    "generation_id": "F71bLu4kQpN8DfO5Inuh",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "research_start": {
+    "generation_id": "bLXZGZMMV0YDYLHpLn5j",
+    "loop": false,
+    "seconds": 1
+  },
+  "tech_unlocked": {
+    "generation_id": "2rYehclHLZ7hS6Qn3fcm",
+    "loop": false,
+    "seconds": 2
+  },
+  "deposit_empty": {
+    "generation_id": "TEVAhwg6h5ckVCyYJvVT",
+    "loop": false,
+    "seconds": 1.6
+  },
+  "monument_tier": {
+    "generation_id": "JIoTZOoQ3DgW4xjfzTM2",
+    "loop": false,
+    "seconds": 3
+  },
+  "victory": {
+    "generation_id": "jDIYsOeQyYLHun60TXY4",
+    "loop": false,
+    "seconds": 6
+  },
+  "alert_blocked": {
+    "generation_id": "5ES4ieHd38bCe9CBr96g",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "step_paved": {
+    "generation_id": "ckFfbE9Q2MRFWWtbd25L",
+    "loop": false,
+    "seconds": 0.5
+  },
+  "gather_cancel": {
+    "generation_id": "iHcvyEQSjW9Zvj4T8gpG",
+    "loop": false,
+    "seconds": 0.5
+  },
+  "build_work": {
+    "generation_id": "VOluoVRzileGbgeLxdeY",
+    "loop": false,
+    "seconds": 1.4
+  },
+  "build_upgrade": {
+    "generation_id": "rGj6CzJK6wHmlbzMnl3d",
+    "loop": false,
+    "seconds": 1.8
+  },
+  "build_cancel": {
+    "generation_id": "grnQgd1iqOuPgRIHGs6H",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "road_royal": {
+    "generation_id": "Vww8ITKgndbymrNXiK52",
+    "loop": false,
+    "seconds": 0.8
+  },
+  "clear_rock": {
+    "generation_id": "VBGH5E1envr7odtt8eLr",
+    "loop": false,
+    "seconds": 1.2
+  },
+  "clear_ruins": {
+    "generation_id": "mvROCaqpnd5SS6HQHnKd",
+    "loop": false,
+    "seconds": 1.5
+  },
+  "cargo_jars": {
+    "generation_id": "foQ4fzO2HqzQKaFopBKk",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "cargo_blocks": {
+    "generation_id": "5myRIvXFfDGFNhv8GoUf",
+    "loop": false,
+    "seconds": 1
+  },
+  "cargo_metal": {
+    "generation_id": "MHn63r8oBGWuFo7W8rJ0",
+    "loop": false,
+    "seconds": 0.8
+  },
+  "cargo_grain": {
+    "generation_id": "d6nWWrgzavOI0A61YFZI",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "cargo_wood": {
+    "generation_id": "8G782gTMEw2ZrB8nLduE",
+    "loop": false,
+    "seconds": 0.9
+  },
+  "cargo_scrolls": {
+    "generation_id": "TKR6d0sF1czA8ADaz0WU",
+    "loop": false,
+    "seconds": 0.7
+  },
+  "cart_roll": {
+    "generation_id": "UyENmF7RJaeKcVcl6HZ2",
+    "loop": true,
+    "seconds": 9
+  },
+  "route_link": {
+    "generation_id": "vaHeyrywJDN1Evril3M7",
+    "loop": false,
+    "seconds": 0.7
+  },
+  "water_pump": {
+    "generation_id": "Obga6csdlb8zFiHgWRdQ",
+    "loop": true,
+    "seconds": 10
+  },
+  "clay_extractor": {
+    "generation_id": "VvnQjwgwDhjzAJR6vkS7",
+    "loop": true,
+    "seconds": 8
+  },
+  "reed_harvester": {
+    "generation_id": "NNkS5viRC8XTm9Q3U90a",
+    "loop": true,
+    "seconds": 9
+  },
+  "limestone_quarry": {
+    "generation_id": "fKJ5B6qtYXyaIu2ZT7lE",
+    "loop": true,
+    "seconds": 10
+  },
+  "copper_mine": {
+    "generation_id": "JsLU6h07H62ZjEIeDnY6",
+    "loop": true,
+    "seconds": 9
+  },
+  "timber_camp": {
+    "generation_id": "eLjh6ChPK76q6nVoJLz6",
+    "loop": true,
+    "seconds": 11
+  },
+  "fishery": {
+    "generation_id": "1edCcgdchKXSmAeHwpJp",
+    "loop": true,
+    "seconds": 10
+  },
+  "wheat_field": {
+    "generation_id": "clxlJg3sK3v7JSr1k8N6",
+    "loop": true,
+    "seconds": 12
+  },
+  "grain_mill": {
+    "generation_id": "aY8Rjdgag9PSCOwqqYHU",
+    "loop": true,
+    "seconds": 9
+  },
+  "bakery": {
+    "generation_id": "f0n0QhQTNYX0mQZWmzK4",
+    "loop": true,
+    "seconds": 10
+  },
+  "brick_workshop": {
+    "generation_id": "71LFV6gnicssFvxqi45M",
+    "loop": true,
+    "seconds": 9
+  },
+  "brick_kiln": {
+    "generation_id": "xD8ZujBksis9JLTRHmKr",
+    "loop": true,
+    "seconds": 11
+  },
+  "mortar_mixer": {
+    "generation_id": "xYRTGKi3FT8b7179jcSi",
+    "loop": true,
+    "seconds": 8
+  },
+  "stone_mason": {
+    "generation_id": "fCTTU7FLvRC6GXI55EjO",
+    "loop": true,
+    "seconds": 9
+  },
+  "stone_polisher": {
+    "generation_id": "7MTxedLKU9cNFN1mnt9M",
+    "loop": true,
+    "seconds": 9
+  },
+  "sawmill": {
+    "generation_id": "qGII8xenso9S2qWB1oS1",
+    "loop": true,
+    "seconds": 8
+  },
+  "charcoal_burner": {
+    "generation_id": "EyaZvS8vL2R7SAm4nfzg",
+    "loop": true,
+    "seconds": 12
+  },
+  "wheelwright": {
+    "generation_id": "4WBdZugrQOPg4LvNYy6u",
+    "loop": true,
+    "seconds": 10
+  },
+  "rope_maker": {
+    "generation_id": "GnhCoVnFJ558pqaUNv1x",
+    "loop": true,
+    "seconds": 8
+  },
+  "loom_workshop": {
+    "generation_id": "2SizfJzDfkKfWAX3PFT1",
+    "loop": true,
+    "seconds": 8
+  },
+  "copper_smelter": {
+    "generation_id": "HNINnGLl96RBoOiqoYbP",
+    "loop": true,
+    "seconds": 10
+  },
+  "bronze_foundry": {
+    "generation_id": "By4PcbgV86cUf0qYysho",
+    "loop": true,
+    "seconds": 12
+  },
+  "gold_refinery": {
+    "generation_id": "M9A9SmqWAgjzPbN9lXDf",
+    "loop": true,
+    "seconds": 10
+  },
+  "toolmaker": {
+    "generation_id": "gGgq9giiPYsauw5WnusF",
+    "loop": true,
+    "seconds": 9
+  },
+  "scribe_workshop": {
+    "generation_id": "0EgdsQOoZTz85FdztQg2",
+    "loop": true,
+    "seconds": 10
+  },
+  "ink_workshop": {
+    "generation_id": "amMvmO9XXSUFC4hXUaj5",
+    "loop": true,
+    "seconds": 9
+  },
+  "academy": {
+    "generation_id": "PGUJAq3MdhnVNWUBRuPi",
+    "loop": true,
+    "seconds": 14
+  },
+  "house_of_life": {
+    "generation_id": "tYbjIpMChYNXtRHEVezY",
+    "loop": true,
+    "seconds": 16
+  },
+  "warehouse": {
+    "generation_id": "sClGeXGabYHTjrFAiMvk",
+    "loop": true,
+    "seconds": 12
+  },
+  "survey_obelisk": {
+    "generation_id": "eov1Wb44aTCNGzfxpaJg",
+    "loop": false,
+    "seconds": 3
+  },
+  "mastaba": {
+    "generation_id": "OC9h85CqThZ4uUAueebl",
+    "loop": true,
+    "seconds": 12
+  },
+  "step_pyramid": {
+    "generation_id": "meDYIuiS90k6x6owryP3",
+    "loop": true,
+    "seconds": 13
+  },
+  "great_pyramid": {
+    "generation_id": "0WHwX82JXJ2sYS1Hb75w",
+    "loop": true,
+    "seconds": 15
+  },
+  "research_pause": {
+    "generation_id": "jcuPd6kjdh45hYtDnWje",
+    "loop": false,
+    "seconds": 0.7
+  },
+  "sector_found": {
+    "generation_id": "evBcoK7DRMxfWfLsW62S",
+    "loop": false,
+    "seconds": 2.4
+  },
+  "deposit_found": {
+    "generation_id": "FSPwqQfXOVjkEHv8P2ag",
+    "loop": false,
+    "seconds": 1.2
+  },
+  "monument_delivery": {
+    "generation_id": "SZYjr7KLdRUyJqPAcCYp",
+    "loop": false,
+    "seconds": 1.4
+  },
+  "monument_upgrade": {
+    "generation_id": "UxoWliXetWXSYruMmhkZ",
+    "loop": false,
+    "seconds": 4
+  },
+  "alert_stock": {
+    "generation_id": "chB5AlIJoqSXnLGQ1lsz",
+    "loop": false,
+    "seconds": 1
+  },
+  "alert_full": {
+    "generation_id": "2e3x0FDuPUeURYaU8Bpb",
+    "loop": false,
+    "seconds": 0.8
+  },
+  "alert_people": {
+    "generation_id": "ByufiZCLnR0RjjLRQLHw",
+    "loop": false,
+    "seconds": 1
+  },
+  "step_royal": {
+    "generation_id": "2rY45ku3zStT6OkoLJRw",
+    "loop": false,
+    "seconds": 0.5
+  },
+  "player_cloth": {
+    "generation_id": "nq32ZINQQLMreU7qLMWC",
+    "loop": false,
+    "seconds": 0.7
+  },
+  "clear_bones": {
+    "generation_id": "CNMQNoebqvZCkrQxr1cs",
+    "loop": false,
+    "seconds": 0.8
+  },
+  "cart_stop": {
+    "generation_id": "ZrTUlaOQizYDPYhJQCol",
+    "loop": false,
+    "seconds": 1.1
+  },
+  "route_unlink": {
+    "generation_id": "8XAjsL8tLCiwWRrMpQZn",
+    "loop": false,
+    "seconds": 0.6
+  },
+  "tin_mine": {
+    "generation_id": "wlaE9lFeprgjpTpQ0HmA",
+    "loop": true,
+    "seconds": 10
+  },
+  "gold_mine": {
+    "generation_id": "3e2I5b2O6BksCcoPJzGW",
+    "loop": true,
+    "seconds": 10
+  },
+  "sand_dredger": {
+    "generation_id": "DxpEmaZZSe98SBpYQOih",
+    "loop": true,
+    "seconds": 9
+  },
+  "barley_field": {
+    "generation_id": "pahR4M1HtBs8Sm2hIisL",
+    "loop": true,
+    "seconds": 12
+  },
+  "flax_field": {
+    "generation_id": "tLLyhYmabWt2jjR2KiQg",
+    "loop": true,
+    "seconds": 11
+  },
+  "date_grove": {
+    "generation_id": "hPQ8g3TJZ0VMdLuhm55Z",
+    "loop": true,
+    "seconds": 14
+  },
+  "bakery_t2": {
+    "generation_id": "8HYYY0caed7YZOKi8A5x",
+    "loop": true,
+    "seconds": 12
+  },
+  "brick_workshop_t2": {
+    "generation_id": "bTi9cWGQDjC8K2afqwHA",
+    "loop": true,
+    "seconds": 10
+  },
+  "stone_mason_t2": {
+    "generation_id": "BBBVFuUL2KgoWx1hMbwJ",
+    "loop": true,
+    "seconds": 11
+  },
+  "sailmaker": {
+    "generation_id": "1oFpCpSl7s9ije4Bjava",
+    "loop": true,
+    "seconds": 10
+  },
+  "jeweler": {
+    "generation_id": "VGufj28jElWBHCadA36u",
+    "loop": true,
+    "seconds": 9
+  },
+  "scribe_workshop_t2": {
+    "generation_id": "2NxVmNkL9C01NVWWjuJx",
+    "loop": true,
+    "seconds": 12
+  },
+  "worker_hut": {
+    "generation_id": "3HImJgbudKIeVu2jYryL",
+    "loop": true,
+    "seconds": 14
+  },
+  "artisan_house": {
+    "generation_id": "ZTHip9STh2aPndjhHal9",
+    "loop": true,
+    "seconds": 14
+  },
+  "alert_clear": {
+    "generation_id": "WahRfUNbRJlPNvKaCRhO",
+    "loop": false,
+    "seconds": 0.7
+  }
+}

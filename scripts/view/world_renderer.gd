@@ -1,6 +1,9 @@
 class_name WorldRenderer
 extends Node2D
 
+const BANDIT_CAMP := preload("res://assets/sprites/bandits/camp.png")
+const RAIDER_WALK := preload("res://assets/sprites/bandits/raider_walk.png")
+
 enum InfoOverlay {
 	NONE = 0,
 	GOODS_FLOW = 1,
@@ -3381,17 +3384,28 @@ func _draw_bandits_and_expeditions() -> void:
 		if not _vis_bounds.has_point(c):
 			continue
 		var wp: Vector2 = camp["world_pos"]
-		# Desert bandit camp tent & crimson banner
-		draw_circle(wp + Vector2(0, 4), 18.0, Color(0.14, 0.08, 0.05, 0.35))
-		draw_colored_polygon(PackedVector2Array([wp + Vector2(0, -16), wp + Vector2(18, 12), wp + Vector2(-18, 12)]), Color(0.58, 0.20, 0.16, 0.96))
-		draw_polyline(PackedVector2Array([wp + Vector2(0, -16), wp + Vector2(18, 12), wp + Vector2(-18, 12), wp + Vector2(0, -16)]), Color(0.92, 0.68, 0.36), 1.8)
-		draw_string(font, wp + Vector2(-28, -20), "⚔ Camp", HORIZONTAL_ALIGNMENT_CENTER, 56.0, 10, Color(1.0, 0.78, 0.72))
+		draw_texture_rect(BANDIT_CAMP, Rect2(wp - Vector2(32, 32), Vector2(64, 64)), false)
+		draw_string_outline(font, wp + Vector2(-32, -32), "Camp", HORIZONTAL_ALIGNMENT_CENTER, 64, 11, 3, Color("451910"))
+		draw_string(font, wp + Vector2(-32, -32), "Camp", HORIZONTAL_ALIGNMENT_CENTER, 64, 11, Color("ffe4ad"))
 
 	for rid in simulation.threats.bandit_raiders:
 		var r: Dictionary = simulation.threats.bandit_raiders[rid]
 		var rp: Vector2 = r["world_pos"]
-		draw_circle(rp, 7.5, Color(0.86, 0.22, 0.18, 0.95))
-		draw_arc(rp, 8.5, 0.0, TAU, 16, Color(1.0, 0.84, 0.40, 0.95), 1.6)
+		if not _vis_bounds.has_point(simulation.grid.world_to_cell(rp)):
+			continue
+		var destination: Vector2 = r["target_pos"]
+		if r["state"] == "retreating":
+			var home: Dictionary = simulation.threats.bandit_camps.get(r["camp_id"], {})
+			destination = home.get("world_pos", rp)
+		var heading := rp.direction_to(destination)
+		var frame := (int(simulation.sim_time * 8.0) + int(rid)) % 4
+		var size := RAIDER_WALK.get_size() * 0.5
+		var region := Rect2(Vector2(frame % 2, frame >> 1) * size, size)
+		draw_circle(rp, 13.0, Color(0.32, 0.05, 0.02, 0.32))
+		draw_arc(rp, 13.0, 0.0, TAU, 24, Color("cf3423"), 1.5, true)
+		draw_set_transform(rp, heading.angle() - PI * 0.5, Vector2.ONE)
+		draw_texture_rect_region(RAIDER_WALK, Rect2(-20, -18, 40, 40), region)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	for eid in simulation.threats.expeditions:
 		var ex: Dictionary = simulation.threats.expeditions[eid]

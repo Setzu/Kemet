@@ -9,6 +9,7 @@ var _master_value_lbl: Label
 var _music_slider: HSlider
 var _music_value_lbl: Label
 var _sfx_slider: HSlider
+var _audio_alerts := CheckBox.new()
 var _sfx_value_lbl: Label
 var _camera_slider: HSlider
 var _camera_value_lbl: Label
@@ -55,6 +56,7 @@ func refresh_from_settings() -> void:
 	_master_slider.value = float(sm.master_volume) * 100.0
 	_music_slider.value = float(sm.music_volume) * 100.0
 	_sfx_slider.value = float(sm.sfx_volume) * 100.0
+	_audio_alerts.set_pressed_no_signal(sm.audio_alerts)
 	_camera_slider.value = float(sm.camera_pan_speed)
 	_autosave_check.button_pressed = bool(sm.autosave_enabled)
 	_update_value_labels()
@@ -169,6 +171,13 @@ func _build_ui() -> void:
 			sm.set_sfx_volume(v / 100.0)
 	)
 	vbox.add_child(sfx_row["row"])
+	_audio_alerts.text = "Alertes sonores de production"
+	_audio_alerts.toggled.connect(func(enabled: bool) -> void:
+		var sm := _get_settings_manager()
+		if sm != null:
+			sm.audio_alerts = enabled
+	)
+	vbox.add_child(_audio_alerts)
 
 	vbox.add_child(_make_divider())
 

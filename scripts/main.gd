@@ -9,6 +9,7 @@ var simulation: SimulationEngine
 @onready var player: PlayerController = $Player
 var _ambience := preload("res://scripts/view/ambient_audio.gd").new()
 var _sounds := preload("res://scripts/view/world_audio.gd").new()
+var _music := preload("res://scripts/view/world_music.gd").new()
 
 @onready var camera_controller: CameraController = $Player/CameraController
 @onready var hud: HudController = $HudController
@@ -42,6 +43,7 @@ var _last_placed_time: float = -999.0
 
 func _ready() -> void:
 	add_child(_ambience)
+	add_child(_music)
 	simulation = SimulationEngine.new()
 	simulation.monument_progress_changed.connect(_on_monument_progress_changed)
 	simulation.monument_tier_reached.connect(_on_monument_tier_reached)
@@ -159,6 +161,7 @@ func _process(delta: float) -> void:
 	var effective_scale := 0.0 if (_pause_menu_open or _victory_screen_open) else sim_speed_scale
 	_ambience.update_world(delta, simulation, camera_controller, effective_scale == 0.0)
 	_sounds.update_world(delta, effective_scale == 0.0)
+	_music.advance(delta, effective_scale == 0.0)
 	var sim_dt := delta * effective_scale
 	if sim_dt > 0.0:
 		simulation.tick(sim_dt)
