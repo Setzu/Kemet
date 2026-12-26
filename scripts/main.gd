@@ -762,6 +762,10 @@ func _open_delete_confirmation(building_id: int) -> void:
 	_right_down_in_select = false
 	_right_dragged_pan = false
 	var b: BuildingInstance = simulation.buildings[building_id]
+	# No confirmation modal needed for unstarted foundations (0% construction progress).
+	if b.is_under_construction and b.construction_progress <= 0.0:
+		_on_building_delete_confirmed(building_id)
+		return
 	var detail_fr := ""
 	var recovery := simulation.get_building_dismantle_recovery(b)
 	if b.data.category == BuildingData.Category.MONUMENT:
