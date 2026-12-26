@@ -162,6 +162,7 @@ func is_collapsed() -> bool:
 
 
 func toggle_collapsed() -> void:
+	UiAudio.play(&"toggle")
 	set_collapsed(not _collapsed)
 
 
@@ -276,7 +277,7 @@ func _rebuild_terrain_image(grid: WorldGrid, sectors: SectorManager) -> void:
 			var col: Color
 			if not discovered:
 				col = COLOR_FOG if checker else COLOR_FOG_ALT
-			elif grid.is_water(cell):
+			elif grid.is_water(cell) and grid.get_deposit(cell) == &"":
 				col = COLOR_NILE
 			else:
 				col = COLOR_SAND if checker else COLOR_SAND_ALT

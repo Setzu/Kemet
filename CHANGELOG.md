@@ -2,6 +2,13 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.3] — Phase 4 (Boucle de Gameplay) : Exploration Physique & Points d'Intérêt Procéduraux
+- **Module `ExplorationPoiSystem`** (`scripts/core/systems/exploration_poi_system.gd`) :
+  - Génération déterministe de 6 types de points d'intérêt (*Ruines anciennes*, *Campement abandonné*, *Oasis cachée*, *Ancien village*, *Tombeau oublié*, *Temple oublié*).
+  - Les vestiges avancés (*Tombeau oublié*, *Temple oublié*) requièrent des outils industriels (`copper_tools` / `bronze_tools`) ou la technologie correspondante.
+  - Exploration physique avec la touche **`E`** (`player.gd`) : révèle la région environnante et dépose les récompenses physiquement au sol sous forme de tas récupérables (`salvage_piles`).
+- **Rendu, persistance & tests** (`world_renderer.gd`, `save_manager.gd`, `tests/run_tests.gd`) : marqueurs visuels sur la carte, persistance complète dans `SaveManager`, et test `test_phase4_exploration_pois_tools_and_persistence` (**44/44 tests verts**).
+
 ## [0.8.2] — Phase 3 (Boucle de Gameplay) : Bandits, Industrie Militaire & Défense Automatisée
 - **Industrie militaire & équipements** (`industrial_expansion.gd`, `data_registry.gd`) :
   - 4 équipements militaires réutilisant les chaînes existantes : **Bouclier en bois** (`wood_shield`), **Arme en cuivre** (`copper_weapon`), **Arme en bronze** (`bronze_weapon`), **Arc & flèches** (`bow_arrows`).

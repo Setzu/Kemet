@@ -3385,3 +3385,22 @@ func _draw_bandits_and_expeditions() -> void:
 		draw_circle(ep, 8.0, Color(0.20, 0.76, 0.82, 0.96))
 		draw_arc(ep, 9.0, 0.0, TAU, 16, KemetTheme.GOLD_BRIGHT, 1.8)
 
+	# Phase 4 Exploration POIs (ruins, tombs, forgotten temples, oases)
+	if simulation.exploration_pois != null:
+		for pid in simulation.exploration_pois.pois:
+			var p: Dictionary = simulation.exploration_pois.pois[pid]
+			if not bool(p["discovered"]):
+				continue
+			var c: Vector2i = p["cell"]
+			if not _vis_bounds.has_point(c):
+				continue
+			var wp: Vector2 = p["world_pos"]
+			var done := bool(p["excavated"])
+			var fill_c := Color(0.45, 0.45, 0.48, 0.65) if done else Color(0.18, 0.54, 0.64, 0.92)
+			var rim_c := Color(0.65, 0.65, 0.68, 0.7) if done else KemetTheme.GOLD_BRIGHT
+			draw_rect(Rect2(wp + Vector2(-12, -12), Vector2(24, 24)), fill_c, true)
+			draw_rect(Rect2(wp + Vector2(-12, -12), Vector2(24, 24)), rim_c, false, 2.0)
+			if not done:
+				var def_name := str(simulation.exploration_pois.POI_DEFS.get(p["kind"], {}).get("name_fr", "Vestige"))
+				draw_string(font, wp + Vector2(-42, -16), "✦ %s (E)" % def_name, HORIZONTAL_ALIGNMENT_CENTER, 84.0, 9, KemetTheme.GOLD_BRIGHT)
+

@@ -176,6 +176,11 @@ func set_deposit(cell: Vector2i, item_id: StringName, amount: int = -1, max_amou
 			deposit_max_amounts[cell] = fallback
 
 
+func get_gatherable_item(cell: Vector2i) -> StringName:
+	var item := get_deposit(cell)
+	return DataRegistry.ITEM_WATER if item == &"" and is_water(cell) else item
+
+
 func get_deposit(cell: Vector2i) -> StringName:
 	return deposits.get(cell, &"")
 

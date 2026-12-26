@@ -248,6 +248,7 @@ func _build_confirm_dialog() -> void:
 	confirm_btn.add_theme_stylebox_override("normal", _style_cta)
 	confirm_btn.add_theme_stylebox_override("hover", _style_btn_hover)
 	confirm_btn.pressed.connect(func() -> void:
+		UiAudio.play(&"confirm")
 		_confirm_overlay.visible = false
 		if _pending_confirm_action.is_valid():
 			_pending_confirm_action.call()
@@ -256,6 +257,7 @@ func _build_confirm_dialog() -> void:
 
 
 func _show_confirm(message_fr: String, on_confirm: Callable) -> void:
+	UiAudio.play(&"open")
 	_confirm_message_label.text = message_fr
 	_pending_confirm_action = on_confirm
 	_main_panel.visible = false

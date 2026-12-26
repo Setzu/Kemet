@@ -212,6 +212,7 @@ func _run_all_tests() -> void:
 	await test_phase1_science_packs_labs_and_research_queue()
 	await test_phase2_prosperity_smoothing_tiers_and_ui()
 	await test_phase3_bandits_defense_and_expeditions()
+	await test_phase4_exploration_pois_tools_and_persistence()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -1951,6 +1952,41 @@ func test_phase3_bandits_defense_and_expeditions() -> void:
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved_v9), "Save v9 must reload cleanly")
 	_assert(rel.threats.total_raids_repelled == 1 and rel.threats.total_camps_neutralized == 1, "Save v9 must preserve defense stats and camps")
+
+
+func test_phase4_exploration_pois_tools_and_persistence() -> void:
+	var sim := _new_sim(1337)
+	_assert(sim.exploration_pois.pois.size() >= 6, "Procedural world must generate Exploration POIs")
+
+	var ruin_id := -1
+	var tomb_id := -1
+	for pid in sim.exploration_pois.pois:
+		var p: Dictionary = sim.exploration_pois.pois[pid]
+		if p["kind"] == &"ancient_ruins" and ruin_id == -1:
+			ruin_id = int(pid)
+		elif p["kind"] == &"forgotten_tomb" and tomb_id == -1:
+			tomb_id = int(pid)
+	_assert(ruin_id > 0 and tomb_id > 0, "World must include both basic ruins and tool-gated forgotten tombs")
+
+	# 1. Basic ruin can be excavated immediately, spawning physical salvage & revealing fog
+	var ruin_cell: Vector2i = sim.exploration_pois.pois[ruin_id]["cell"]
+	var res_ruin := sim.exploration_pois.excavate_poi(sim, ruin_id, null)
+	_assert(bool(res_ruin["ok"]), "Ancient ruins should excavate cleanly without tools")
+	_assert(not sim.get_salvage_pile_at_cell(ruin_cell).is_empty(), "Excavated ruins must drop physical reward salvage pile")
+	_assert(sim.exploration_pois.total_excavated == 1, "Excavated counter must increment")
+
+	# 2. Forgotten Tomb MUST refuse excavation without copper_tools / copper_prospecting
+	var res_tomb_fail := sim.exploration_pois.excavate_poi(sim, tomb_id, null)
+	_assert(not bool(res_tomb_fail["ok"]), "Forgotten tomb must require copper_tools or copper_prospecting")
+	sim.unlocked_techs[DataRegistry.TECH_COPPER_PROSPECTING] = true
+	var res_tomb_ok := sim.exploration_pois.excavate_poi(sim, tomb_id, null)
+	_assert(bool(res_tomb_ok["ok"]), "Forgotten tomb must excavate once copper_prospecting is unlocked")
+
+	# 3. Persistence in SaveManager
+	var saved := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with POIs must reload cleanly")
+	_assert(rel.exploration_pois.total_excavated == 2 and bool(rel.exploration_pois.pois[ruin_id]["excavated"]), "Save/Load must persist excavated POIs")
 
 
 func test_terrain_clutter_and_clearing() -> void:

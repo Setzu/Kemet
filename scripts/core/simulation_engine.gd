@@ -27,6 +27,7 @@ const DiagnosticsAnalyzerScript := preload("res://scripts/core/systems/diagnosti
 const TerrainPathfinderScript := preload("res://scripts/core/systems/terrain_pathfinder.gd")
 const ProsperitySystemScript := preload("res://scripts/core/systems/prosperity_system.gd")
 const ThreatDefenseSystemScript := preload("res://scripts/core/systems/threat_defense_system.gd")
+const ExplorationPoiSystemScript := preload("res://scripts/core/systems/exploration_poi_system.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -50,6 +51,7 @@ var sim_index: SimulationIndexScript = SimulationIndexScript.new()
 var stats: StatisticsTrackerScript = StatisticsTrackerScript.new()
 var prosperity: ProsperitySystemScript = ProsperitySystemScript.new()
 var threats: ThreatDefenseSystemScript = ThreatDefenseSystemScript.new()
+var exploration_pois: ExplorationPoiSystemScript = ExplorationPoiSystemScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -118,6 +120,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	stats.reset()
 	prosperity.reset()
 	threats.reset()
+	exploration_pois.reset()
 	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0
@@ -157,7 +160,10 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	_mark_network_dirty()
 	_refresh_road_network()
 	prosperity.recompute(self, true)
-	threats.generate_procedural_camps(self)
+	if threats.bandit_camps.is_empty():
+		threats.generate_procedural_camps(self)
+	if exploration_pois.pois.is_empty():
+		exploration_pois.generate_procedural_pois(self)
 	_emit_monument_snapshot()
 	economy_changed.emit()
 	map_changed.emit()
@@ -208,6 +214,8 @@ func reveal_around_world_pos(world_pos: Vector2, radius_tiles: float = -1.0) -> 
 		chunks_added = world_gen.ensure_chunks_in_radius(center_cell, rad + 10.0, grid)
 	var newly_revealed := sector_manager.reveal_circle(center_cell, rad)
 	if newly_revealed > 0 or chunks_added > 0:
+		exploration_pois.sync_discovery(self)
+		threats.sync_camp_discovery(self)
 		map_changed.emit()
 	return newly_revealed
 
@@ -3657,7 +3665,10 @@ func notify_state_reloaded() -> void:
 	_mark_network_dirty()
 	_refresh_road_network()
 	prosperity.recompute(self, true)
-	threats.generate_procedural_camps(self)
+	if threats.bandit_camps.is_empty():
+		threats.generate_procedural_camps(self)
+	if exploration_pois.pois.is_empty():
+		exploration_pois.generate_procedural_pois(self)
 	_emit_monument_snapshot()
 	economy_changed.emit()
 	map_changed.emit()

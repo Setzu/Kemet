@@ -16,7 +16,7 @@ script = ExtResource("1_player")
 shape = SubResource("Circle_Player")
 
 [node name="AnimatedSprite2D" type="AnimatedSprite2D" parent="."]
-scale = Vector2(0.75, 0.75)
+scale = Vector2(0.375, 0.375)
 
 [node name="CameraController" type="Camera2D" parent="."]
 position_smoothing_enabled = true

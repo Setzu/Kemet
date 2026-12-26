@@ -159,7 +159,37 @@ func ensure_chunk_generated(chunk: Vector2i, grid: WorldGrid) -> bool:
 				continue
 			_maybe_place_decor(cell, x, y, local_oases, grid)
 
+	add_wild_resources(grid, chunk)
 	return true
+
+
+func add_wild_resources(grid: WorldGrid, chunk: Vector2i, reserved: Dictionary = {}) -> void:
+	var start := chunk * config.chunk_size
+	var pad := Rect2i(mastaba_origin - Vector2i(2, 2), Vector2i(7, 7))
+	for y in range(start.y, start.y + config.chunk_size):
+		var bank := floori(_get_nile_east_bank(y))
+		for x in range(start.x, start.x + config.chunk_size):
+			var cell := Vector2i(x, y)
+			if not grid.is_in_bounds(cell) or reserved.has(cell) or pad.has_point(cell):
+				continue
+			if grid.has_building(cell) or grid.has_road(cell) or grid.has_decor(cell) or grid.get_deposit(cell) != &"":
+				continue
+			if grid.is_water(cell):
+				if x == bank and (y - spawn_cell.y) % 7 == 0 and not _is_water_cell(x + 1, y, _oases):
+					grid.set_deposit(cell, &"fish", 6, 6)
+				continue
+			var distance := cell.distance_to(spawn_cell)
+			if distance < config.starter_clearing_radius:
+				continue
+			var roll := posmod(hash(Vector3i(x, y, world_seed)), 1000)
+			var near_start := distance <= config.starting_reveal_radius
+			if x - bank <= 12 or near_start:
+				if roll < (34 if near_start else 14):
+					grid.set_deposit(cell, &"raw_wood", 10, 10)
+				elif roll < (60 if near_start else 24):
+					grid.set_deposit(cell, &"dates", 8, 8)
+			if x - bank > 4 and roll >= (975 if near_start else 995):
+				grid.set_deposit(cell, &"sand", 12, 12)
 
 
 func get_vein_macro_summary() -> Dictionary:

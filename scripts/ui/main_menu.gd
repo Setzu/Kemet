@@ -12,7 +12,7 @@ var _menu_card: PanelContainer
 var _options_menu: OptionsMenu
 
 var _anim_time: float = 0.0
-var _sand_texture: ImageTexture = null
+var _sand_texture: Texture2D = null
 
 var _style_btn: StyleBoxFlat
 var _style_btn_hover: StyleBoxFlat
@@ -22,10 +22,10 @@ var _style_disabled: StyleBoxFlat
 
 
 func _ready() -> void:
+	add_child(preload("res://scripts/view/ambient_audio.gd").new())
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	theme = KemetTheme.get_theme()
-	var painted_sand := AssetLibrary.get_tile_texture(&"sand_tile")
-	_sand_texture = painted_sand if painted_sand is ImageTexture else _generate_sand_texture(256)
+	_sand_texture = AssetLibrary.get_tile_texture(&"sand_tile")
 	_init_styles()
 	_build_ui()
 	refresh_save_state()
@@ -59,6 +59,7 @@ func refresh_save_state() -> void:
 
 
 func start_new_game() -> void:
+	UiAudio.play(&"load")
 	var sm := get_node_or_null("/root/SettingsManager")
 	if sm != null:
 		sm.pending_load_save = false
@@ -69,6 +70,7 @@ func start_new_game() -> void:
 
 func continue_or_load_game() -> void:
 	if not SaveManager.has_save():
+		UiAudio.play(&"denied")
 		_show_status("Aucune sauvegarde disponible.", false)
 		return
 	var sm := get_node_or_null("/root/SettingsManager")
@@ -327,26 +329,3 @@ func _draw_decor_palm(center: Vector2, s: float, idx: int) -> void:
 
 func _make_panel_style(_bg: Color, border: Color, radius: int, pad_x: int, pad_y: int) -> StyleBoxFlat:
 	return KemetTheme.make_box(KemetTheme.LAPIS_DARK, border, radius, 2, pad_x, pad_y, 20, Vector2(0, 8))
-
-
-func _generate_sand_texture(tex_size: int) -> ImageTexture:
-	var img := Image.create(tex_size, tex_size, false, Image.FORMAT_RGBA8)
-	var base := Color(0.90, 0.78, 0.54)
-	var ripple_dark := Color(0.84, 0.71, 0.47)
-	var ripple_light := Color(0.94, 0.84, 0.61)
-	for y in range(tex_size):
-		var v := float(y) / float(tex_size)
-		for x in range(tex_size):
-			var u := float(x) / float(tex_size)
-			var wave1 := sin((u * 3.0 + v * 5.0) * TAU + sin(v * 2.0 * TAU) * 0.9)
-			var wave2 := sin((u * 6.0 - v * 2.0) * TAU) * 0.35
-			var ripple := clampf((wave1 + wave2) * 0.5 + 0.5, 0.0, 1.0)
-			var h := int((x * 374761393 + y * 668265263) ^ ((x * 1274126177) >> 13))
-			var grain := float(h & 255) / 255.0 - 0.5
-			var col := ripple_dark.lerp(ripple_light, ripple * 0.62 + 0.18)
-			col = base.lerp(col, 0.58)
-			col.r = clampf(col.r + grain * 0.03, 0.0, 1.0)
-			col.g = clampf(col.g + grain * 0.026, 0.0, 1.0)
-			col.b = clampf(col.b + grain * 0.02, 0.0, 1.0)
-			img.set_pixel(x, y, col)
-	return ImageTexture.create_from_image(img)

@@ -8,10 +8,15 @@ const INVALID_CELL := Vector2i(-1, -1)
 const PLAYER_RADIUS: float = 10.0
 const PLAYER_WALK_SHEET_PATH: String = "res://assets/sprites/player/player_walk_sheet.png"
 const PLAYER_MINE_SHEET_PATH: String = "res://assets/sprites/player/player_mine_sheet.png"
-const ANIMATION_DIRECTIONS: Array[String] = ["down", "left", "right", "up"]
+const ANIMATION_DIRECTIONS: Array[String] = [
+	"down", "left", "right", "up", "down_left", "up_left", "up_right", "down_right"
+]
+const FACING_SECTORS := [
+	"right", "down_right", "down", "down_left", "left", "up_left", "up", "up_right"
+]
 const ANIMATION_FPS: float = 9.0
 const MINE_ANIMATION_FPS: float = 10.0
-const ANIMATION_FRAME_SIZE := Vector2i(64, 64)
+const ANIMATION_FRAME_SIZE := Vector2i(128, 128)
 
 @export var movement_speed: float = 210.0
 @export_range(1.0, 2.0, 0.05) var sprint_multiplier: float = 1.6
@@ -196,10 +201,10 @@ func _get_sheet_frame(column: int, row: int, sheet: Texture2D) -> AtlasTexture:
 
 
 func _update_facing_direction(direction: Vector2) -> void:
-	if absf(direction.x) > absf(direction.y):
-		_facing_direction = "right" if direction.x > 0.0 else "left"
-	else:
-		_facing_direction = "down" if direction.y > 0.0 else "up"
+	if direction.is_zero_approx():
+		return
+	var sector := roundi(direction.angle() / (TAU / FACING_SECTORS.size()))
+	_facing_direction = FACING_SECTORS[posmod(sector, FACING_SECTORS.size())]
 
 
 func _update_player_animation(is_moving: bool, is_sprinting: bool = false) -> void:
@@ -222,7 +227,12 @@ func _update_player_animation(is_moving: bool, is_sprinting: bool = false) -> vo
 	var animation_name := StringName(("walk_" if is_moving else "idle_") + _facing_direction)
 	if is_moving:
 		if sprite.animation != animation_name or not sprite.is_playing():
+			var keep_stride := sprite.is_playing() and String(sprite.animation).begins_with("walk_")
+			var step := sprite.frame
+			var progress := sprite.frame_progress
 			sprite.play(animation_name)
+			if keep_stride:
+				sprite.set_frame_and_progress(step, progress)
 		return
 
 	if sprite.animation != animation_name or sprite.is_playing():
@@ -322,6 +332,8 @@ func is_interactable_cell(cell: Vector2i) -> bool:
 	if simulation == null or not simulation.grid.is_in_bounds(cell):
 		return false
 	if not simulation.get_salvage_pile_at_cell(cell).is_empty():
+		return true
+	if simulation.exploration_pois != null and not simulation.exploration_pois.get_poi_at_cell(cell).is_empty():
 		return true
 	return is_gatherable_cell(cell) or simulation.grid.get_building_id_at(cell) != -1
 
@@ -423,7 +435,7 @@ func try_continue_gathering_at_cell(cell: Vector2i) -> bool:
 		return false
 	if not is_gatherable_cell(cell) or not is_cell_in_interaction_range(cell):
 		return false
-	var item_id := DataRegistry.ITEM_WATER if simulation.grid.is_water(cell) else simulation.grid.get_deposit(cell)
+	var item_id := simulation.grid.get_gatherable_item(cell)
 	if item_id == &"" or not can_add(item_id, 1):
 		return false
 	gather_cell = cell
@@ -442,7 +454,16 @@ func interact_with_cell(cell: Vector2i) -> bool:
 	if not salvage.is_empty():
 		return _pickup_salvage_pile(salvage)
 
-	var item_id := DataRegistry.ITEM_WATER if simulation.grid.is_water(cell) else simulation.grid.get_deposit(cell)
+	# 1b. Excavate discovered Exploration POI if present on this tile!
+	if simulation.exploration_pois != null:
+		var poi := simulation.exploration_pois.get_poi_at_cell(cell)
+		if not poi.is_empty():
+			var res := simulation.exploration_pois.excavate_poi(simulation, int(poi["id"]), self)
+			_interaction_cooldown = 0.25
+			feedback_fr.emit(str(res.get("message_fr", "")))
+			return true
+
+	var item_id := simulation.grid.get_gatherable_item(cell)
 	if item_id != &"":
 		if not can_add(item_id, 1):
 			feedback_fr.emit("Inventaire plein.")
@@ -562,7 +583,7 @@ func _interact_with_building(building: BuildingInstance) -> bool:
 
 
 func _finish_gathering() -> void:
-	var target_item_id := DataRegistry.ITEM_WATER if simulation.grid.is_water(gather_cell) else simulation.grid.get_deposit(gather_cell)
+	var target_item_id := simulation.grid.get_gatherable_item(gather_cell)
 	if target_item_id != &"" and not can_add(target_item_id, 1):
 		_cancel_gathering()
 		feedback_fr.emit("Inventaire plein.")
@@ -596,6 +617,6 @@ func _draw() -> void:
 	draw_arc(Vector2(0.0, 8.0), 11.0, 0.0, TAU, 24, Color(0.83, 0.68, 0.39, 0.8), 1.5)
 	if gather_cell == INVALID_CELL:
 		return
-	var bar_rect := Rect2(-16.0, -25.0, 32.0, 5.0)
+	var bar_rect := Rect2(-16.0, -31.0, 32.0, 5.0)
 	draw_rect(bar_rect, Color(0.18, 0.12, 0.08, 0.9))
 	draw_rect(Rect2(bar_rect.position, Vector2(bar_rect.size.x * gather_progress, bar_rect.size.y)), Color(0.93, 0.70, 0.28))

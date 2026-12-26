@@ -439,6 +439,7 @@ func _process(delta: float) -> void:
 
 
 func _on_mouse_entered() -> void:
+	UiAudio.play(&"hover")
 	_is_hovered = true
 	_apply_visual_styles()
 	card_hovered.emit(tech_id)
@@ -454,6 +455,7 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			UiAudio.play(&"click")
 			card_selected.emit(tech_id)
 			if mb.double_click:
 				card_activated.emit(tech_id)

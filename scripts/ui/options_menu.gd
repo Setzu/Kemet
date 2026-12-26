@@ -30,11 +30,14 @@ func _ready() -> void:
 
 
 func open_menu() -> void:
+	UiAudio.play(&"open")
 	refresh_from_settings()
 	KemetTheme.animate_show(self, 0.16)
 
 
 func close_menu(save_to_disk: bool = true) -> void:
+	if visible:
+		UiAudio.play(&"close")
 	if save_to_disk:
 		var sm := _get_settings_manager()
 		if sm != null:
