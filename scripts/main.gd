@@ -22,6 +22,8 @@ var has_unsaved_changes: bool = false
 var _pause_menu_open: bool = false
 var _victory_screen_open: bool = false
 var _economy_refresh_timer: float = 0.0
+var _hud_economy_dirty: bool = false
+var _hud_economy_timer: float = 0.0
 var _alerts_refresh_timer: float = 0.0
 var _alert_cycle_indices: Dictionary = {} # int -> int
 var _pending_reveal_names: Array[String] = []
@@ -182,6 +184,12 @@ func _process(delta: float) -> void:
 				player.try_continue_gathering_at_cell(nearest_g)
 	_update_hover_preview()
 	_sync_inspector()
+	if _hud_economy_dirty:
+		_hud_economy_timer += delta
+		if _hud_economy_timer >= 0.16:
+			_hud_economy_dirty = false
+			_hud_economy_timer = 0.0
+			hud.refresh_economy_and_locks()
 	if hud.is_economy_open():
 		_economy_refresh_timer += delta
 		if _economy_refresh_timer >= 0.45:
@@ -880,7 +888,8 @@ func _on_building_removed(building_id: int, _world_center: Vector2) -> void:
 
 
 func _on_economy_changed() -> void:
-	hud.refresh_economy_and_locks()
+	# Coalesce rapid economy_changed bursts (especially at x3 speed) to avoid rebuilding HUD pills multiple times per frame.
+	_hud_economy_dirty = true
 
 
 func _set_tool(tool_id: StringName, keep_copied_template: bool = false) -> void:

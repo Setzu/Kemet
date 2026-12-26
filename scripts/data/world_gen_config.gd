@@ -6,7 +6,7 @@ extends Resource
 
 @export_group("World Scale & Chunks")
 @export var chunk_size: int = 16
-@export var world_chunks: Vector2i = Vector2i(14, 10) # 224 x 160 tiles (35,840 tiles)
+@export var world_chunks: Vector2i = Vector2i(10, 7) # 160 x 112 tiles (17,920 tiles, -50% area)
 
 @export_group("Exploration & Fog of War")
 @export var starting_reveal_radius: float = 14.5
@@ -14,18 +14,18 @@ extends Resource
 @export var obelisk_reveal_radius: float = 24.0
 
 @export_group("Nile River & Oases")
-@export var nile_base_x: float = 16.0
-@export var nile_meander_amp: float = 8.5
-@export var nile_half_width_min: float = 3.2
-@export var nile_half_width_max: float = 5.4
+@export var nile_base_x: float = 13.5
+@export var nile_meander_amp: float = 6.0
+@export var nile_half_width_min: float = 3.0
+@export var nile_half_width_max: float = 4.8
 @export var secondary_branch_count: int = 2
-@export var oasis_count: int = 6
+@export var oasis_count: int = 4
 
 @export_group("Resource Progression Distances (Tiles from Spawn)")
-@export var copper_min_dist: float = 28.0
-@export var tin_min_dist: float = 56.0
-@export var gold_min_dist: float = 88.0
-@export var richness_distance_scale: float = 0.015
+@export var copper_min_dist: float = 22.0
+@export var tin_min_dist: float = 42.0
+@export var gold_min_dist: float = 64.0
+@export var richness_distance_scale: float = 0.018
 
 @export_group("Base Deposit Tile Capacities")
 @export var base_capacity_clay: int = 260
@@ -36,12 +36,12 @@ extends Resource
 @export var base_capacity_gold: int = 440
 
 @export_group("Macro Vein Counts")
-@export var extra_clay_veins: int = 12
-@export var extra_reed_veins: int = 11
-@export var limestone_veins: int = 16
-@export var copper_veins: int = 12
-@export var tin_veins: int = 9
-@export var gold_veins: int = 7
+@export var extra_clay_veins: int = 8
+@export var extra_reed_veins: int = 8
+@export var limestone_veins: int = 11
+@export var copper_veins: int = 9
+@export var tin_veins: int = 7
+@export var gold_veins: int = 5
 
 @export_group("Starter Area Guarantees")
 @export var starter_clearing_radius: float = 7.5

@@ -238,7 +238,7 @@ func validate_current_plan() -> Dictionary:
 	for req_far in [DataRegistry.ITEM_COPPER_ORE, DataRegistry.ITEM_TIN_ORE, DataRegistry.ITEM_GOLD_ORE]:
 		if int(counts.get(req_far, 0)) < 3:
 			issues.append("Trop peu de gisements : %s" % String(req_far))
-		if min_dists.has(req_far) and float(min_dists[req_far]) < 22.0:
+		if min_dists.has(req_far) and float(min_dists[req_far]) < 20.0:
 			issues.append("Minerai avancé trop proche du départ : %s" % String(req_far))
 
 	return {
@@ -282,7 +282,7 @@ func _plan_macro_world(plan_seed: int) -> void:
 		_nile_hw_by_y[y] = hw
 
 	# 2. Pick natural Starter Spawn & Mastaba on open eastern floodplain near center Y
-	var start_y := clampi(int(H * 0.5) + rng.randi_range(-16, 16), 24, H - 25)
+	var start_y := clampi(int(H * 0.5) + rng.randi_range(-12, 12), 20, H - 21)
 	var east_bank := int(ceil(_get_nile_east_bank(start_y)))
 	spawn_cell = Vector2i(east_bank + 10, start_y)
 	mastaba_origin = Vector2i(east_bank + 11, start_y - 2)
@@ -291,14 +291,14 @@ func _plan_macro_world(plan_seed: int) -> void:
 	# 3. Secondary Nile Branches curving organically eastward (away from spawn clearing!)
 	_branches.clear()
 	for b_idx in range(config.secondary_branch_count):
-		var by: int = int(lerpf(22.0, float(H - 22), (float(b_idx) + 0.5) / float(maxi(1, config.secondary_branch_count)))) + rng.randi_range(-14, 14)
-		by = clampi(by, 18, H - 18)
-		if abs(by - start_y) < 22:
-			by = clampi(start_y + (28 if b_idx % 2 == 0 else -28), 18, H - 18)
+		var by: int = int(lerpf(18.0, float(H - 18), (float(b_idx) + 0.5) / float(maxi(1, config.secondary_branch_count)))) + rng.randi_range(-10, 10)
+		by = clampi(by, 14, H - 14)
+		if abs(by - start_y) < 18:
+			by = clampi(start_y + (22 if b_idx % 2 == 0 else -22), 14, H - 14)
 		var bx := _get_nile_east_bank(by) - 1.0
 		var pts := PackedVector2Array()
 		var cur := Vector2(bx, float(by))
-		var branch_len := rng.randi_range(26, 48)
+		var branch_len := rng.randi_range(18, 34)
 		var drift_y := rng.randf_range(-0.35, 0.35)
 		for step in range(branch_len):
 			pts.append(cur)
@@ -310,25 +310,25 @@ func _plan_macro_world(plan_seed: int) -> void:
 
 	# 4. Desert Oases scattered organically across mid-to-far desert
 	_oases.clear()
-	for _oi in range(config.oasis_count * 4):
+	for _oi in range(config.oasis_count * 6):
 		if _oases.size() >= config.oasis_count:
 			break
-		var ox := rng.randf_range(float(east_bank + 38), float(W - 20))
-		var oy := rng.randf_range(18.0, float(H - 18))
+		var ox := rng.randf_range(float(east_bank + 28), float(W - 16))
+		var oy := rng.randf_range(14.0, float(H - 14))
 		var oc := Vector2(ox, oy)
-		if oc.distance_to(spawn_f) < 36.0:
+		if oc.distance_to(spawn_f) < 28.0:
 			continue
 		var too_close := false
 		for prev in _oases:
-			if oc.distance_to(prev["center"] as Vector2) < 34.0:
+			if oc.distance_to(prev["center"] as Vector2) < 26.0:
 				too_close = true
 				break
 		if too_close:
 			continue
 		_oases.append({
 			"center": oc,
-			"rx": rng.randf_range(3.2, 5.2),
-			"ry": rng.randf_range(2.6, 4.4),
+			"rx": rng.randf_range(3.0, 4.6),
+			"ry": rng.randf_range(2.4, 4.0),
 		})
 
 	# 5. Guaranteed Starter Era-I Veins (organic positions around spawn, never identical!)

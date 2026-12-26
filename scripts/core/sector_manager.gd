@@ -5,7 +5,7 @@ extends RefCounted
 ## Uses a compact PackedByteArray bitmap (1 byte per tile) for O(1) discovery queries and tiny RLE saves.
 
 const DEFAULT_SECTOR_SIZE: int = 16
-const DEFAULT_GRID_DIMS: Vector2i = Vector2i(14, 10) # 224 x 160 tiles
+const DEFAULT_GRID_DIMS: Vector2i = Vector2i(10, 7) # 160 x 112 tiles
 
 var sector_size: int = DEFAULT_SECTOR_SIZE
 var grid_dims: Vector2i = DEFAULT_GRID_DIMS
@@ -14,8 +14,8 @@ var starting_sectors: Array[Vector2i] = []
 var discovered_sectors: Dictionary = {} # Vector2i -> bool (true if any tile in sector is explored)
 var sector_names: Dictionary = {} # Vector2i -> String
 
-var _map_w: int = 224
-var _map_h: int = 160
+var _map_w: int = 160
+var _map_h: int = 112
 var _explored_bitmap: PackedByteArray = PackedByteArray()
 var _explored_count: int = 0
 

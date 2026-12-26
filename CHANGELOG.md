@@ -2,6 +2,15 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.9] — Réduction de la taille de la carte de 50 % & Optimisation HUD en vitesse ×3
+- **Taille de carte réduite de 50 % (`WorldGenConfig`, `SectorManager`, `WorldGenerator`, `GameBalance`)** :
+  - Grille réduite de `14×10` chunks (`224×160` = `35 840` tuiles) à `10×7` chunks (`160×112` = `17 920` tuiles — exactement **−50,0 % de surface**).
+  - Distances de progression des gisements (cuivre `22`, étain `42`, or `64`), nombre de filons, oasis (`4`), branches secondaires du Nil et camps de bandits (`5`, distance min `26`) rééquilibrés proportionnellement pour conserver une exploration riche sur chaque graine.
+  - Les anciennes sauvegardes en `224×160` restent pleinement compatibles grâce aux dimensions sérialisées.
+- **Correctif majeur de lag en vitesse ×3 (`Main`)** :
+  - Fusion (coalescing) des rafraîchissements `economy_changed` vers `HudController.refresh_economy_and_locks()` à une cadence maximale de `~6 Hz` (`0,16 s`), éliminant la reconstruction complète des pastilles du HUD (`queue_free()` + `.new()`) plusieurs fois par frame en vitesse accélérée.
+- **Tests (`tests/run_tests.gd`)** : assertions de taille de carte et minimap ajustées à `160×112` (**58/58 tests verts**).
+
 ## [0.9.8] — Collisions terrestres & Contournement de l'eau pour les Brigands et Expéditions
 - **Pathfinding & Collisions (`TerrainPathfinder`, `ThreatDefenseSystem`)** :
   - Ajout de `TerrainPathfinder.find_cell_path()` (A* terrestre contournant l'eau et les bâtiments solides).

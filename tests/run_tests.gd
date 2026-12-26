@@ -472,7 +472,7 @@ func test_procedural_world_generation_and_fog() -> void:
 	for s in [1337, 4242, 99991]:
 		var sim := _new_sim(s)
 		var expected_bounds := sim.world_gen_config.get_map_bounds()
-		_assert(sim.grid.playable_bounds == expected_bounds, "Procedural map bounds should match WorldGenConfig (224x160)")
+		_assert(sim.grid.playable_bounds == expected_bounds, "Procedural map bounds should match WorldGenConfig (160x112)")
 		var check := sim.world_gen.validate_current_plan()
 		_assert(bool(check["ok"]), "Seed %d macro world plan must validate cleanly: %s" % [s, str(check["issues"])])
 		_assert(sim.sector_manager.is_cell_discovered(sim.world_gen.spawn_cell), "Spawn cell must be discovered")
@@ -480,7 +480,7 @@ func test_procedural_world_generation_and_fog() -> void:
 
 	var sim := _new_sim(1337)
 	# Far eastern desert cell must start veiled in fog.
-	var far_cell := Vector2i(200, 80)
+	var far_cell := Vector2i(145, 56)
 	_assert(not sim.sector_manager.is_cell_discovered(far_cell), "Far eastern cell must start veiled in fog")
 	var road_chk := sim.can_place_road(far_cell, WorldGrid.ROAD_DIRT)
 	_assert(not bool(road_chk["ok"]), "Must block road placement inside veiled fog")
@@ -1146,11 +1146,11 @@ func test_minimap_layers_navigation_and_reset() -> void:
 
 	_assert(mm.mouse_filter == Control.MOUSE_FILTER_STOP, "Minimap must stop mouse events from reaching the world")
 	_assert(not mm.is_dirty(), "Minimap static layer should be built after the first frames")
-	_assert(mm.get_map_size() == Vector2(224, 160), "224x160 map should render at 1 px per cell (got %s)" % str(mm.get_map_size()))
+	_assert(mm.get_map_size() == Vector2(160, 112), "160x112 map should render at 1 px per cell (got %s)" % str(mm.get_map_size()))
 	var initial_buildings := int(mm.get_static_layer_stats()["buildings"])
 
-	var world := mm.map_to_world(Vector2(112, 80))
-	_assert(world.is_equal_approx(Vector2(112, 80) * WorldGrid.TILE_SIZE), "Minimap centre must map to world centre")
+	var world := mm.map_to_world(Vector2(80, 56))
+	_assert(world.is_equal_approx(Vector2(80, 56) * WorldGrid.TILE_SIZE), "Minimap centre must map to world centre")
 	main_node._on_minimap_focus_requested(world)
 	_assert(main_node.camera_controller.global_position.is_equal_approx(world), "Clicking the minimap should centre the camera")
 	main_node._on_minimap_focus_requested(mm.map_to_world(Vector2(-50, -50)))

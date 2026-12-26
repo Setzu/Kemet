@@ -21,8 +21,8 @@ extends Resource
 @export var road_dismantle_recovery_ratio: float = 0.75
 
 # Phase 3 — Configurable Bandits & Automated Defense parameters.
-@export var bandit_camp_count: int = 6
-@export var bandit_min_distance_from_spawn: float = 30.0
+@export var bandit_camp_count: int = 5
+@export var bandit_min_distance_from_spawn: float = 26.0
 @export var bandit_raid_base_interval_sec: float = 90.0
 @export var bandit_raider_speed: float = 48.0
 @export var bandit_max_steal_qty: int = 3
