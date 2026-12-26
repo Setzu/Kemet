@@ -229,6 +229,7 @@ func _run_all_tests() -> void:
 	await test_phase11_game_modes_peaceful_hard_and_save()
 	await test_phases12_to_15_long_run_notifications_and_benchmarks()
 	await test_building_relocation_preserves_state_and_blocks_monuments()
+	await test_player_squeak_through_corner_slide_and_foundations()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2370,6 +2371,51 @@ func test_building_relocation_preserves_state_and_blocks_monuments() -> void:
 	main_scene._apply_primary_tool_at(m_base + Vector2i(1, 0))
 	_assert(m_ws.origin == m_base + Vector2i(1, 0) and main_scene._active_tool == HudController.TOOL_SELECT, "Live left-click must relocate building and return to TOOL_SELECT")
 	main_scene.queue_free()
+	await process_frame
+
+
+func test_player_squeak_through_corner_slide_and_foundations() -> void:
+	var sim := _new_sim(1337)
+	var player_scene: PackedScene = load("res://scenes/player.tscn")
+	var player: PlayerController = player_scene.instantiate() as PlayerController
+	root.add_child(player)
+	player.bind_simulation(sim)
+
+	var base := sim.get_monument_building().origin + Vector2i(6, 0)
+	_prepare_pad(sim, base, Vector2i(10, 8))
+	# Place TWO finished 2x2 workshops directly touching side-by-side (zero empty tile between them!)
+	var ws_left := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base, false, false, true)
+	var ws_right := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(2, 0), false, false, true)
+	_assert(ws_left != null and ws_right != null, "Two adjacent workshops must place side-by-side")
+
+	# 1. Squeak Through: player can walk straight down the seam between the two touching workshops!
+	var seam_x := float((base.x + 2) * WorldGrid.TILE_SIZE)
+	var seam_y := float((base.y + 1) * WorldGrid.TILE_SIZE)
+	_assert(not player._is_position_blocked(Vector2(seam_x, seam_y)), "Squeak Through must allow player to pass between two adjacent workshops")
+
+	# 2. Solid core of a finished building still blocks the player!
+	_assert(player._is_position_blocked(ws_left.get_world_center()), "Center of finished workshop must remain solid")
+
+	# 3. Under-construction foundation is completely passable!
+	var fnd := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base + Vector2i(0, 3), false, true)
+	_assert(fnd != null and fnd.is_under_construction, "Foundation must place under construction")
+	_assert(not player._is_position_blocked(fnd.get_world_center()), "Under-construction foundation must be freely walkable")
+
+	# 4. Small decor (scrub/ruins) is passable, while Nile water remains strictly solid!
+	var scrub_c := base + Vector2i(4, 3)
+	sim.grid.set_decor(scrub_c, &"scrub")
+	_assert(not player._is_position_blocked(sim.grid.cell_to_world_center(scrub_c)), "Small scrub decor must be walkable")
+	var water_c := base + Vector2i(5, 3)
+	sim.grid.set_terrain(water_c, WorldGrid.TERRAIN_WATER)
+	_assert(player._is_position_blocked(sim.grid.cell_to_world_center(water_c)), "Nile water must remain strictly impassable")
+
+	# 5. Corner sliding: moving down slightly off-center from the seam slides smoothly toward seam_x!
+	player.global_position = Vector2(seam_x - 8.0, float(base.y * WorldGrid.TILE_SIZE) - 12.0)
+	var start_x := player.global_position.x
+	player._move_axis(Vector2(0.0, 24.0))
+	_assert(player.global_position.x > start_x, "Corner sliding must nudge off-center player smoothly toward the gap between buildings")
+
+	player.queue_free()
 	await process_frame
 
 

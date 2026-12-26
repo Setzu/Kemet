@@ -2,6 +2,13 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.3] — Confort de déplacement : Squeak Through, Corner Sliding & Fondations traversables
+- **Collisions fluides du personnage** (`scripts/player.gd`) :
+  - **Squeak Through** : marge de collision de `13 px` par bord sur les bâtiments non monumentaux (dégageant un passage de `26 px` entre deux bâtiments collés pour un personnage de `20 px` de diamètre, tout en gardant le cœur des bâtiments, les monuments et le Nil strictement infranchissables).
+  - **Glissement automatique sur les coins (*Corner Sliding*)** : aide directionnelle jusqu'à `22 px` pour s'engager fluidement dans les ruelles et interstices sans accrocher les angles.
+  - **Fondations & petits décors traversables** : le personnage peut traverser librement les chantiers non terminés (`is_under_construction`) ainsi que les broussailles, ossements et petits débris (`scrub`, `bones`, `ruins`).
+- **Tests (`tests/run_tests.gd`)** : ajout de `test_player_squeak_through_corner_slide_and_foundations` (**54/54 tests verts**).
+
 ## [0.9.2] — Phase 1 (Rythme & Boucle de Gameplay) : Rééquilibrage des 30 premières minutes & Jalons industriels
 - **Suppression du goulot initial de briques et anti-blocage** (`balance.tres`, `game_balance.gd`, `simulation_engine.gd`) :
   - Stock initial de l'Entrepôt royal porté de `65` → `85` briques avec **réserve protégée par défaut de 30 briques** (`min_reserve[&"brick"] = 30`) empêchant le Mastaba d'absorber tout le capital de construction initial.

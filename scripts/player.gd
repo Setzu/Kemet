@@ -8,6 +8,11 @@ signal gathering_cancelled
 
 const INVALID_CELL := Vector2i(-1, -1)
 const PLAYER_RADIUS: float = 10.0
+const BUILDING_COLLISION_INSET: float = 13.0 # 13+13 = 26px gap between adjacent buildings (> 20px player diameter)
+const MONUMENT_COLLISION_INSET: float = 4.0
+const DECOR_COLLISION_INSET: float = 16.0
+const CORNER_SLIDE_MAX_PX: float = 22.0
+const PASSABLE_DECOR_KINDS: Array[StringName] = [&"scrub", &"bones", &"ruins"]
 const PLAYER_WALK_SHEET_PATH: String = "res://assets/sprites/player/player_walk_sheet.png"
 const PLAYER_MINE_SHEET_PATH: String = "res://assets/sprites/player/player_mine_sheet.png"
 const ANIMATION_DIRECTIONS: Array[String] = [
@@ -108,13 +113,22 @@ func ensure_not_overlapping_building() -> bool:
 	return true
 
 
+func _get_building_collision_rect(building: BuildingInstance) -> Rect2:
+	var r := building.get_world_rect()
+	var inset := MONUMENT_COLLISION_INSET if building.data.category == BuildingData.Category.MONUMENT else BUILDING_COLLISION_INSET
+	var max_inset := minf(r.size.x, r.size.y) * 0.35
+	return r.grow(-minf(inset, max_inset))
+
+
 func _is_overlapping_building(world_position: Vector2) -> bool:
 	if simulation == null:
 		return false
 	var radius := _get_player_collision_radius()
 	for building_value in simulation.buildings.values():
 		var building: BuildingInstance = building_value
-		if _does_circle_overlap_rect(world_position, radius, building.get_world_rect()):
+		if building.is_under_construction:
+			continue
+		if _does_circle_overlap_rect(world_position, radius, _get_building_collision_rect(building)):
 			return true
 	return false
 
@@ -279,11 +293,32 @@ func _move_axis(axis_motion: Vector2) -> void:
 		return
 	var step_count := maxi(1, int(ceil(axis_motion.length() / 4.0)))
 	var step := axis_motion / float(step_count)
+	var perp := Vector2(0.0, 1.0) if absf(axis_motion.x) > 0.0 else Vector2(1.0, 0.0)
 	for _i in range(step_count):
 		var candidate := global_position + step
-		if _is_position_blocked(candidate):
-			break
-		global_position = candidate
+		if not _is_position_blocked(candidate):
+			global_position = candidate
+			continue
+		# Smooth Corner Sliding: if slightly off-center from an alley/gap, nudge perpendicular toward the opening!
+		var slide_dir := _find_corner_slide_direction(candidate, perp)
+		if slide_dir != 0.0:
+			var slide_cand := global_position + perp * (slide_dir * step.length())
+			if not _is_position_blocked(slide_cand):
+				global_position = slide_cand
+				continue
+		break
+
+
+func _find_corner_slide_direction(blocked_candidate: Vector2, perp: Vector2) -> float:
+	var probes: Array[float] = [6.0, 12.0, 18.0, CORNER_SLIDE_MAX_PX]
+	for dist in probes:
+		var pos_free := not _is_position_blocked(blocked_candidate + perp * dist)
+		var neg_free := not _is_position_blocked(blocked_candidate - perp * dist)
+		if pos_free and not neg_free:
+			return 1.0
+		if neg_free and not pos_free:
+			return -1.0
+	return 0.0
 
 
 func _is_position_blocked(world_position: Vector2) -> bool:
@@ -298,16 +333,32 @@ func _is_position_blocked(world_position: Vector2) -> bool:
 
 	var tile_size := float(WorldGrid.TILE_SIZE)
 	var center_cell := simulation.grid.world_to_cell(world_position)
+	var checked_buildings: Dictionary = {}
 	for y in range(center_cell.y - 1, center_cell.y + 2):
 		for x in range(center_cell.x - 1, center_cell.x + 2):
 			var cell := Vector2i(x, y)
 			if not simulation.grid.is_in_bounds(cell):
 				continue
-			if not simulation.grid.is_water(cell) and not simulation.grid.has_building(cell) and not simulation.grid.has_decor(cell):
+			if simulation.grid.is_water(cell):
+				var water_rect := Rect2(simulation.grid.cell_to_world_origin(cell), Vector2.ONE * tile_size)
+				if _does_circle_overlap_rect(world_position, player_radius, water_rect):
+					return true
 				continue
-			var cell_rect := Rect2(simulation.grid.cell_to_world_origin(cell), Vector2.ONE * tile_size)
-			if _does_circle_overlap_rect(world_position, player_radius, cell_rect):
-				return true
+			if simulation.grid.has_building(cell):
+				var bid := simulation.grid.get_building_id_at(cell)
+				if not checked_buildings.has(bid):
+					checked_buildings[bid] = true
+					var b: BuildingInstance = simulation.buildings.get(bid, null)
+					if b != null and not b.is_under_construction:
+						if _does_circle_overlap_rect(world_position, player_radius, _get_building_collision_rect(b)):
+							return true
+				continue
+			if simulation.grid.has_decor(cell):
+				var kind := simulation.grid.get_decor_kind(cell)
+				if not PASSABLE_DECOR_KINDS.has(kind):
+					var decor_rect := Rect2(simulation.grid.cell_to_world_origin(cell), Vector2.ONE * tile_size).grow(-DECOR_COLLISION_INSET)
+					if _does_circle_overlap_rect(world_position, player_radius, decor_rect):
+						return true
 	return false
 
 
