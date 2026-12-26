@@ -19,6 +19,8 @@ enum Priority {
 	HIGH = 2,
 }
 
+const LogisticsConfigScript := preload("res://scripts/core/systems/logistics_config.gd")
+
 const THROUGHPUT_WINDOW_SEC: float = 60.0
 
 static var storage_mutation_version: int = 0
@@ -38,6 +40,7 @@ var work_progress: float = 0.0
 var use_carts: bool = false
 var is_paused: bool = false
 var priority: int = Priority.NORMAL
+var logistics: LogisticsConfigScript = LogisticsConfigScript.new()
 var is_under_construction: bool = false
 var construction_progress: float = 1.0
 var construction_time: float = 4.0
@@ -145,11 +148,19 @@ func accepts_delivery_item(item_id: StringName) -> bool:
 		return reqs.has(item_id) and get_delivered_count(item_id) < int(reqs[item_id])
 	if data.category == BuildingData.Category.EXPLORATION:
 		return not survey_completed and survey_requirements.has(item_id)
+	if data.category == BuildingData.Category.STORAGE:
+		return logistics.can_warehouse_receive(item_id)
 	return data.accepts_input_item(item_id)
 
 
 func can_accept_delivery(item_id: StringName, storage_mult: float = 1.0) -> bool:
 	return accepts_delivery_item(item_id) and get_free_input_space(item_id, storage_mult) > 0
+
+
+func get_exportable_count(item_id: StringName) -> int:
+	if data.category == BuildingData.Category.STORAGE:
+		return logistics.get_warehouse_exportable_amount(item_id, get_stored_count(item_id))
+	return get_output_count(item_id)
 
 
 func get_free_input_space(item_id: StringName, storage_mult: float = 1.0) -> int:
@@ -171,12 +182,16 @@ func get_free_input_space(item_id: StringName, storage_mult: float = 1.0) -> int
 		var used_ob := get_delivered_count(item_id) + get_reserved_count(item_id)
 		return maxi(0, req_qty - used_ob)
 	if data.category == BuildingData.Category.STORAGE:
+		if not logistics.can_warehouse_receive(item_id):
+			return 0
+		var wh_cap := logistics.get_warehouse_max_for_item(item_id, data.max_input_storage)
 		var used_s := get_input_count(item_id) + get_reserved_count(item_id)
-		return maxi(0, data.max_input_storage - used_s)
+		return maxi(0, wh_cap - used_s)
 	if not data.input_items.has(item_id):
 		return 0
 	var used := get_input_count(item_id) + get_reserved_count(item_id)
-	return maxi(0, get_effective_max_input_storage(storage_mult) - used)
+	var eff_cap := logistics.get_building_input_cap(item_id, get_effective_max_input_storage(storage_mult))
+	return maxi(0, eff_cap - used)
 
 
 func reserve_input(item_id: StringName, amount: int) -> void:

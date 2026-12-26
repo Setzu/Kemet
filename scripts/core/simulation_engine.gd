@@ -19,6 +19,8 @@ signal economy_changed()
 signal tech_unlocked(tech_id: StringName, tech_name_fr: String)
 
 const SimulationIndexScript := preload("res://scripts/core/systems/simulation_index.gd")
+const LogisticsConfigScript := preload("res://scripts/core/systems/logistics_config.gd")
+const LogisticsRouteScript := preload("res://scripts/core/systems/logistics_route.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -41,6 +43,9 @@ var road_network: RoadNetwork
 var sim_index: SimulationIndexScript = SimulationIndexScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
+var logistics_routes: Dictionary = {} # int -> LogisticsRoute
+var _routes_by_origin: Dictionary = {} # int origin_id -> Array[int]
+var _next_route_id: int = 1
 
 # Global construction, tech progress & kingdom economy state.
 var global_stock: Dictionary = {} # StringName -> int
@@ -82,6 +87,9 @@ func _init(p_registry: DataRegistry = null) -> void:
 func setup_starting_map(seed_override: int = 0) -> void:
 	buildings.clear()
 	workers.clear()
+	logistics_routes.clear()
+	_routes_by_origin.clear()
+	_next_route_id = 1
 	unlocked_techs.clear()
 	tech_progress.clear()
 	lifetime_produced.clear()
@@ -831,6 +839,137 @@ func set_building_priority(building_id: int, new_priority: int) -> bool:
 	return true
 
 
+# --- PHASE 2: CONFIGURABLE WAREHOUSES, BUILDINGS & LOGISTICS ROUTES ---
+
+func set_warehouse_mode(building_id: int, mode: int) -> bool:
+	if not buildings.has(building_id):
+		return false
+	var b: BuildingInstance = buildings[building_id]
+	if b.data.category != BuildingData.Category.STORAGE:
+		return false
+	b.logistics.warehouse_mode = clampi(mode, LogisticsConfigScript.WarehouseMode.BIDIRECTIONAL, LogisticsConfigScript.WarehouseMode.EXPORT_ONLY)
+	sim_index.mark_consumers_changed()
+	_dispatch_backoff.erase(building_id)
+	map_changed.emit()
+	return true
+
+
+func apply_warehouse_preset(building_id: int, preset_id: StringName) -> bool:
+	if not buildings.has(building_id):
+		return false
+	var b: BuildingInstance = buildings[building_id]
+	if b.data.category != BuildingData.Category.STORAGE:
+		return false
+	b.logistics.apply_warehouse_preset(preset_id)
+	sim_index.mark_consumers_changed()
+	_dispatch_backoff.erase(building_id)
+	map_changed.emit()
+	return true
+
+
+func set_building_distribution_mode(building_id: int, mode: int) -> bool:
+	if not buildings.has(building_id):
+		return false
+	var b: BuildingInstance = buildings[building_id]
+	b.logistics.distribution_mode = clampi(mode, LogisticsConfigScript.DistributionMode.AUTO, LogisticsConfigScript.DistributionMode.CUSTOM)
+	_dispatch_backoff.erase(building_id)
+	map_changed.emit()
+	return true
+
+
+func create_logistics_route(
+	origin_id: int,
+	destination_id: int,
+	items: Array[StringName] = [],
+	target_quantity: int = 0,
+	priority: int = BuildingInstance.Priority.NORMAL,
+	transport_mode: int = LogisticsRouteScript.TransportMode.AUTO,
+	departure_condition: int = LogisticsRouteScript.DepartureCondition.IMMEDIATE
+) -> Dictionary:
+	if origin_id == destination_id:
+		return {"ok": false, "reason_fr": "L'origine et la destination doivent être différentes.", "route": null}
+	if not buildings.has(origin_id) or not buildings.has(destination_id):
+		return {"ok": false, "reason_fr": "Bâtiment d'origine ou de destination introuvable.", "route": null}
+
+	# Anti-circular transfer guard: reject direct reverse route carrying overlapping items!
+	for r_id in logistics_routes:
+		var existing: LogisticsRouteScript = logistics_routes[r_id]
+		if existing.enabled and existing.origin_id == destination_id and existing.destination_id == origin_id:
+			if _route_items_overlap(existing.items, items):
+				return {"ok": false, "reason_fr": "Transfert circulaire interdit entre ces deux bâtiments.", "route": null}
+
+	var r := LogisticsRouteScript.new(
+		_next_route_id,
+		origin_id,
+		destination_id,
+		items,
+		target_quantity,
+		priority,
+		transport_mode,
+		departure_condition
+	)
+	_next_route_id += 1
+	logistics_routes[r.id] = r
+	_index_route(r)
+	_dispatch_backoff.erase(origin_id)
+	map_changed.emit()
+	return {"ok": true, "reason_fr": "", "route": r}
+
+
+func remove_logistics_route(route_id: int) -> bool:
+	if not logistics_routes.has(route_id):
+		return false
+	var r: LogisticsRouteScript = logistics_routes[route_id]
+	logistics_routes.erase(route_id)
+	if _routes_by_origin.has(r.origin_id):
+		var arr: Array = _routes_by_origin[r.origin_id]
+		arr.erase(route_id)
+		if arr.is_empty():
+			_routes_by_origin.erase(r.origin_id)
+	map_changed.emit()
+	return true
+
+
+func get_routes_for_building(building_id: int) -> Array:
+	var out: Array = []
+	for r_id in logistics_routes:
+		var r: LogisticsRouteScript = logistics_routes[r_id]
+		if r.origin_id == building_id or r.destination_id == building_id:
+			out.append(r)
+	return out
+
+
+func _index_route(r: LogisticsRouteScript) -> void:
+	if not _routes_by_origin.has(r.origin_id):
+		_routes_by_origin[r.origin_id] = [r.id]
+	else:
+		var arr: Array = _routes_by_origin[r.origin_id]
+		if not arr.has(r.id):
+			arr.append(r.id)
+
+
+func _prune_routes_for_building(building_id: int) -> void:
+	var to_remove: Array[int] = []
+	for r_id in logistics_routes:
+		var r: LogisticsRouteScript = logistics_routes[r_id]
+		if r.origin_id == building_id or r.destination_id == building_id:
+			to_remove.append(int(r_id))
+	for r_id in to_remove:
+		remove_logistics_route(r_id)
+	for b_id in buildings:
+		var b: BuildingInstance = buildings[b_id]
+		b.logistics.prune_building_reference(building_id)
+
+
+static func _route_items_overlap(a: Array[StringName], b: Array[StringName]) -> bool:
+	if a.is_empty() or b.is_empty():
+		return true
+	for item_id in a:
+		if b.has(item_id):
+			return true
+	return false
+
+
 # --- MONUMENT QUERIES, UPGRADE & VICTORY ---
 
 func get_building_count(building_id: StringName) -> int:
@@ -1351,6 +1490,7 @@ func remove_building(building_id: int, refund: bool = true) -> bool:
 
 	grid.release_building(b.occupied_cells)
 	buildings.erase(building_id)
+	_prune_routes_for_building(building_id)
 	sim_index.mark_buildings_changed()
 	sim_index.mark_workers_dirty()
 	sim_index.extractor_has_deposit.erase(building_id)
@@ -1646,11 +1786,14 @@ func _get_unload_duration(is_cart: bool) -> float:
 	return base * get_load_time_multiplier()
 
 
-func _compute_dispatch_amount(home_b: BuildingInstance, target_b: BuildingInstance, item_id: StringName, is_cart: bool) -> int:
+func _compute_dispatch_amount(home_b: BuildingInstance, target_b: BuildingInstance, item_id: StringName, is_cart: bool, max_override: int = -1) -> int:
 	var carry_cap := balance.cart_carry_capacity if is_cart else balance.worker_carry_capacity
-	var avail := home_b.get_stored_count(item_id) if home_b.data.category == BuildingData.Category.STORAGE else home_b.get_output_count(item_id)
+	var avail := home_b.get_exportable_count(item_id)
 	var free_space := target_b.get_free_input_space(item_id, get_workshop_storage_multiplier())
-	return mini(carry_cap, mini(avail, free_space))
+	var amt := mini(carry_cap, mini(avail, free_space))
+	if max_override > 0:
+		amt = mini(amt, max_override)
+	return amt
 
 
 func _try_dispatch_workers(home_b: BuildingInstance) -> void:
@@ -1658,7 +1801,7 @@ func _try_dispatch_workers(home_b: BuildingInstance) -> void:
 		return
 	var is_storage := home_b.data.category == BuildingData.Category.STORAGE
 	if is_storage:
-		if home_b.input_storage.is_empty():
+		if home_b.input_storage.is_empty() or home_b.logistics.warehouse_mode == LogisticsConfigScript.WarehouseMode.IMPORT_ONLY:
 			return
 	elif not home_b.has_any_output_ready():
 		return
@@ -1667,9 +1810,7 @@ func _try_dispatch_workers(home_b: BuildingInstance) -> void:
 	if active_count >= home_b.data.worker_capacity or get_active_worker_count() >= get_total_population():
 		return
 
-	var is_cart := home_b.use_carts and are_carts_unlocked()
-	var t_type := WorkerAgent.TransportType.CART if is_cart else WorkerAgent.TransportType.WORKER
-	var carry_cap := balance.cart_carry_capacity if is_cart else balance.worker_carry_capacity
+	var default_cart := home_b.use_carts and are_carts_unlocked()
 	var dispatched_any := false
 
 	while active_count < home_b.data.worker_capacity and get_active_worker_count() < get_total_population():
@@ -1682,8 +1823,14 @@ func _try_dispatch_workers(home_b: BuildingInstance) -> void:
 		var item_id: StringName = match_result["item_id"]
 		var target_b: BuildingInstance = match_result["target"]
 		var road_path: Array[Vector2i] = match_result["path"]
+		var is_cart := default_cart
+		if match_result.has("use_cart"):
+			is_cart = bool(match_result["use_cart"])
+		var t_type := WorkerAgent.TransportType.CART if is_cart else WorkerAgent.TransportType.WORKER
+		var carry_cap := balance.cart_carry_capacity if is_cart else balance.worker_carry_capacity
+		var max_cap_override := int(match_result.get("max_amount", -1))
 
-		var amount := _compute_dispatch_amount(home_b, target_b, item_id, is_cart)
+		var amount := _compute_dispatch_amount(home_b, target_b, item_id, is_cart, max_cap_override)
 		if amount < 1:
 			break
 
@@ -1721,9 +1868,91 @@ func _try_dispatch_workers(home_b: BuildingInstance) -> void:
 		dispatched_any = true
 
 
+func _pick_route_dispatch_job(home_b: BuildingInstance) -> Dictionary:
+	if not _routes_by_origin.has(home_b.id):
+		return {}
+	var route_ids: Array = _routes_by_origin[home_b.id]
+	var storage_mult := get_workshop_storage_multiplier()
+	var best_match: Dictionary = {}
+	var best_prio := -1
+
+	for r_id in route_ids:
+		var r: LogisticsRouteScript = logistics_routes.get(r_id, null)
+		if r == null or not r.enabled or r.priority < best_prio:
+			continue
+		var target_b: BuildingInstance = buildings.get(r.destination_id, null)
+		if target_b == null or not target_b.road_connected or target_b.is_paused or target_b.is_under_construction:
+			continue
+		if not road_network.are_buildings_reachable(home_b, target_b):
+			continue
+
+		var candidate_items: Array[StringName] = []
+		if not r.items.is_empty():
+			candidate_items = r.items
+		elif home_b.data.category == BuildingData.Category.STORAGE:
+			candidate_items = home_b.get_stored_item_ids()
+		else:
+			candidate_items = home_b.data.get_output_item_ids()
+
+		var use_cart := (home_b.use_carts and are_carts_unlocked())
+		if r.transport_mode == LogisticsRouteScript.TransportMode.WORKER:
+			use_cart = false
+		elif r.transport_mode == LogisticsRouteScript.TransportMode.CART:
+			use_cart = are_carts_unlocked()
+		var carry_cap := balance.cart_carry_capacity if use_cart else balance.worker_carry_capacity
+
+		for item_id in candidate_items:
+			var avail := home_b.get_exportable_count(item_id)
+			if avail < 1:
+				continue
+			var free_space := target_b.get_free_input_space(item_id, storage_mult)
+			if free_space < 1:
+				continue
+			var max_amt := free_space
+			if r.target_quantity > 0:
+				var current_at_dest := 0
+				if target_b.data.category == BuildingData.Category.MONUMENT or target_b.data.category == BuildingData.Category.EXPLORATION:
+					current_at_dest = target_b.get_delivered_count(item_id) + target_b.get_reserved_count(item_id)
+				else:
+					current_at_dest = target_b.get_input_count(item_id) + target_b.get_reserved_count(item_id)
+				var rem_target := r.target_quantity - current_at_dest
+				if rem_target <= 0:
+					continue
+				max_amt = mini(max_amt, rem_target)
+			if r.departure_condition == LogisticsRouteScript.DepartureCondition.FULL_LOAD:
+				var needed_load := mini(carry_cap, max_amt)
+				if avail < needed_load:
+					continue
+			var path := road_network.find_path(home_b, target_b)
+			if path.is_empty():
+				continue
+			best_prio = r.priority
+			best_match = {
+				"item_id": item_id,
+				"target": target_b,
+				"path": path,
+				"use_cart": use_cart,
+				"max_amount": max_amt,
+			}
+			break
+
+	return best_match
+
+
 func _pick_next_dispatch_job(home_b: BuildingInstance) -> Dictionary:
+	# 1. Dedicated configured logistics routes always take priority.
+	var route_match := _pick_route_dispatch_job(home_b)
+	if not route_match.is_empty():
+		return route_match
+
+	# 2. If building is in CUSTOM mode with no preferred destinations, only routes apply.
+	if home_b.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM and home_b.logistics.preferred_destinations.is_empty():
+		return {}
+
 	var candidate_items: Array[StringName] = []
 	if home_b.data.category == BuildingData.Category.STORAGE:
+		if home_b.logistics.warehouse_mode == LogisticsConfigScript.WarehouseMode.IMPORT_ONLY:
+			return {}
 		candidate_items = home_b.get_stored_item_ids()
 	else:
 		candidate_items = home_b.data.get_output_item_ids()
@@ -1739,15 +1968,17 @@ func _pick_next_dispatch_job(home_b: BuildingInstance) -> Dictionary:
 	for offset in range(item_count):
 		var idx := (start_idx + offset) % item_count
 		var item_id := candidate_items[idx]
-		var available := home_b.get_stored_count(item_id) if home_b.data.category == BuildingData.Category.STORAGE else home_b.get_output_count(item_id)
-		if available < 1:
+		if home_b.get_exportable_count(item_id) < 1:
 			continue
 		var target_match := _find_best_delivery_target(home_b, item_id)
 		if target_match.is_empty():
 			continue
 		var tgt: BuildingInstance = target_match["target"]
-		if tgt.priority > best_prio:
-			best_prio = tgt.priority
+		var eff_prio := tgt.priority
+		if tgt.data.category == BuildingData.Category.STORAGE:
+			eff_prio = maxi(eff_prio, tgt.logistics.receive_priority)
+		if eff_prio > best_prio:
+			best_prio = eff_prio
 			best_match = target_match
 			best_match["item_id"] = item_id
 			best_idx = idx
@@ -2394,6 +2625,9 @@ func _find_best_delivery_target(source_b: BuildingInstance, item_id: StringName)
 	var storage_mult := get_workshop_storage_multiplier()
 	var src_orig := source_b.origin
 
+	var is_custom_src := source_b.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM
+	var pref_dests := source_b.logistics.preferred_destinations
+
 	# Gather reachable candidates with free space from O(1) component-partitioned index!
 	var candidates: Array[BuildingInstance] = []
 	var best_prio := -1
@@ -2401,8 +2635,14 @@ func _find_best_delivery_target(source_b: BuildingInstance, item_id: StringName)
 	for b_id in consumer_ids:
 		if b_id == source_b.id:
 			continue
+		if is_custom_src and not pref_dests.has(b_id):
+			continue
 		var cand: BuildingInstance = buildings.get(b_id, null)
-		if cand == null or cand.priority < best_prio:
+		if cand == null:
+			continue
+		if cand.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM and not cand.logistics.preferred_suppliers.is_empty() and not cand.logistics.preferred_suppliers.has(source_b.id):
+			continue
+		if cand.priority < best_prio:
 			continue
 		if cand.get_free_input_space(item_id, storage_mult) <= 0:
 			continue
@@ -2415,13 +2655,22 @@ func _find_best_delivery_target(source_b: BuildingInstance, item_id: StringName)
 		for b_id in sim_index.get_reachable_storages(buildings, road_network, source_b):
 			if b_id == source_b.id:
 				continue
+			if is_custom_src and not pref_dests.has(b_id):
+				continue
 			var cand: BuildingInstance = buildings.get(b_id, null)
-			if cand == null or cand.priority < best_prio:
+			if cand == null:
+				continue
+			if cand.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM and not cand.logistics.preferred_suppliers.is_empty() and not cand.logistics.preferred_suppliers.has(source_b.id):
+				continue
+			var eff_prio := maxi(cand.priority, cand.logistics.receive_priority)
+			if cand.logistics.is_warehouse_below_desired(item_id, cand.get_input_count(item_id) + cand.get_reserved_count(item_id)):
+				eff_prio = maxi(eff_prio, BuildingInstance.Priority.HIGH)
+			if eff_prio < best_prio:
 				continue
 			if cand.get_free_input_space(item_id, storage_mult) <= 0:
 				continue
-			if cand.priority > best_prio:
-				best_prio = cand.priority
+			if eff_prio > best_prio:
+				best_prio = eff_prio
 				candidates.clear()
 			candidates.append(cand)
 
@@ -2447,8 +2696,15 @@ func _find_best_delivery_target(source_b: BuildingInstance, item_id: StringName)
 			continue
 
 		var travel_cost := road_network.get_path_cost(source_b, candidate)
-		var priority_penalty := (BuildingInstance.Priority.HIGH - candidate.priority) * PRIORITY_SCORE_STEP
+		var eff_prio := candidate.priority
+		if candidate.data.category == BuildingData.Category.STORAGE:
+			eff_prio = maxi(eff_prio, candidate.logistics.receive_priority)
+		var priority_penalty := (BuildingInstance.Priority.HIGH - eff_prio) * PRIORITY_SCORE_STEP
 		var score := priority_penalty + travel_cost
+		if pref_dests.has(candidate.id):
+			score -= 500
+		if candidate.logistics.preferred_suppliers.has(source_b.id):
+			score -= 500
 		if candidate.data.category == BuildingData.Category.STORAGE:
 			score += WAREHOUSE_ROUTE_PENALTY
 		else:

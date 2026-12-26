@@ -2,7 +2,8 @@ class_name SaveManager
 extends RefCounted
 
 const DEFAULT_SAVE_PATH: String = "user://savegame.json"
-const SAVE_VERSION: int = 5
+const SAVE_VERSION: int = 6
+const LogisticsRouteScript := preload("res://scripts/core/systems/logistics_route.gd")
 
 
 static func has_save(path: String = DEFAULT_SAVE_PATH) -> bool:
@@ -95,6 +96,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 			"use_carts": b.use_carts,
 			"is_paused": b.is_paused,
 			"priority": b.priority,
+			"logistics": b.logistics.to_dict(),
 			"is_under_construction": b.is_under_construction,
 			"construction_progress": b.construction_progress,
 			"construction_time": b.construction_time,
@@ -162,6 +164,11 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 			var cc: Vector2i = ch
 			gen_chunks.append([cc.x, cc.y])
 
+	var route_list: Array = []
+	for r_id in sim.logistics_routes:
+		var r: LogisticsRouteScript = sim.logistics_routes[r_id]
+		route_list.append(r.to_dict())
+
 	return {
 		"version": SAVE_VERSION,
 		"world_seed": sim.world_seed,
@@ -206,6 +213,8 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"roads": road_list,
 		"buildings": building_list,
 		"workers": worker_list,
+		"logistics_routes": route_list,
+		"next_route_id": sim._next_route_id,
 	}
 
 
@@ -338,6 +347,8 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 		b.use_carts = bool(bd.get("use_carts", false))
 		b.is_paused = bool(bd.get("is_paused", false))
 		b.priority = clampi(int(bd.get("priority", BuildingInstance.Priority.NORMAL)), BuildingInstance.Priority.LOW, BuildingInstance.Priority.HIGH)
+		if bd.has("logistics") and typeof(bd["logistics"]) == TYPE_DICTIONARY:
+			b.logistics.from_dict(bd["logistics"])
 		b.is_under_construction = bool(bd.get("is_under_construction", false))
 		b.construction_progress = float(bd.get("construction_progress", 1.0 if not b.is_under_construction else 0.0))
 		b.construction_time = maxf(1.0, float(bd.get("construction_time", b_data.build_time)))
@@ -406,6 +417,20 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 		sim.workers[w.id] = w
 
 	sim._next_worker_id = maxi(sim._next_worker_id, max_w_id + 1)
+
+	sim.logistics_routes.clear()
+	sim._routes_by_origin.clear()
+	var max_r_id := 0
+	for r_entry in data.get("logistics_routes", []):
+		if typeof(r_entry) != TYPE_DICTIONARY:
+			continue
+		var r := LogisticsRouteScript.from_dict(r_entry)
+		if r.id > 0 and sim.buildings.has(r.origin_id) and sim.buildings.has(r.destination_id):
+			sim.logistics_routes[r.id] = r
+			sim._index_route(r)
+			max_r_id = maxi(max_r_id, r.id)
+	sim._next_route_id = maxi(int(data.get("next_route_id", 1)), max_r_id + 1)
+
 	# Sanitize any loaded monument that was already completed in an older save (clamp excess & recall in-transit).
 	for b_id in sim.buildings:
 		var b_inst: BuildingInstance = sim.buildings[b_id]

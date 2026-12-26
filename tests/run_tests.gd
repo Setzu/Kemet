@@ -170,6 +170,7 @@ func _find_extractor_origin_for_deposit(sim: SimulationEngine, building_id: Stri
 func _run_all_tests() -> void:
 	test_data_registry_4_eras_and_obelisk()
 	test_phase1_astar_components_and_spatial_index()
+	test_phase2_configurable_logistics_and_routes()
 	test_procedural_world_generation_and_fog()
 	test_survey_obelisk_placement_delivery_and_reveal()
 	test_terrain_clutter_and_clearing()
@@ -249,6 +250,94 @@ func test_phase1_astar_components_and_spatial_index() -> void:
 	# Spatial chunk index must return roads in rect accurately.
 	var rect_roads := sim.grid.get_roads_in_rect(Rect2i(base, Vector2i(12, 4)))
 	_assert(rect_roads.size() >= 10, "WorldGrid spatial chunk index must return visible roads accurately")
+
+
+func test_phase2_configurable_logistics_and_routes() -> void:
+	var LogisticsCfg := preload("res://scripts/core/systems/logistics_config.gd")
+	var LogisticsRt := preload("res://scripts/core/systems/logistics_route.gd")
+
+	var sim := _new_sim(1337)
+	sim.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
+	sim.unlocked_techs[DataRegistry.TECH_CARTS] = true
+	var base := sim.world_gen.spawn_cell + Vector2i(8, 0)
+	_prepare_pad(sim, base, Vector2i(16, 8))
+
+	var wh_src := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
+	var wh_dst := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(5, 0), false, false, true)
+	var ws := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(10, 0), false, false, true)
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(11, 2), WorldGrid.ROAD_ROYAL, false)
+	sim.tick(0.05)
+
+	# 1. Warehouse IMPORT_ONLY blocks exports, EXPORT_ONLY blocks imports, min_reserve protects stock, max_allowed caps storage!
+	sim.set_warehouse_mode(wh_src.id, LogisticsCfg.WarehouseMode.IMPORT_ONLY)
+	wh_src.add_input(DataRegistry.ITEM_CLAY, 10)
+	for _i in range(40):
+		sim.tick(0.1)
+	_assert(wh_src.get_stored_count(DataRegistry.ITEM_CLAY) == 10, "IMPORT_ONLY warehouse must not export clay")
+
+	sim.set_warehouse_mode(wh_src.id, LogisticsCfg.WarehouseMode.BIDIRECTIONAL)
+	wh_src.logistics.min_reserve[DataRegistry.ITEM_CLAY] = 6
+	for _i in range(250):
+		sim.tick(0.1)
+	_assert(wh_src.get_stored_count(DataRegistry.ITEM_CLAY) == 6, "Warehouse must preserve min_reserve=6 clay (got %d)" % wh_src.get_stored_count(DataRegistry.ITEM_CLAY))
+
+	# Preset test & max_allowed
+	sim.apply_warehouse_preset(wh_dst.id, &"construction_depot")
+	_assert(wh_dst.accepts_delivery_item(DataRegistry.ITEM_BRICK), "Construction depot preset must accept bricks")
+	_assert(not wh_dst.accepts_delivery_item(DataRegistry.ITEM_CLAY), "Construction depot preset must reject raw clay")
+	wh_dst.logistics.max_allowed[DataRegistry.ITEM_BRICK] = 15
+	_assert(wh_dst.get_free_input_space(DataRegistry.ITEM_BRICK) == 15, "max_allowed=15 must cap free input space to 15")
+
+	# 2. Dedicated Warehouse -> Warehouse LogisticsRoute with target_quantity = 8!
+	wh_src.add_input(DataRegistry.ITEM_BRICK, 20)
+	var res := sim.create_logistics_route(wh_src.id, wh_dst.id, [DataRegistry.ITEM_BRICK], 8, BuildingInstance.Priority.HIGH)
+	_assert(bool(res["ok"]), "Creating warehouse-to-warehouse brick route must succeed")
+
+	# Circular reverse route for bricks must be rejected!
+	var bad_rev := sim.create_logistics_route(wh_dst.id, wh_src.id, [DataRegistry.ITEM_BRICK], 8)
+	_assert(not bool(bad_rev["ok"]), "Direct circular reverse route for overlapping items must be rejected")
+
+	for _i in range(350):
+		sim.tick(0.1)
+		if wh_dst.get_stored_count(DataRegistry.ITEM_BRICK) >= 8 and sim._count_workers_heading_to(wh_dst.id) == 0:
+			break
+	_assert(wh_dst.get_stored_count(DataRegistry.ITEM_BRICK) == 8, "Logistics route must maintain exact target_quantity=8 bricks (got %d)" % wh_dst.get_stored_count(DataRegistry.ITEM_BRICK))
+
+	# 3. DepartureCondition.FULL_LOAD with CART waits until 4 items available!
+	wh_dst.logistics.allowed_items.clear()
+	var res_fl := sim.create_logistics_route(
+		wh_src.id,
+		wh_dst.id,
+		[DataRegistry.ITEM_CUT_STONE],
+		12,
+		BuildingInstance.Priority.NORMAL,
+		LogisticsRt.TransportMode.CART,
+		LogisticsRt.DepartureCondition.FULL_LOAD
+	)
+	_assert(bool(res_fl["ok"]), "FULL_LOAD cart route should be created")
+	wh_src.add_input(DataRegistry.ITEM_CUT_STONE, 2)
+	for _i in range(30):
+		sim.tick(0.1)
+	_assert(wh_src.get_stored_count(DataRegistry.ITEM_CUT_STONE) == 2, "FULL_LOAD cart route must wait when only 2/4 cut_stone available")
+	wh_src.add_input(DataRegistry.ITEM_CUT_STONE, 2)
+	for _i in range(200):
+		sim.tick(0.1)
+		if wh_dst.get_stored_count(DataRegistry.ITEM_CUT_STONE) >= 4:
+			break
+	_assert(wh_dst.get_stored_count(DataRegistry.ITEM_CUT_STONE) == 4, "FULL_LOAD cart route must dispatch once 4 units are ready")
+
+	# 4. SaveManager v6 round-trip persists LogisticsConfig and LogisticsRoutes!
+	var saved := SaveManager.serialize_simulation(sim)
+	var reloaded := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(reloaded, saved), "v6 save with routes & warehouse configs must deserialize")
+	_assert(reloaded.logistics_routes.size() == sim.logistics_routes.size(), "Reloaded simulation must preserve all logistics routes")
+	var rel_dst: BuildingInstance = reloaded.buildings[wh_dst.id]
+	_assert(int(rel_dst.logistics.max_allowed.get(DataRegistry.ITEM_BRICK, 0)) == 15, "Reloaded warehouse must preserve max_allowed")
+
+	# 5. Removing destination building safely prunes routes!
+	sim.remove_building(wh_dst.id, false)
+	_assert(sim.logistics_routes.is_empty(), "Removing a building must automatically prune all routes referencing it")
+	_assert(ws != null, "Workshop reference valid")
 
 
 func test_procedural_world_generation_and_fog() -> void:

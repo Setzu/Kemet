@@ -51,8 +51,8 @@
 |---|---|---|---|---|
 | 0 | Analyse, Documentation & Réparation des tests | — | **Terminée** | 5 documents créés + suite de 30 tests 100 % verte sur le monde procédural 224×160 |
 | 1 | Consolidation technique & performances | Phase 0 | **Terminée** | Index O(1) (`SimulationIndex`), A* tas binaire + composantes connexes, rendu cullé par chunks, benchmarks 20→5000 en scaling linéaire (1 000 bât. = 10,05 ms) |
-| 2 | Logistique configurable | Phase 1 | **En cours** | Entrepôts configurables, préférences par bâtiment, routes logistiques dédiées, anti-boucles, persistance v6 |
-| 3 | Statistiques & diagnostics industriels | Phase 1, 2 | Planifiée | Historiques 1m/5m/15m, stats par bâtiment, détecteur de goulots cliquable, calques de visualisation |
+| 2 | Logistique configurable | Phase 1 | **Terminée** | Entrepôts configurables (`LogisticsConfig` + 5 préréglages), préférences bâtiments, routes logistiques dédiées (`LogisticsRoute`), anti-boucles, persistance v6 |
+| 3 | Statistiques & diagnostics industriels | Phase 1, 2 | **En cours** | Historiques 1m/5m/15m, stats par bâtiment, détecteur de goulots cliquable, calques de visualisation |
 | 4 | Expansion des chaînes industrielles | Phase 1, 2 | Planifiée | Recettes alternatives, coproduits, filières Construction, Bois, Textile, Métallurgie, Alimentation, Savoir |
 | 5 | Refonte de la progression technologique | Phase 4 | Planifiée | 4 Ères, 8 branches, arbre vertical enrichi, validation sans cycle |
 | 6 | Transport fluvial et navigation sur le Nil | Phase 2, 4, 5 | Planifiée | Ports, chantiers navals, bateaux, lignes fluviales, chaînes multimodales |
