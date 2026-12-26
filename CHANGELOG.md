@@ -2,6 +2,12 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.10] — Phase 11 (Boucle de Gameplay) : Modes de Jeu & Personnalisation
+- **Module `GameModeConfig`** (`scripts/data/game_mode_config.gd`) :
+  - 3 préréglages complets (**Mode Paisible**, **Mode Standard**, **Mode Difficile**) + paramètres personnalisables (fréquence des menaces, événements naturels, sévérité des crues, abondance des gisements, multiplicateur de coût scientifique).
+  - Sélecteur de mode intégré dans le Menu Principal (`main_menu.gd`) transmis via `SettingsManager.pending_game_mode` et persisté dans `SaveManager`.
+  - Test `test_phase11_game_modes_peaceful_hard_and_save` validant la viabilité du mode paisible, le mode difficile et la persistance (**51/51 tests verts**).
+
 ## [0.8.9] — Phase 10 (Boucle de Gameplay) : Monuments de Grande Échelle & Projets Endgame
 - **Nouveaux projets monumentaux multi-étapes** (`industrial_expansion.gd`, `data_registry.gd`, `hud_controller.gd`) :
   - **Obélisque monumental** (`grand_obelisk`, 3×3, 2 étapes, Ère III), **Grand Temple de Rê** (`solar_temple`, **5×5**, 3 étapes multi-filières, Ère IV), **Palais royal de Memphis** (`royal_palace`, **5×5**, 3 étapes endgame post-Grande Pyramide).

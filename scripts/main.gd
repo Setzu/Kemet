@@ -8,6 +8,7 @@ var simulation: SimulationEngine
 @onready var world_renderer: WorldRenderer = $WorldRenderer
 @onready var player: PlayerController = $Player
 var _ambience := preload("res://scripts/view/ambient_audio.gd").new()
+var _sounds := preload("res://scripts/view/world_audio.gd").new()
 
 @onready var camera_controller: CameraController = $Player/CameraController
 @onready var hud: HudController = $HudController
@@ -100,6 +101,9 @@ func _ready() -> void:
 	if sm != null and "pending_world_seed" in sm:
 		sm.pending_world_seed = 0
 	simulation.setup_starting_map(start_seed)
+	if sm != null and "pending_game_mode" in sm and typeof(sm.pending_game_mode) == TYPE_DICTIONARY and not (sm.pending_game_mode as Dictionary).is_empty():
+		simulation.apply_game_mode(sm.pending_game_mode as Dictionary)
+		sm.pending_game_mode = {}
 	hud.configure_from_simulation(simulation)
 
 	# Handle "Continuer / Charger" handoff cleanly from MainMenu via SettingsManager.
@@ -125,6 +129,8 @@ func _ready() -> void:
 	camera_controller.configure_bounds(simulation.grid.get_world_pixel_rect(), focus_world, 0.86)
 	_sync_hud_monument()
 	_set_tool(HudController.TOOL_SELECT)
+	add_child(_sounds)
+	_sounds.bind(simulation, player, camera_controller)
 
 
 var _last_player_reveal_cell: Vector2i = Vector2i(-999, -999)
@@ -152,6 +158,7 @@ func _process(delta: float) -> void:
 	)
 	var effective_scale := 0.0 if (_pause_menu_open or _victory_screen_open) else sim_speed_scale
 	_ambience.update_world(delta, simulation, camera_controller, effective_scale == 0.0)
+	_sounds.update_world(delta, effective_scale == 0.0)
 	var sim_dt := delta * effective_scale
 	if sim_dt > 0.0:
 		simulation.tick(sim_dt)
@@ -565,6 +572,7 @@ func _on_research_requested(tech_id: StringName) -> void:
 	var res := simulation.contribute_to_tech(tech_id)
 	UiAudio.play(&"confirm" if int(res["contributed"]) > 0 else &"denied")
 	if int(res["contributed"]) > 0 and not bool(res["unlocked"]):
+		_sounds.play("research_start")
 		has_unsaved_changes = true
 		hud.show_toast("Ressources versées dans la recherche !", 2.0)
 	hud.refresh_research_panel()
@@ -572,6 +580,7 @@ func _on_research_requested(tech_id: StringName) -> void:
 
 func _on_active_research_toggled(tech_id: StringName) -> void:
 	simulation.set_active_research(tech_id)
+	_sounds.play("research_pause" if simulation.active_research_id == &"" else "research_start")
 	UiAudio.play(&"toggle")
 	hud.refresh_research_panel()
 
@@ -640,6 +649,7 @@ func _on_building_upgrade_requested(building_id: int) -> void:
 
 func _on_building_upgrade_cancel_requested(building_id: int) -> void:
 	if simulation.cancel_building_upgrade(building_id):
+		_sounds.play("build_cancel")
 		has_unsaved_changes = true
 		hud.show_toast("Amélioration annulée — matériaux livrés restitués au sol (E).", 2.4)
 		_sync_inspector()
@@ -711,6 +721,7 @@ func _on_building_delete_confirmed(building_id: int) -> void:
 	var name_fr := b.data.display_name
 	var recovery := simulation.get_building_dismantle_recovery(b)
 	if simulation.remove_building(building_id, true):
+		_sounds.play("build_cancel" if b.is_under_construction else "remove_building")
 		UiAudio.play(&"confirm")
 		if not recovery.is_empty():
 			hud.show_toast("%s démantelé — matériaux récupérables au sol (E) : %s" % [name_fr, simulation.format_cost_fr(recovery)], 3.0)
@@ -864,6 +875,7 @@ func _try_quick_undo_last_placement() -> void:
 	if b.is_under_construction and b.construction_progress <= 0.01:
 		var name_fr := b.data.display_name
 		if simulation.remove_building(b.id, true):
+			_sounds.play("build_cancel")
 			_last_placed_building_id = -1
 			hud.show_toast("Annulation rapide : %s retiré." % name_fr, 2.0)
 

@@ -7,6 +7,9 @@ const OPTIONS_SCENE := preload("res://scenes/ui/options_menu.tscn")
 var _continue_btn: Button
 var _new_game_btn: Button
 var _seed_input: LineEdit
+var _selected_mode_preset: StringName = &"standard"
+var _mode_events_enabled: bool = true
+var _mode_buttons: Dictionary = {}
 var _status_label: Label
 var _menu_card: PanelContainer
 var _options_menu: OptionsMenu
@@ -65,6 +68,10 @@ func start_new_game() -> void:
 		sm.pending_load_save = false
 		var seed_txt := _seed_input.text if _seed_input != null else ""
 		sm.pending_world_seed = WorldGenerator.parse_seed_string(seed_txt) if not seed_txt.strip_edges().is_empty() else 0
+		var cfg := preload("res://scripts/data/game_mode_config.gd").new()
+		cfg.apply_preset(_selected_mode_preset)
+		cfg.events_enabled = _mode_events_enabled
+		sm.pending_game_mode = cfg.to_dict()
 	get_tree().change_scene_to_file(GAME_SCENE_PATH)
 
 
@@ -149,6 +156,26 @@ func _build_ui() -> void:
 
 	_continue_btn = _add_btn(vbox, "Continuer", _style_cta, continue_or_load_game)
 	_new_game_btn = _add_btn(vbox, "Nouvelle partie", _style_btn, start_new_game)
+
+	# Phase 11 Game Mode preset selector (Paisible / Standard / Difficile)
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(mode_row)
+	for pair in [[&"peaceful", "Paisible"], [&"standard", "Standard"], [&"hard", "Difficile"]]:
+		var mb := Button.new()
+		mb.text = str(pair[1])
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mb.focus_mode = Control.FOCUS_NONE
+		mb.add_theme_font_size_override("font_size", 12)
+		var pid: StringName = pair[0]
+		mb.pressed.connect(func() -> void:
+			_selected_mode_preset = pid
+			for k in _mode_buttons:
+				(_mode_buttons[k] as Button).theme_type_variation = &"GoldAction" if (k == _selected_mode_preset) else &""
+		)
+		mode_row.add_child(mb)
+		_mode_buttons[pid] = mb
+	(_mode_buttons[&"standard"] as Button).theme_type_variation = &"GoldAction"
 
 	# Optional World Seed selector for reproducible procedural worlds
 	var seed_row := HBoxContainer.new()

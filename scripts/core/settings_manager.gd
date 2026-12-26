@@ -17,6 +17,7 @@ var fullscreen: bool = false
 var master_volume: float = 0.85
 var music_volume: float = 0.70
 var sfx_volume: float = 0.85
+var audio_alerts := true
 var camera_pan_speed: float = 640.0
 var autosave_enabled: bool = true
 var minimap_collapsed: bool = false
@@ -25,6 +26,7 @@ var pinned_resources: Array[StringName] = DEFAULT_PINNED_RESOURCES.duplicate()
 # Session transition flags set by MainMenu before loading scenes/main.tscn.
 var pending_load_save: bool = false
 var pending_world_seed: int = 0
+var pending_game_mode: Dictionary = {}
 
 
 func _ready() -> void:
@@ -52,6 +54,7 @@ func load_settings(path: String = DEFAULT_SETTINGS_PATH) -> bool:
 	master_volume = clampf(float(cfg.get_value("audio", "master_volume", 0.85)), 0.0, 1.0)
 	music_volume = clampf(float(cfg.get_value("audio", "music_volume", 0.70)), 0.0, 1.0)
 	sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
+	audio_alerts = bool(cfg.get_value("audio", "alerts", true))
 	camera_pan_speed = clampf(float(cfg.get_value("camera", "pan_speed", 640.0)), 320.0, 1100.0)
 	autosave_enabled = bool(cfg.get_value("gameplay", "autosave_enabled", true))
 	minimap_collapsed = bool(cfg.get_value("interface", "minimap_collapsed", false))
@@ -73,6 +76,7 @@ func save_settings(path: String = DEFAULT_SETTINGS_PATH) -> bool:
 	cfg.set_value("audio", "master_volume", master_volume)
 	cfg.set_value("audio", "music_volume", music_volume)
 	cfg.set_value("audio", "sfx_volume", sfx_volume)
+	cfg.set_value("audio", "alerts", audio_alerts)
 	cfg.set_value("camera", "pan_speed", camera_pan_speed)
 	cfg.set_value("gameplay", "autosave_enabled", autosave_enabled)
 	cfg.set_value("interface", "minimap_collapsed", minimap_collapsed)

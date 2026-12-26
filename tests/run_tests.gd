@@ -221,6 +221,7 @@ func _run_all_tests() -> void:
 	await test_phase8_external_trade_contracts_thresholds_and_save()
 	await test_phase9_regional_districts_networks_and_save()
 	await test_phase10_monumental_scale_endgame_and_multi_delivery()
+	await test_phase11_game_modes_peaceful_hard_and_save()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2207,6 +2208,32 @@ func test_phase10_monumental_scale_endgame_and_multi_delivery() -> void:
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with 5x5 endgame monument must reload cleanly")
 	var rel_temple: BuildingInstance = rel.buildings[temple.id]
 	_assert(rel_temple != null and rel_temple.tier == 1 and rel_temple.occupied_cells.size() == 25, "Reloaded endgame monument must preserve tier and 5x5 footprint")
+
+
+func test_phase11_game_modes_peaceful_hard_and_save() -> void:
+	var ModeCfg := preload("res://scripts/data/game_mode_config.gd")
+
+	# 1. Peaceful mode disables threats while keeping full economic/env loop
+	var sim_p := _new_sim(1337)
+	var p_cfg := ModeCfg.new()
+	p_cfg.apply_preset(ModeCfg.PRESET_PEACEFUL)
+	sim_p.apply_game_mode(p_cfg.to_dict())
+	_assert(sim_p.prosperity.peaceful_mode and sim_p.prosperity.threat_level == 0.0, "Peaceful mode must disable threats completely")
+	_assert(sim_p.balance.bandit_camp_count == 0 and is_equal_approx(sim_p.environment.flood_severity, 0.75), "Peaceful mode must set 0 bandit camps and mild flood severity")
+
+	# 2. Hard mode scales threats, flood severity and deposit reserves
+	var sim_h := _new_sim(1337)
+	var h_cfg := ModeCfg.new()
+	h_cfg.apply_preset(ModeCfg.PRESET_HARD)
+	sim_h.apply_game_mode(h_cfg.to_dict())
+	_assert(not sim_h.prosperity.peaceful_mode and is_equal_approx(sim_h.environment.flood_severity, 1.35), "Hard mode must enable threats and increase flood severity to 1.35")
+	_assert(sim_h.balance.bandit_camp_count > 6 and sim_h.balance.get_deposit_tile_reserve(DataRegistry.ITEM_CLAY) < 220, "Hard mode must scale up bandit camps and reduce deposit reserves")
+
+	# 3. Save/Load persistence of custom game mode
+	var saved := SaveManager.serialize_simulation(sim_h)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with Hard game mode must reload cleanly")
+	_assert(rel.game_mode.preset_id == ModeCfg.PRESET_HARD and is_equal_approx(rel.environment.flood_severity, 1.35), "Reloaded simulation must preserve Hard game mode settings")
 
 
 func test_terrain_clutter_and_clearing() -> void:

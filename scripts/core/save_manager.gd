@@ -246,6 +246,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"river_logistics": sim.river_logistics.to_dict(),
 		"external_trade": sim.trade.to_dict(),
 		"regional_districts": sim.regions.to_dict(),
+		"game_mode": _serialize_game_mode(sim),
 	}
 
 
@@ -570,6 +571,15 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 	else:
 		sim.regions.reset()
 
+	if data.has("game_mode") and typeof(data["game_mode"]) == TYPE_DICTIONARY:
+		var saved_peaceful := sim.prosperity.peaceful_mode
+		sim.game_mode.from_dict(data["game_mode"] as Dictionary)
+		if saved_peaceful:
+			sim.game_mode.peaceful_mode = true
+		sim.game_mode.apply_to_simulation(sim)
+	else:
+		sim.game_mode.apply_preset(&"standard")
+
 	# Sync physical research building demands with active_research_id
 	sim._sync_research_buildings()
 
@@ -583,6 +593,13 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			sim._cancel_in_transit_deliveries_to(b_inst)
 	sim.notify_state_reloaded()
 	return true
+
+
+static func _serialize_game_mode(sim: SimulationEngine) -> Dictionary:
+	var d := sim.game_mode.to_dict()
+	if sim.prosperity != null and sim.prosperity.peaceful_mode:
+		d["peaceful_mode"] = true
+	return d
 
 
 static func _migrate_tech_id(tid: StringName) -> StringName:

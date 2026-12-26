@@ -33,6 +33,7 @@ const EnvironmentSystemScript := preload("res://scripts/core/systems/environment
 const RiverLogisticsSystemScript := preload("res://scripts/core/systems/river_logistics_system.gd")
 const TradeSystemScript := preload("res://scripts/core/systems/trade_system.gd")
 const RegionalDistrictSystemScript := preload("res://scripts/core/systems/regional_district_system.gd")
+const GameModeConfigScript := preload("res://scripts/data/game_mode_config.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -62,6 +63,7 @@ var environment: EnvironmentSystemScript = EnvironmentSystemScript.new()
 var river_logistics: RiverLogisticsSystemScript = RiverLogisticsSystemScript.new()
 var trade: TradeSystemScript = TradeSystemScript.new()
 var regions: RegionalDistrictSystemScript = RegionalDistrictSystemScript.new()
+var game_mode: GameModeConfigScript = GameModeConfigScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -107,6 +109,15 @@ func _init(p_registry: DataRegistry = null) -> void:
 	grid = WorldGrid.new(sector_manager.get_map_bounds())
 	grid.sector_manager = sector_manager
 	road_network = RoadNetwork.new(grid)
+
+
+func apply_game_mode(cfg_dict: Dictionary) -> void:
+	if cfg_dict.is_empty():
+		return
+	game_mode.from_dict(cfg_dict)
+	game_mode.apply_to_simulation(self)
+	prosperity.recompute(self, true)
+	economy_changed.emit()
 
 
 func setup_starting_map(seed_override: int = 0) -> void:
