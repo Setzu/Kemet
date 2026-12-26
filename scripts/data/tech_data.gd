@@ -3,6 +3,7 @@ extends Resource
 
 @export var id: StringName = &""
 @export var era: int = 1
+@export var branch: StringName = &"general"
 @export var display_name: String = ""
 @export var description: String = ""
 @export var cost: Dictionary = {} # StringName -> int

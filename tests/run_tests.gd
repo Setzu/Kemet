@@ -173,6 +173,7 @@ func _run_all_tests() -> void:
 	test_phase2_configurable_logistics_and_routes()
 	test_phase3_statistics_diagnostics_and_overlays()
 	test_phase4_industrial_chains_recipes_and_coproducts()
+	test_phase5_tech_tree_dag_and_branches()
 	test_procedural_world_generation_and_fog()
 	test_survey_obelisk_placement_delivery_and_reveal()
 	test_terrain_clutter_and_clearing()
@@ -416,6 +417,24 @@ func test_phase4_industrial_chains_recipes_and_coproducts() -> void:
 	_assert(SaveManager.deserialize_simulation(reloaded, saved), "Save with active_recipe_id must reload cleanly")
 	var rel_saw: BuildingInstance = reloaded.buildings[sawmill.id]
 	_assert(rel_saw.active_recipe != null and rel_saw.active_recipe.id == &"sawmill_beams", "Reloaded sawmill must preserve active_recipe_id")
+
+
+func test_phase5_tech_tree_dag_and_branches() -> void:
+	var TechExp := preload("res://scripts/data/tech_expansion.gd")
+	var reg := DataRegistry.load_default()
+	var validation: Dictionary = TechExp.validate_tech_and_content_graph(reg)
+	_assert(bool(validation["ok"]), "Tech & content DAG validation failed: %s" % str(validation["issues"]))
+	_assert(int(validation["tech_count"]) >= 38, "Phase 5 must provide >= 38 technologies across 4 eras (got %d)" % int(validation["tech_count"]))
+
+	# Verify all 4 eras and all 8 branches are represented!
+	var branches_seen: Dictionary = {}
+	for era in [1, 2, 3, 4]:
+		var era_techs := reg.get_tech_ids_for_era(era)
+		_assert(era_techs.size() >= 6, "Era %d must have at least 6 technologies (got %d)" % [era, era_techs.size()])
+		for tid in era_techs:
+			branches_seen[reg.get_tech(tid).branch] = true
+	for expected_branch in [&"agriculture", &"logistics", &"metallurgy", &"construction", &"craft", &"administration", &"exploration", &"navigation"]:
+		_assert(branches_seen.has(expected_branch), "Tech tree must include branch '%s'" % String(expected_branch))
 
 
 func test_procedural_world_generation_and_fog() -> void:

@@ -2,6 +2,7 @@ class_name DataRegistry
 extends RefCounted
 
 const IndustrialExpansionScript := preload("res://scripts/data/industrial_expansion.gd")
+const TechExpansionScript := preload("res://scripts/data/tech_expansion.gd")
 
 const ITEM_CLAY: StringName = &"clay"
 const ITEM_WATER: StringName = &"water"
@@ -178,6 +179,7 @@ static func load_default() -> DataRegistry:
 		if t_res != null:
 			registry.register_tech(t_res)
 	IndustrialExpansionScript.register_all(registry)
+	TechExpansionScript.register_all(registry)
 	return registry
 
 

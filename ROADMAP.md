@@ -54,7 +54,7 @@
 | 2 | Logistique configurable | Phase 1 | **Terminée** | Entrepôts configurables (`LogisticsConfig` + 5 préréglages), préférences bâtiments, routes logistiques dédiées (`LogisticsRoute`), anti-boucles, persistance v6 |
 | 3 | Statistiques & diagnostics industriels | Phase 1, 2 | **Terminée** | `StatisticsTracker` (1m/5m/15m, stats bâtiments, heatmap trafic), `DiagnosticsAnalyzer` (8 causes de goulots cliquables), 8 calques dans `WorldRenderer` |
 | 4 | Expansion des chaînes industrielles | Phase 1, 2 | **Terminée** | 48 ressources, 46 bâtiments, `RecipeData` (14 recettes alternatives & coproduits sans blocage) sur 6 filières industrielles |
-| 5 | Refonte de la progression technologique | Phase 4 | **En cours** | 4 Ères, 8 branches, arbre vertical enrichi, validation sans cycle |
+| 5 | Refonte de la progression technologique | Phase 4 | **Terminée** | 39 technologies réparties sur 4 Ères et 8 branches interconnectées + validateur automatique de graphe DAG sans cycle |
 | 6 | Transport fluvial et navigation sur le Nil | Phase 2, 4, 5 | Planifiée | Ports, chantiers navals, bateaux, lignes fluviales, chaînes multimodales |
 | 7 | Agriculture, irrigation et crues du Nil | Phase 4, 5 | Planifiée | Fertilité des sols, canaux/bassins/chadoufs, cycle saisonnier des crues |
 | 8 | Construction automatisée et plans | Phase 2, 5 | Planifiée | Blueprints, rotation, bibliothèque persistante, bureaux de construction, actions de masse |

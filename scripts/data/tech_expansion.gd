@@ -1,0 +1,174 @@
+class_name TechExpansion
+extends RefCounted
+
+## Phase 5 Technology Tree Expansion: enriches the 4 Eras across 8 interconnected branches
+## (agriculture, logistics, metallurgy, construction, craft, administration, exploration, navigation)
+## with optional specialization paths, genuine industrial unlocks, and automated DAG validation.
+
+static func register_all(registry: DataRegistry) -> void:
+	# Assign branches to existing 16 core techs cleanly
+	var existing_branches: Dictionary = {
+		&"masonry": &"construction",
+		&"logistics": &"logistics",
+		&"fast_roads": &"logistics",
+		&"conservation": &"agriculture",
+		&"stewardship": &"administration",
+		&"copper_prospecting": &"metallurgy",
+		&"copper_tools": &"metallurgy",
+		&"grand_monuments_1": &"construction",
+		&"bronze_alloy": &"metallurgy",
+		&"carts": &"logistics",
+		&"advanced_workshops": &"craft",
+		&"royal_roads": &"logistics",
+		&"goldsmithing": &"metallurgy",
+		&"imperial_admin": &"administration",
+		&"pharaoh_feasts": &"agriculture",
+		&"great_pyramid_tech": &"construction",
+	}
+	for tid in existing_branches:
+		var t := registry.get_tech(tid)
+		if t != null:
+			t.branch = existing_branches[tid]
+
+	var new_techs: Array[Array] = [
+		# --- Ère I : Argile et Limon ---
+		[&"weaving", 1, &"craft", "Tressage & Lin", "Débloque la culture du lin, la corderie et le tissage artisanal.", {&"brick": 18, &"papyrus_scroll": 8}, [], [&"flax_field", &"rope_maker", &"loom_workshop"], 101],
+		[&"pottery", 1, &"craft", "Poterie & Jarres", "Améliore le stockage des ateliers (+15 %) grâce aux amphores d'argile.", {&"brick": 22, &"papyrus_scroll": 10}, [], [], 102],
+		[&"primitive_irrigation", 1, &"agriculture", "Irrigation primitive", "Prépare les canaux et bassins permettant d'étendre les cultures loin du Nil.", {&"brick": 24, &"papyrus_scroll": 12}, [], [], 103],
+		[&"cartography", 1, &"exploration", "Cartographie du Nil", "Améliore l'organisation des expéditions et la lecture des régions naturelles.", {&"papyrus_scroll": 16, &"brick": 15}, [], [], 104],
+
+		# --- Ère II : Cuivre ---
+		[&"carpentry", 2, &"craft", "Menuiserie & Charbon", "Débloque la scierie, la charbonnière et la fonte au charbon.", {&"brick": 45, &"cut_stone": 20, &"papyrus_scroll": 25}, [&"masonry"], [&"sawmill", &"charcoal_burner"], 201],
+		[&"accounting", 2, &"administration", "Comptabilité royale", "Débloque l'atelier d'encre et les outils de diagnostic industriel avancé.", {&"papyrus_scroll": 35, &"brick": 30}, [&"stewardship"], [&"ink_workshop"], 202],
+		[&"animal_transport", 2, &"logistics", "Bêtes de somme", "Augmente la vitesse globale de transport terrestre (+10 %).", {&"brick": 40, &"ration": 18, &"papyrus_scroll": 22}, [&"logistics"], [], 203],
+		[&"advanced_irrigation", 2, &"agriculture", "Chadoufs & Bassins", "Systèmes de levage d'eau permettant d'irriguer les plaines arides.", {&"cut_stone": 30, &"raw_wood": 15, &"papyrus_scroll": 24}, [&"primitive_irrigation", &"carpentry"], [], 204],
+		[&"lifting_techniques", 2, &"construction", "Techniques de levage", "Cordages et poutres pour accélérer les grands chantiers.", {&"cut_stone": 35, &"rope": 18, &"papyrus_scroll": 25}, [&"masonry", &"weaving"], [], 205],
+		[&"primitive_navigation", 2, &"navigation", "Navigation primitive", "Barques de roseaux et premiers embarcadères sur le Nil.", {&"papyrus_reed": 40, &"rope": 16, &"papyrus_scroll": 24}, [&"weaving", &"cartography"], [], 206],
+
+		# --- Ère III : Bronze ---
+		[&"shipbuilding", 3, &"navigation", "Construction navale", "Débloque la voilerie, les chantiers navals et les barges de marchandises.", {&"planks": 45, &"linen_cloth": 25, &"bronze_ingot": 18, &"papyrus_scroll": 45}, [&"primitive_navigation", &"carpentry", &"bronze_alloy"], [&"sailmaker"], 301],
+		[&"river_ports", 3, &"navigation", "Ports commerciaux", "Infrastructures portuaires reliées au réseau routier pour le transport multimodal.", {&"cut_stone": 60, &"planks": 35, &"bronze_ingot": 20, &"papyrus_scroll": 50}, [&"shipbuilding", &"logistics"], [], 302],
+		[&"wheelwrighting", 3, &"logistics", "Charronnerie & Caravanes", "Débloque la charronnerie et les convois longue distance pour les avant-postes.", {&"planks": 35, &"copper_ingot": 25, &"papyrus_scroll": 40}, [&"carts", &"carpentry"], [&"wheelwright"], 303],
+		[&"logistics_relays", 3, &"logistics", "Relais logistiques", "Optimise les transferts entre régions industrielles et réduit les temps de chargement (-10 %).", {&"cut_stone": 55, &"bronze_ingot": 20, &"papyrus_scroll": 48}, [&"royal_roads", &"accounting"], [], 304],
+		[&"advanced_furnaces", 3, &"metallurgy", "Fours avancés", "Améliore le rendement et la vitesse des ateliers métallurgiques (+15 %).", {&"fired_brick": 45, &"bronze_ingot": 28, &"charcoal": 30, &"papyrus_scroll": 50}, [&"bronze_alloy", &"carpentry"], [], 305],
+		[&"mass_production", 3, &"craft", "Production de masse", "Standardise les chaînes de fabrication et débloque les outils en bronze.", {&"bronze_ingot": 35, &"planks": 40, &"papyrus_scroll": 55}, [&"advanced_workshops", &"copper_tools"], [], 306],
+		[&"monumental_sites", 3, &"construction", "Chantiers monumentaux", "Techniques avancées de mortier et de taille pour les complexes monumentaux.", {&"cut_stone": 80, &"mortar": 40, &"bronze_ingot": 25, &"papyrus_scroll": 55}, [&"grand_monuments_1", &"lifting_techniques"], [], 307],
+
+		# --- Ère IV : Âge d'Or ---
+		[&"royal_academies", 4, &"administration", "Académies royales", "Débloque l'Académie royale produisant des Traités techniques.", {&"polished_stone": 50, &"gold_bar": 18, &"papyrus_scroll": 90, &"ink": 40}, [&"imperial_admin", &"accounting"], [&"academy"], 401],
+		[&"monumental_engineering", 4, &"construction", "Ingénierie monumentale", "Prépare les projets de prestige au-delà de la Grande Pyramide.", {&"polished_stone": 70, &"bronze_ingot": 45, &"gold_bar": 22, &"papyrus_scroll": 100}, [&"monumental_sites", &"goldsmithing"], [], 402],
+		[&"automated_construction", 4, &"logistics", "Construction automatisée", "Bureaux de construction et plans réutilisables à grande échelle.", {&"cut_stone": 80, &"planks": 60, &"bronze_ingot": 35, &"papyrus_scroll": 95}, [&"logistics_relays", &"mass_production"], [], 403],
+		[&"advanced_navigation", 4, &"navigation", "Grands navires du Nil", "Grands navires fluviaux à haute capacité pour relier tout l'empire.", {&"planks": 80, &"sails": 30, &"bronze_ingot": 40, &"gold_bar": 15, &"papyrus_scroll": 85}, [&"river_ports"], [], 404],
+		[&"sacred_architecture", 4, &"construction", "Architecture sacrée", "Temples, obélisques monumentaux et palais royaux de prestige.", {&"polished_stone": 90, &"gold_bar": 35, &"precious_goods": 20, &"papyrus_scroll": 110}, [&"monumental_engineering", &"royal_academies"], [], 405],
+		[&"urban_planning", 4, &"administration", "Urbanisme impérial", "Districts industriels et quartiers d'artisans à haute efficacité.", {&"fired_brick": 80, &"cut_stone": 70, &"ration": 50, &"papyrus_scroll": 90}, [&"imperial_admin", &"pharaoh_feasts"], [], 406],
+	]
+
+	for td in new_techs:
+		var tid: StringName = td[0]
+		if registry.get_tech(tid) != null:
+			continue
+		var t := TechData.new()
+		t.id = tid
+		t.era = int(td[1])
+		t.branch = td[2]
+		t.display_name = str(td[3])
+		t.description = str(td[4])
+		t.cost = td[5]
+		var prereqs: Array[StringName] = []
+		for p in td[6]:
+			prereqs.append(StringName(p))
+		t.prerequisites = prereqs
+		var u_blds: Array[StringName] = []
+		for ub in td[7]:
+			u_blds.append(StringName(ub))
+		t.unlocks_buildings = u_blds
+		t.order_index = int(td[8])
+
+		# Targeted data-driven gameplay bonuses where appropriate
+		match tid:
+			&"pottery":
+				t.workshop_storage_multiplier_bonus = 0.15
+			&"animal_transport":
+				t.global_worker_speed_bonus = 0.10
+			&"logistics_relays":
+				t.load_time_reduction = 0.10
+			&"advanced_furnaces":
+				t.processor_speed_bonus = 0.15
+
+		registry.register_tech(t)
+
+
+## Automated Phase 5 & Phase 14 graph validator: verifies zero cycles, valid prereqs,
+## monotonic era dependencies, valid cost items, and valid building/recipe tech references.
+static func validate_tech_and_content_graph(registry: DataRegistry) -> Dictionary:
+	var issues: PackedStringArray = []
+	var all_techs := registry.get_all_tech_ids()
+
+	# 1. Validate every tech's prerequisites, era monotonicity, and cost items
+	for tid in all_techs:
+		var t := registry.get_tech(tid)
+		for pre_id in t.prerequisites:
+			var pre := registry.get_tech(pre_id)
+			if pre == null:
+				issues.append("Tech '%s' references missing prerequisite '%s'" % [String(tid), String(pre_id)])
+			elif pre.era > t.era:
+				issues.append("Tech '%s' (Era %d) depends on later-era tech '%s' (Era %d)" % [String(tid), t.era, String(pre_id), pre.era])
+		for item_k in t.cost:
+			if registry.get_item(StringName(item_k)) == null:
+				issues.append("Tech '%s' cost references unknown item '%s'" % [String(tid), str(item_k)])
+
+	# 2. Cycle detection via 3-color DFS (0=unvisited, 1=visiting, 2=done)
+	var color: Dictionary = {}
+	for tid in all_techs:
+		if int(color.get(tid, 0)) == 0:
+			if _has_cycle_dfs(tid, registry, color):
+				issues.append("Circular dependency detected involving tech '%s'" % String(tid))
+
+	# 3. Validate all buildings' required_tech_id & items
+	for bid in registry.get_all_building_ids():
+		var b := registry.get_building(bid)
+		if b.required_tech_id != &"" and registry.get_tech(b.required_tech_id) == null:
+			issues.append("Building '%s' requires unknown tech '%s'" % [String(bid), String(b.required_tech_id)])
+		for k in b.input_items:
+			if registry.get_item(StringName(k)) == null:
+				issues.append("Building '%s' input references unknown item '%s'" % [String(bid), str(k)])
+		for k in b.output_items:
+			if registry.get_item(StringName(k)) == null:
+				issues.append("Building '%s' output references unknown item '%s'" % [String(bid), str(k)])
+
+	# 4. Validate all recipes
+	for rid in registry.recipes:
+		var r: Resource = registry.recipes[rid]
+		if registry.get_building(r.building_id) == null:
+			issues.append("Recipe '%s' references unknown building '%s'" % [String(rid), String(r.building_id)])
+		if r.required_tech_id != &"" and registry.get_tech(r.required_tech_id) == null:
+			issues.append("Recipe '%s' requires unknown tech '%s'" % [String(rid), String(r.required_tech_id)])
+		for k in r.input_items:
+			if registry.get_item(StringName(k)) == null:
+				issues.append("Recipe '%s' input references unknown item '%s'" % [String(rid), str(k)])
+		for k in r.output_items:
+			if registry.get_item(StringName(k)) == null:
+				issues.append("Recipe '%s' output references unknown item '%s'" % [String(rid), str(k)])
+
+	return {
+		"ok": issues.is_empty(),
+		"issues": issues,
+		"tech_count": all_techs.size(),
+		"item_count": registry.get_all_item_ids().size(),
+		"building_count": registry.get_all_building_ids().size(),
+		"recipe_count": registry.recipes.size(),
+	}
+
+
+static func _has_cycle_dfs(tid: StringName, registry: DataRegistry, color: Dictionary) -> bool:
+	color[tid] = 1
+	var t := registry.get_tech(tid)
+	if t != null:
+		for pre_id in t.prerequisites:
+			var c := int(color.get(pre_id, 0))
+			if c == 1:
+				return true
+			if c == 0 and _has_cycle_dfs(pre_id, registry, color):
+				return true
+	color[tid] = 2
+	return false

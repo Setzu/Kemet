@@ -2,6 +2,11 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.6.0] — Phase 5 : Refonte de la Progression Technologique
+- **`TechData.branch`** & **`TechExpansion`** (`scripts/data/tech_expansion.gd`) : enrichissement de l'arbre vertical de 16 à **39 technologies** réparties sur les **4 Ères** (*Argile et Limon*, *Cuivre*, *Bronze*, *Âge d'Or*) et **8 branches interconnectées** (*Agriculture*, *Logistique*, *Métallurgie*, *Construction*, *Artisanat*, *Administration*, *Exploration*, *Navigation*), avec spécialisations optionnelles et déblocages industriels réels.
+- **Validateur automatique de graphe DAG** (`TechExpansion.validate_tech_and_content_graph`) : vérifie l'absence de dépendances circulaires, la monotonie des ères, et la validité de toutes les références de ressources, bâtiments et recettes.
+- Ajout de `test_phase5_tech_tree_dag_and_branches` (35/35 tests verts).
+
 ## [0.5.0] — Phase 4 : Expansion des Chaînes Industrielles
 - **`RecipeData`** (`scripts/data/recipe_data.gd`) : système de recettes sélectionnables par atelier avec gestion sécurisée des coproduits (un coproduit saturé ne bloque jamais la production principale).
 - **`IndustrialExpansion`** (`scripts/data/industrial_expansion.gd`) : passage de 15 à **48 ressources**, de 26 à **46 bâtiments** et **14 recettes alternatives / coproduits** couvrant les 6 filières : Construction (sable, briques cuites, pierre polie, granite, mortier, plâtre), Bois (bois brut, planches, poutres, charbon, menuiserie, roues, éléments navals), Textile (lin, fibres, cordages, tissus, voiles, paniers), Métallurgie (outils cuivre/bronze, composants, objets précieux), Alimentation (orge, farine, pain, dattes, poissons, huile) et Savoir (encre, documents, traités, archives).
