@@ -1,0 +1,94 @@
+# KEMET — Document de Game Design (`GAME_DESIGN.md`)
+
+## 1. Vision générale
+
+**Kemet** est un jeu d'automatisation industrielle et de gestion logistique en 2D zénithale situé dans l'Égypte antique. Le joueur démarre avec un modeste campement sur les berges du Nil, quelques briques et une poignée d'ouvriers, puis érige progressivement une immense civilisation industrielle organisée autour de complexes spécialisés, d'avant-postes miniers, de réseaux routiers, de ports fluviaux et de monuments titanesques.
+
+L'ambition de profondeur est comparable à celle de *Factorio*, tout en conservant une identité égyptienne propre : transport physique par ouvriers, charrettes, caravanes et navires du Nil, géographie structurante (vallée fertile, oasis, plateaux rocheux, déserts profonds), et grands chantiers monumentaux.
+
+---
+
+## 2. Les cinq piliers fondamentaux
+
+1. **L'automatisation** : tout travail manuel initial (collecte, transport, construction, recherche) devient progressivement automatisable via des infrastructures spécialisées et des plans réutilisables.
+2. **La logistique** : transport physique réel de chaque unité de marchandise, gestion des flux, entrepôts configurables, routes hiérarchisées (terre, pavée, royale), relais, caravanes et transport fluvial multimodal.
+3. **L'exploration** : monde procédural à chunks, régions naturelles contrastées, gisements de richesse croissante avec la distance, obélisques d'arpentage et avant-postes éloignés.
+4. **La recherche technologique** : arbre vertical en 4 ères (*Argile et Limon*, *Cuivre*, *Bronze*, *Âge d'Or*) organisé en 8 branches interconnectées, privilégiant les changements de paradigme industriel plutôt que de simples bonus statistiques.
+5. **La construction monumentale** : projets pharaoniques à plusieurs étapes visibles dans le monde (Mastaba, Pyramide à degrés, Grande Pyramide, Temples, Obélisques monumentaux, Palais, Grands Ports), récompensant la capacité à soutenir des flux industriels massifs et simultanés.
+
+---
+
+## 3. Contraintes fondamentales de Game Design
+
+- Aucun système militaire ou de combat.
+- Aucune mécanique de survie punitive (l'alimentation améliore la productivité et soutient la population, sans famine punitive).
+- Aucune microgestion obligatoire d'ouvriers individuels.
+- Les systèmes automatiques simples fonctionnent par défaut ; les réglages avancés (entrepôts, routes logistiques, districts, recettes alternatives) offrent une profondeur d'optimisation facultative.
+- Aucune attente artificielle : les coûts reflètent la complexité industrielle, pas un remplissage temporel.
+- La géographie (Nil, fertilité, distance des gisements) façonne les décisions d'ingénierie.
+
+---
+
+## 4. Systèmes de jeu détaillés
+
+### 4.1 Monde, Géographie et Exploration
+- Carte procédurale déterministe basée sur graine (`WorldGenerator`), générée par chunks de 16×16 tuiles (par défaut 14×10 chunks = 224×160 tuiles).
+- Brouillard de guerre persistant au niveau tuile (`SectorManager`, bitmap RLE).
+- Révélation autour du joueur, de la zone de départ et des Obélisques d'arpentage.
+- Indices de prospection (boussole sur le brouillard) débloqués par les technologies minières.
+- Régions ciblées (Phase 9) : Vallée du Nil, Plaines fertiles, Déserts, Plateaux rocheux, Oasis, Régions minières, Découvertes facultatives (ruines, vestiges, gisements exceptionnels).
+
+### 4.2 Production et Chaînes Industrielles
+- **Existant (socle initial)** : 15 ressources (Argile, Eau, Brique, Calcaire, Bloc taillé, Roseau, Rouleau de papyrus, Blé, Ration, Minerai/Lingot de cuivre, Minerai d'étain, Lingot de bronze, Minerai/Lingot d'or), 26 bâtiments, 16 technologies.
+- **Expansion (Phase 4)** :
+  - *Construction* : argile, sable, eau, briques crues/cuites, calcaire, blocs taillés, pierre polie, granite, mortier, plâtre, bois de construction.
+  - *Bois* : bois brut, planches, poutres, charbon de bois, menuiserie, roues, composants de transport, éléments navals.
+  - *Textile* : roseaux, lin, fibres végétales, cordages, tissus, voiles, paniers.
+  - *Métallurgie* : cuivre, étain, or, combustibles, lingots, outils (cuivre/bronze), composants métalliques, objets précieux.
+  - *Alimentation* : blé, orge, farine, pain, dattes, poissons, huile, rations, mets élaborés.
+  - *Savoir* : papyrus, rouleaux, encres, documents administratifs, traités techniques, archives.
+  - *Recettes alternatives et coproduits* : plusieurs recettes sélectionnables par atelier selon la géographie et les ressources disponibles, avec gestion sécurisée des coproduits.
+
+### 4.3 Logistique et Transports
+- **Logistique automatique (par défaut)** : les producteurs expédient vers les consommateurs connectés selon la priorité et le coût pondéré du chemin, avec entrepôts en tampon.
+- **Logistique configurable (Phase 2)** :
+  - Entrepôts configurables individuellement (ressources autorisées/interdites, min/max, réserves, priorités de réception/expédition, mode import/export/bidirectionnel, préréglages).
+  - Bâtiments configurables (fournisseurs/destinations préférés, mode auto ou personnalisé, priorités).
+  - Routes logistiques dédiées (origine, destination, ressources, quantité cible, priorité, moyen de transport, condition de départ).
+  - Garde-fous anti-boucles, anti-saturation, anti-duplication et récupération automatique en cas de démolition.
+- **Transport fluvial (Phase 6)** : embarcadères, ports, chantiers navals, barques/barges/navires, itinéraires fluviaux multimodaux.
+- **Transport terrestre longue distance (Phase 9)** : ouvriers à pied, ânes de bât, charrettes, caravanes, relais logistiques.
+
+### 4.4 Statistiques, Diagnostics et Calques (Phase 3)
+- Statistiques globales par ressource (production/min, consommation/min, stock, en transit, capacité, bilan, graphiques historiques 1m/5m/15m).
+- Statistiques individuelles par bâtiment (théorique vs réel, taux d'activité, temps en manque d'entrées, temps bloqué en sortie, efficacité logistique).
+- Diagnostic automatique des goulots d'étranglement avec localisation en un clic.
+- Calques d'information facultatifs (flux, densité du trafic, sous-approvisionnés, saturés, stockage, réseau logistique, fertilité, ressources naturelles).
+
+### 4.5 Progression Technologique (Phase 5)
+- 4 Ères conservées :
+  - **Ère I — Argile et Limon** : autonomie du village.
+  - **Ère II — Cuivre** : premières industries spécialisées.
+  - **Ère III — Bronze** : industrialisation du territoire et navigation.
+  - **Ère IV — Âge d'Or** : civilisation monumentale et automatisation avancée.
+- 8 branches interconnectées (Agriculture, Logistique, Métallurgie, Construction, Artisanat, Administration, Exploration, Navigation) avec choix optionnels.
+
+### 4.6 Agriculture, Irrigation et Crues du Nil (Phase 7)
+- Niveaux de fertilité (Désert aride → Berges exceptionnellement fertiles).
+- Réseau d'irrigation (canaux, bassins, réservoirs, chadoufs).
+- Cycle saisonnier des crues (montée, crue, retrait, période sèche) offrant un défi de planification sans destruction arbitraire.
+
+### 4.7 Construction Automatisée et Plans (Phase 8)
+- Sélection multi-éléments, copie, sauvegarde, rotation, prévisualisation et bibliothèque persistante de plans (blueprints).
+- Bureaux/équipes de construction, fondations approvisionnées et actions de masse (amélioration, pavage, pause, priorité, démolition).
+
+### 4.8 Population et Organisation du Travail (Phase 10)
+- Plusieurs niveaux d'habitations, spécialisation automatique (ouvriers, transporteurs, mineurs, artisans, constructeurs, agriculteurs, scribes, navigateurs) et priorités globales/régionales de main-d'œuvre.
+
+### 4.9 Monuments, Endgame et Rejouabilité (Phases 11 & 12)
+- Progression monumentale étendue au-delà de la Grande Pyramide, mode continu infini avec objectifs facultatifs et records de civilisation.
+- Paramétrage complet de la génération du monde et préréglages (*Découverte*, *Standard*, *Industriel*, *Expansion difficile*, *Bac à sable*).
+
+### 4.10 Direction Artistique et Interface (Phase 13)
+- Pure 2D zénithale à 90°, style peint à la main chaleureux inspiré de *Clanfolk*.
+- HUD conservé : palette Bleu Lapis-Lazuli, Ivoire, Or antique ; arbre technologique vertical inspiré de *Civilization VI*.

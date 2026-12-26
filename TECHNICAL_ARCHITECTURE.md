@@ -1,0 +1,105 @@
+# KEMET — Architecture Technique (`TECHNICAL_ARCHITECTURE.md`)
+
+## 1. Vue d'ensemble du moteur
+
+- **Moteur** : Godot 4.7.1 (`GL Compatibility`, 2D pur).
+- **Langage** : GDScript fortement typé (`class_name`, types explicites).
+- **Séparation logique / vue** : toute la simulation tourne dans des classes `RefCounted` pures (`scripts/core/`), indépendantes du framerate et testables en mode `--headless`.
+
+---
+
+## 2. Diagnostic initial (pré-Phase 1)
+
+L'audit complet du projet existant a mis en évidence :
+1. **`SimulationEngine` monolithique (2 454 lignes)** cumulant économie, production, stocks, logistique, construction, recherche, population, monuments et exploration.
+2. **Goulots d'étranglement algorithmiques identifiés** :
+   - Tri `sort_custom` de tous les bâtiments à chaque tick (20 Hz).
+   - Recherche de destination logistique en $O(B^2)$ par tick avec appels répétés à `RoadNetwork.find_path`.
+   - `_update_building_statuses()` exécuté à 20 Hz sur tous les bâtiments, appelant `_has_any_reachable_consumer` ($O(B^2)$) et `grid.get_connected_deposit_cells` (BFS par tuile) à chaque tick.
+   - Comptages d'ouvriers (`_count_workers_for_home`, `_count_workers_heading_to`, `_count_builders_for_site`) en $O(W)$ à l'intérieur de boucles sur $B$ bâtiments → $O(B \cdot W)$.
+   - `get_global_stock()` et `get_total_population()` parcourant l'intégralité de `buildings` à chaque appel.
+   - `RoadNetwork._compute_weighted_path()` utilisant une liste non triée ($O(V^2)$) sans heuristique A* ni détection de composantes connexes.
+   - `WorldRenderer` parcourant tous les dictionnaires `grid.deposits` et `grid.roads` du monde entier (224×160) à chaque frame.
+3. **Suite de tests désynchronisée** : `tests/run_tests.gd` reposait encore sur l'ancienne carte fixe 70×42 alors que `WorldGenerator` génère désormais une carte procédurale de 224×160 tuiles.
+
+---
+
+## 3. Architecture cible modulaire (orientée données)
+
+```text
+scripts/
+├── data/                         # Ressources immuables (.tres)
+│   ├── item_data.gd
+│   ├── recipe_data.gd            # (Phase 4) Recettes multi-sorties / alternatives
+│   ├── building_data.gd
+│   ├── tech_data.gd
+│   ├── game_balance.gd
+│   ├── world_gen_config.gd
+│   └── data_registry.gd
+├── core/
+│   ├── world_grid.gd             # Grille éparse + index par chunk (dépôts, routes, bâtiments)
+│   ├── world_generator.gd        # Génération procédurale par chunks déterministe
+│   ├── sector_manager.gd         # Brouillard de guerre (bitmap RLE) et secteurs
+│   ├── road_network.gd           # A* avec tas binaire + composantes connexes + cache borné
+│   ├── building_instance.gd      # État d'instance d'un bâtiment + config logistique
+│   ├── worker_agent.gd           # Agent de transport / construction
+│   ├── save_manager.gd           # Sérialisation JSON versionnée et migrations
+│   ├── simulation_engine.gd      # Façade orchestratrice & boucle fixe (20 Hz)
+│   └── systems/                  # Sous-systèmes spécialisés (Phase 1+)
+│       ├── simulation_index.gd   # Index temps-réel O(1) (stocks, pop, ouvriers, consommateurs, chunks)
+│       ├── logistics_system.gd   # Attribution des missions, routes configurables, anti-boucles
+│       ├── production_system.gd  # Production, recettes, coproduits, cache de gisements
+│       ├── construction_system.gd# Financement des chantiers & dispatch des bâtisseurs
+│       ├── research_system.gd    # Arbre technologique, cache de bonus, recherche auto
+│       ├── statistics_tracker.gd # (Phase 3) Historiques & métriques par ressource/bâtiment
+│       └── diagnostics_analyzer.gd # (Phase 3) Détection automatique des goulots
+├── view/
+│   ├── asset_library.gd
+│   ├── camera_controller.gd
+│   └── world_renderer.gd         # Rendu 2D cullé par chunks + calques d'information
+└── ui/
+    ├── hud_controller.gd
+    ├── tech_tree_panel.gd
+    ├── minimap.gd
+    └── ...                       # Panneaux statistiques, logistique, plans
+```
+
+---
+
+## 4. Responsabilités clés et garanties de performance
+
+### 4.1 `SimulationIndex` (`scripts/core/systems/simulation_index.gd`)
+Maintient de façon incrémentale (mise à jour sur mutation, invalidation paresseuse) :
+- `warehouse_stock_by_item: Dictionary` et `output_stock_by_item: Dictionary` → `get_global_stock()` en $O(1)$.
+- `housing_population: int` et `total_worker_demand: int` → `get_total_population()` en $O(1)$.
+- `workers_by_home: Dictionary` (`building_id -> int`), `workers_heading_to: Dictionary` (`building_id -> int`), `builders_by_site: Dictionary` (`site_id -> int`) → comptages en $O(1)$.
+- `consumers_by_item: Dictionary` (`item_id -> Array[int]`) et `storage_building_ids: Array[int]` → recherche de destination restreinte aux seuls bâtiments acceptant la ressource au lieu de tous les bâtiments.
+- `priority_ordered_building_ids: Array[int]` → trié uniquement lorsqu'un bâtiment est ajouté, supprimé ou change de priorité (au lieu de 20 fois par seconde).
+- `extractor_deposit_cache: Dictionary` (`building_id -> bool`) → invalidé uniquement lors de la déplétion d'une tuile ou placement/retrait.
+
+### 4.2 `RoadNetwork` (`scripts/core/road_network.gd`)
+- **Composantes connexes** (`_road_components: Dictionary` `Vector2i -> int`, `_building_components: Dictionary` `int -> Array[int]`) calculées à la demande / après invalidation : deux bâtiments sans composante routière commune sont rejetés en **$O(1)$** sans lancer de recherche de chemin.
+- **A* avec tas binaire min-heap** : complexité $O((V + E) \log V)$ avec heuristique admissible `Manhattan * COST_ROYAL`.
+- **Cache de chemins borné** (éviction contrôlée au-delà d'un seuil pour éviter une croissance mémoire infinie sur 5 000 bâtiments).
+
+### 4.3 `WorldGrid` — Index spatial par chunks
+- Indexation des `deposits`, `roads`, `decor` et `buildings` par chunk (`Vector2i = cell / 16`) pour que `WorldRenderer` n'itère que sur les chunks visibles par la caméra (en $O(\text{visible})$ au lieu de $O(\text{monde})$).
+
+### 4.4 Cadencement de la simulation
+- Simulation découplée du framerate (`SIM_TICK_DT = 0.05` s, soit 20 Hz).
+- Les bâtiments éloignés hors-écran continuent de produire et de recevoir des livraisons exactement comme ceux à l'écran.
+- `_update_building_statuses()` est exécuté à fréquence réduite (ex. 4 Hz ou sur événement) au lieu de 20 Hz, car les drapeaux de statut servent au diagnostic/UI et non à la physique des ticks.
+
+---
+
+## 5. Résultats des benchmarks de montée en charge
+
+*(Mis à jour après exécution de `tests/bench_scale.gd` en Phase 1)*
+
+| Scénario | Bâtiments | Ouvriers actifs | Temps moyen / tick (1x) | Temps / frame simulé (3x) | Statut |
+|---|---:|---:|---:|---:|---|
+| Village | 20 | ~20 | *À mesurer* | *À mesurer* | En attente |
+| Bourg | 100 | ~100 | *À mesurer* | *À mesurer* | En attente |
+| Cité industrielle | 500 | ~500 | *À mesurer* | *À mesurer* | En attente |
+| Métropole | 1 000 | ~1 000 | *À mesurer* | *À mesurer* | En attente |
+| Stress test impérial | 5 000 | ~5 000 | *À mesurer* | *À mesurer* | En attente |

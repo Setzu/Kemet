@@ -1,0 +1,66 @@
+# KEMET — Feuille de Route (`ROADMAP.md`)
+
+## Vue d'ensemble et graphe de dépendances
+
+```text
+[Socle & Docs + Réparation Tests]
+        │
+        ▼
+[Phase 1 : Consolidation Technique & Performances]
+        │
+        ├──────────────────────────────┐
+        ▼                              ▼
+[Phase 2 : Logistique Configurable]  [Phase 3 : Statistiques & Diagnostics]
+        │                              │
+        └──────────────┬───────────────┘
+                       ▼
+        [Phase 4 : Expansion Chaînes Industrielles]
+                       │
+                       ▼
+        [Phase 5 : Refonte Progression Technologique]
+                       │
+        ┌──────────────┼──────────────────────┐
+        ▼              ▼                      ▼
+[Phase 6 : Nil]  [Phase 7 : Irrigation]  [Phase 8 : Plans & Auto-Construction]
+        │              │                      │
+        └──────────────┼──────────────────────┘
+                       ▼
+        [Phase 9 : Exploration & Districts]
+                       │
+                       ▼
+        [Phase 10 : Population & Travail]
+                       │
+                       ▼
+        [Phase 11 : Monuments & Endgame]
+                       │
+                       ▼
+        [Phase 12 : Rejouabilité & Personnalisation]
+                       │
+                       ▼
+        [Phase 13 : Direction Artistique & Audio]
+                       │
+                       ▼
+        [Phase 14 : Équilibrage & Validation Globale]
+```
+
+---
+
+## État d'avancement des phases
+
+| Phase | Intitulé | Dépendances | Statut | Notes |
+|---|---|---|---|---|
+| 0 | Analyse, Documentation & Réparation des tests | — | **Terminée** | 5 documents créés + suite de 30 tests 100 % verte sur le monde procédural 224×160 |
+| 1 | Consolidation technique & performances | Phase 0 | **En cours** | Index O(1), A* binaire + composantes connexes, sous-systèmes modulaires, rendu cullé par chunks, benchmarks 20→5000 |
+| 2 | Logistique configurable | Phase 1 | Planifiée | Entrepôts configurables, préférences par bâtiment, routes logistiques dédiées, anti-boucles, persistance v6 |
+| 3 | Statistiques & diagnostics industriels | Phase 1, 2 | Planifiée | Historiques 1m/5m/15m, stats par bâtiment, détecteur de goulots cliquable, calques de visualisation |
+| 4 | Expansion des chaînes industrielles | Phase 1, 2 | Planifiée | Recettes alternatives, coproduits, filières Construction, Bois, Textile, Métallurgie, Alimentation, Savoir |
+| 5 | Refonte de la progression technologique | Phase 4 | Planifiée | 4 Ères, 8 branches, arbre vertical enrichi, validation sans cycle |
+| 6 | Transport fluvial et navigation sur le Nil | Phase 2, 4, 5 | Planifiée | Ports, chantiers navals, bateaux, lignes fluviales, chaînes multimodales |
+| 7 | Agriculture, irrigation et crues du Nil | Phase 4, 5 | Planifiée | Fertilité des sols, canaux/bassins/chadoufs, cycle saisonnier des crues |
+| 8 | Construction automatisée et plans | Phase 2, 5 | Planifiée | Blueprints, rotation, bibliothèque persistante, bureaux de construction, actions de masse |
+| 9 | Exploration et économie territoriale | Phase 6, 7 | Planifiée | Régions naturelles, avant-postes, districts, ânes/caravanes/relais, découvertes |
+| 10 | Population et organisation du travail | Phase 4, 9 | Planifiée | Logements avancés, spécialisations automatiques, priorités de main-d'œuvre |
+| 11 | Monuments et endgame | Phase 4, 5, 10 | Planifiée | Nouveaux monuments par étapes visibles, mode continu, records et objectifs |
+| 12 | Rejouabilité et personnalisation | Phase 7, 9 | Planifiée | Paramètres de génération du monde, préréglages, mode bac à sable |
+| 13 | Direction artistique, interface et audio | Continue | Planifiée | Assets cohérents 2D zénithale, UI lapis/ivoire/or, identité sonore |
+| 14 | Équilibrage et validation globale | Toutes | Planifiée | Simulateur économique automatisé, validation de seeds, non-régression |
