@@ -89,6 +89,7 @@ var _top_progress_bar: ProgressBar
 var _global_stock_clip: Control
 var _global_stock_hbox: HBoxContainer
 var _resources_toggle_btn: Button
+var _prosperity_btn: Button
 var _pop_btn: Button
 var _pop_cache: Vector2i = Vector2i(-1, -1)
 var _ration_buff_panel: PanelContainer
@@ -719,7 +720,7 @@ func refresh_economy_and_locks() -> void:
 			pinned_ids = [&"brick", &"cut_stone", &"papyrus_scroll", &"ration", &"copper_ingot", &"bronze_ingot", &"gold_bar"]
 
 		var view_w := _root_control.size.x if (_root_control != null and _root_control.size.x > 100.0) else 1280.0
-		var reserved_w := 610.0
+		var reserved_w := 680.0
 		if _ration_buff_panel != null and _ration_buff_panel.visible:
 			reserved_w += 155.0
 		var avail_w := maxf(84.0, view_w - reserved_w)
@@ -769,7 +770,17 @@ func refresh_economy_and_locks() -> void:
 			var hidden_pins := maxi(0, pinned_ids.size() - shown_count)
 			_resources_toggle_btn.text = "Ressources (+%d)" % hidden_pins if hidden_pins > 0 else "Ressources"
 
-	# Live Population counter pill.
+	# Live Prosperity & Population counter pills.
+	if _prosperity_btn != null and _simulation.prosperity != null:
+		var ps := _simulation.prosperity.get_snapshot()
+		var p_score := int(round(float(ps["score"])))
+		var p_threat := int(round(float(ps["threat_level"])))
+		_prosperity_btn.text = "✦ %d" % p_score
+		_prosperity_btn.tooltip_text = "%s — Prospérité : %d | Menace extérieure : %d %%\n%s\nCliquez pour voir le détail." % [
+			str(ps["stage_name_fr"]), p_score, p_threat, str(ps["threat_desc_fr"])
+		]
+		var p_col := KemetTheme.GOLD_BRIGHT if p_threat < 25 else (Color(0.98, 0.72, 0.36) if p_threat < 60 else Color(0.96, 0.45, 0.36))
+		_prosperity_btn.add_theme_color_override("font_color", p_col)
 	refresh_population_pill()
 
 	# Ration buff indicator pill.
@@ -1610,6 +1621,20 @@ func _build_ui() -> void:
 	_ration_buff_label.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
 	_ration_buff_label.add_theme_font_size_override("font_size", 11)
 	_ration_buff_panel.add_child(_ration_buff_label)
+
+	_prosperity_btn = Button.new()
+	_prosperity_btn.text = "✦ 0"
+	_prosperity_btn.tooltip_text = "Prospérité du royaume et niveau de menace extérieure"
+	_prosperity_btn.focus_mode = Control.FOCUS_NONE
+	_prosperity_btn.add_theme_font_size_override("font_size", 12)
+	_prosperity_btn.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	KemetTheme.bind_button_feel(_prosperity_btn)
+	_prosperity_btn.pressed.connect(func() -> void:
+		set_economy_open(true)
+		if _economy_panel != null and _economy_panel.has_method("set_active_tab"):
+			_economy_panel.set_active_tab(3)
+	)
+	top_hbox.add_child(_prosperity_btn)
 
 	_pop_btn = Button.new()
 	_pop_btn.text = "Ouvriers 0/10"

@@ -65,7 +65,7 @@
 | Phase | Intitulé | Dépendances | Statut | Notes |
 |---|---|---|---|---|
 | 1 | Refonte du système de recherche | Socle S5 | **Terminée** | 4 packs scientifiques (Ères I–IV) + 3 ateliers dédiés, Maisons de Vie laboratoires (12 & 24 packs/min) en parallèle, file d'attente complète avec prérequis auto + pause/reprise + UI, Save v8, 41/41 tests verts |
-| 2 | Prospérité et attractivité du royaume | Phase 1 | Planifiée | Indice progressif de prospérité (pop, prod, monuments, commerce) & niveau de menace associé + UI |
+| 2 | Prospérité et attractivité du royaume | Phase 1 | **Terminée** | `ProsperitySystem` (7 facteurs lissés, 5 stades, menace extérieure 0–100 %, support `peaceful_mode`), pastille HUD + onglet *Prospérité & Menace* dans le Dashboard, Save v8, 42/42 tests verts |
 | 3 | Bandits, industrie militaire et défense automatisée | Phase 2 | Planifiée | Camps de bandits procéduraux, postes de garde/tours/casernes/patrouilles, chaînes d'armes/boucliers, overlay défensif |
 | 4 | Exploration physique et découvertes (POI) | Socle S5, Phase 3 | Planifiée | Ruines, tombeaux, oasis, vestiges nécessitant outils/techs, récompenses persistantes |
 | 5 | Commandes royales et objectifs secondaires | Phase 1, 2 | Planifiée | Contrats facultatifs évolutifs, bâtiment de réception physique, interface de suivi |

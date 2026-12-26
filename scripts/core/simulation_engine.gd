@@ -24,6 +24,7 @@ const LogisticsRouteScript := preload("res://scripts/core/systems/logistics_rout
 const StatisticsTrackerScript := preload("res://scripts/core/systems/statistics_tracker.gd")
 const DiagnosticsAnalyzerScript := preload("res://scripts/core/systems/diagnostics_analyzer.gd")
 const TerrainPathfinderScript := preload("res://scripts/core/systems/terrain_pathfinder.gd")
+const ProsperitySystemScript := preload("res://scripts/core/systems/prosperity_system.gd")
 
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
@@ -45,6 +46,7 @@ var grid: WorldGrid
 var road_network: RoadNetwork
 var sim_index: SimulationIndexScript = SimulationIndexScript.new()
 var stats: StatisticsTrackerScript = StatisticsTrackerScript.new()
+var prosperity: ProsperitySystemScript = ProsperitySystemScript.new()
 var buildings: Dictionary = {} # int -> BuildingInstance
 var workers: Dictionary = {} # int -> WorkerAgent
 var logistics_routes: Dictionary = {} # int -> LogisticsRoute
@@ -111,6 +113,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 	_next_worker_id = 1
 	sim_index.invalidate_all()
 	stats.reset()
+	prosperity.reset()
 	_status_dirty = true
 	persisted_monument_delivered.clear()
 	persisted_monument_tier = 0
@@ -149,6 +152,7 @@ func setup_starting_map(seed_override: int = 0) -> void:
 
 	_mark_network_dirty()
 	_refresh_road_network()
+	prosperity.recompute(self, true)
 	_emit_monument_snapshot()
 	economy_changed.emit()
 	map_changed.emit()
@@ -2358,6 +2362,7 @@ func _run_simulation_tick(step_dt: float) -> void:
 			_try_dispatch_workers(b)
 
 	stats.tick(step_dt, self)
+	prosperity.tick(step_dt, self)
 
 	if _status_dirty or (tick_count % STATUS_UPDATE_INTERVAL_TICKS) == 0:
 		_status_dirty = false
@@ -3641,9 +3646,11 @@ func _find_nearest_waypoint_index(pos: Vector2, waypoints: Array[Vector2]) -> in
 func notify_state_reloaded() -> void:
 	sim_index.invalidate_all()
 	stats.reset()
+	prosperity.recompute(self, false)
 	_status_dirty = true
 	_mark_network_dirty()
 	_refresh_road_network()
+	prosperity.recompute(self, true)
 	_emit_monument_snapshot()
 	economy_changed.emit()
 	map_changed.emit()

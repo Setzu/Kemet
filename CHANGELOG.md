@@ -2,6 +2,14 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.8.1] — Phase 2 (Boucle de Gameplay) : Prospérité et Attractivité du Royaume
+- **Module `ProsperitySystem`** (`scripts/core/systems/prosperity_system.gd`) :
+  - Calcul lissé (anti-pics exploitables) de la prospérité du royaume à partir de **7 facteurs réels** : population, infrastructures & niveaux, volume de production/min, richesses précieuses (plafonnées), monuments achevés, territoire exploré et activité commerciale (hook Phase 8).
+  - **5 stades progressifs** (*Petit village*, *Colonie prospère*, *Centre industriel*, *Grande cité*, *Capitale impériale*) et calcul de la **menace / attractivité extérieure (0–100 %)** à la manière de la pollution de Factorio, avec support natif du `peaceful_mode` (0 % menace tout en conservant la prospérité).
+- **Interface & persistance** (`hud_controller.gd`, `industrial_dashboard_panel.gd`, `save_manager.gd`) :
+  - Pastille cliquable `✦ Prospérité` dans la barre supérieure (intégrée au calcul de largeur disponible en 720p/1080p/1440p) + nouvel onglet **« Prospérité & Menace »** dans le Tableau de bord industriel détaillant les 7 facteurs.
+  - Persistance dans `SaveManager` v8 et test automatisé `test_phase2_prosperity_smoothing_tiers_and_ui` (**42/42 tests verts**).
+
 ## [0.8.0] — Phase 1 (Boucle de Gameplay) : Packs Scientifiques, Maisons de Vie Laboratoires & File d'Attente
 - **4 ressources scientifiques progressives** (`industrial_expansion.gd`, `data_registry.gd`, `tech_expansion.gd`) :
   - Ère I : **Tablette de savoir** (`science_tablet`, *Atelier de tablettes* : `1 Argile + 1 Rouleau de papyrus`, débloqué dès le début).

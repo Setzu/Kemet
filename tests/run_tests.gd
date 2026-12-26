@@ -209,6 +209,7 @@ func _run_all_tests() -> void:
 	await test_logistics_consistency_upgrades_research_and_reserves()
 	await test_new_game_maison_de_vie_catalog_to_first_research()
 	await test_phase1_science_packs_labs_and_research_queue()
+	await test_phase2_prosperity_smoothing_tiers_and_ui()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -1830,6 +1831,58 @@ func test_phase1_science_packs_labs_and_research_queue() -> void:
 	# Remove from queue cleans up dependents cleanly
 	_assert(sim.remove_from_research_queue(DataRegistry.TECH_COPPER_PROSPECTING), "Removing queued tech must succeed")
 	_assert(not sim.research_queue.has(DataRegistry.TECH_COPPER_TOOLS), "Removing prerequisite from queue must also prune dependent queued tech")
+
+
+func test_phase2_prosperity_smoothing_tiers_and_ui() -> void:
+	var sim := _new_sim(1337)
+	var snap0 := sim.prosperity.get_snapshot()
+	_assert(int(snap0["stage"]) == 0, "New game must start at Stage 0 (Petit village)")
+	_assert(float(snap0["threat_level"]) == 0.0, "Small village must have 0% external threat")
+
+	# Add substantial industrial growth (buildings + precious wealth + monument tiers)
+	var base := sim.world_gen.spawn_cell + Vector2i(8, -2)
+	_prepare_pad(sim, base, Vector2i(16, 12))
+	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
+	wh.add_input(DataRegistry.ITEM_GOLD_BAR, 100)
+	wh.add_input(DataRegistry.ITEM_BRONZE_INGOT, 100)
+	for i in range(6):
+		sim.place_building(DataRegistry.BUILDING_HOUSE_OF_LIFE, base + Vector2i(3 + (i % 3) * 3, (i / 3) * 3), false, false, true)
+	sim.persisted_monument_tier = 3
+
+	# Smoothing check: 1 tick of recompute must move smoothly toward target without instant jump!
+	var before_score := sim.prosperity.prosperity_score
+	sim.prosperity.recompute(sim, false)
+	var after_one := sim.prosperity.prosperity_score
+	_assert(after_one > before_score and after_one < sim.prosperity.raw_target_score, "Prosperity must smooth gradually without exploitable instant spikes")
+
+	# Instant recompute reaches higher stage & threat > 0%
+	sim.prosperity.recompute(sim, true)
+	var snap_high := sim.prosperity.get_snapshot()
+	_assert(int(snap_high["stage"]) >= 2, "Developed kingdom must reach at least Stage 2 (Centre industriel), got %d" % int(snap_high["stage"]))
+	_assert(float(snap_high["threat_level"]) > 15.0, "Developed kingdom in standard mode must generate external threat/attractiveness")
+
+	# Peaceful mode keeps prosperity & stage intact while suppressing threat to 0%!
+	sim.prosperity.peaceful_mode = true
+	sim.prosperity.recompute(sim, true)
+	_assert(float(sim.prosperity.threat_level) == 0.0 and sim.prosperity.prosperity_score > 300.0, "Peaceful mode must suppress threat to 0% while keeping full prosperity")
+
+	# Save/Load round-trip preserves prosperity & peaceful_mode
+	var saved := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with prosperity must reload cleanly")
+	_assert(rel.prosperity.peaceful_mode and is_equal_approx(rel.prosperity.prosperity_score, sim.prosperity.prosperity_score), "Save/Load must preserve prosperity score and peaceful_mode")
+
+	# Verify HUD badge & Dashboard Prosperity tab!
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main_node: Main = packed.instantiate()
+	root.add_child(main_node)
+	await process_frame
+	_assert(main_node.hud._prosperity_btn != null and main_node.hud._prosperity_btn.visible, "Top bar must display Prosperity badge")
+	main_node.hud.set_economy_open(true)
+	main_node.hud._economy_panel.set_active_tab(3)
+	await process_frame
+	_assert(main_node.hud._economy_panel._prosp_factors_vbox.get_child_count() == 7, "Prosperity Dashboard tab must display all 7 contributing factors")
+	main_node.queue_free()
 
 
 func test_terrain_clutter_and_clearing() -> void:

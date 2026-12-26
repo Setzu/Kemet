@@ -49,6 +49,12 @@ var _overlay_buttons: Dictionary = {}
 var _active_overlay: int = WorldRenderer.InfoOverlay.NONE
 var _routes_list_vbox: VBoxContainer
 
+# Tab 3: Prosperity & Threat
+var _prosp_stage_lbl: Label
+var _prosp_bar: ProgressBar
+var _prosp_threat_lbl: Label
+var _prosp_factors_vbox: VBoxContainer
+
 
 func _init() -> void:
 	theme_type_variation = &"LapisModal"
@@ -100,7 +106,7 @@ func _build_ui() -> void:
 	tabs_hb.add_theme_constant_override("separation", 6)
 	root_vb.add_child(tabs_hb)
 
-	var tab_names := ["Graphiques & Débits", "Diagnostics", "Calques & Routes"]
+	var tab_names := ["Graphiques & Débits", "Diagnostics", "Calques & Routes", "Prospérité & Menace"]
 	for i in range(tab_names.size()):
 		var btn := Button.new()
 		btn.text = tab_names[i]
@@ -119,7 +125,12 @@ func _build_ui() -> void:
 	_build_tab_charts(root_vb)
 	_build_tab_diagnostics(root_vb)
 	_build_tab_overlays(root_vb)
+	_build_tab_prosperity(root_vb)
 	_set_tab(0)
+
+
+func set_active_tab(idx: int) -> void:
+	_set_tab(idx)
 
 
 func _set_tab(idx: int) -> void:
@@ -296,8 +307,92 @@ func refresh() -> void:
 		_refresh_prod_table()
 	elif _active_tab == 1:
 		_refresh_diagnostics()
-	else:
+	elif _active_tab == 2:
 		_refresh_routes_list()
+	elif _active_tab == 3:
+		_refresh_prosperity()
+
+
+func _build_tab_prosperity(parent: VBoxContainer) -> void:
+	var vb := VBoxContainer.new()
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8)
+	parent.add_child(vb)
+	_tab_containers.append(vb)
+
+	_prosp_stage_lbl = Label.new()
+	_prosp_stage_lbl.text = "Petit village — Prospérité : 0"
+	_prosp_stage_lbl.add_theme_font_override("font", KemetTheme.get_title_font())
+	_prosp_stage_lbl.add_theme_font_size_override("font_size", 15)
+	_prosp_stage_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	vb.add_child(_prosp_stage_lbl)
+
+	_prosp_bar = ProgressBar.new()
+	_prosp_bar.custom_minimum_size = Vector2(0, 12)
+	_prosp_bar.show_percentage = false
+	_prosp_bar.max_value = 100.0
+	vb.add_child(_prosp_bar)
+
+	_prosp_threat_lbl = Label.new()
+	_prosp_threat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prosp_threat_lbl.add_theme_font_size_override("font_size", 12)
+	_prosp_threat_lbl.add_theme_color_override("font_color", Color(0.55, 0.90, 0.65))
+	vb.add_child(_prosp_threat_lbl)
+
+	vb.add_child(KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM))
+
+	var f_hdr := Label.new()
+	f_hdr.text = "Facteurs de prospérité du royaume"
+	f_hdr.add_theme_font_size_override("font_size", 12)
+	f_hdr.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
+	vb.add_child(f_hdr)
+
+	_prosp_factors_vbox = VBoxContainer.new()
+	_prosp_factors_vbox.add_theme_constant_override("separation", 4)
+	vb.add_child(_prosp_factors_vbox)
+
+
+func _refresh_prosperity() -> void:
+	if _simulation == null or _simulation.prosperity == null or _prosp_stage_lbl == null:
+		return
+	var snap := _simulation.prosperity.get_snapshot()
+	var score := float(snap["score"])
+	var next_t := maxf(1.0, float(snap["next_threshold"]))
+	var stage_nm := str(snap["stage_name_fr"])
+	var threat := float(snap["threat_level"])
+	_prosp_stage_lbl.text = "✦ %s — Prospérité : %d (prochain palier : %d)" % [stage_nm, int(round(score)), int(round(next_t))]
+	_prosp_bar.value = clampf((score / next_t) * 100.0, 0.0, 100.0)
+	_prosp_threat_lbl.text = "Attractivité / Menace extérieure : %d %% — %s" % [int(round(threat)), str(snap["threat_desc_fr"])]
+	var t_col := Color(0.45, 0.90, 0.60) if threat < 15.0 else (KemetTheme.GOLD_BRIGHT if threat < 50.0 else Color(0.96, 0.45, 0.36))
+	_prosp_threat_lbl.add_theme_color_override("font_color", t_col)
+
+	for ch in _prosp_factors_vbox.get_children():
+		ch.queue_free()
+	var labels: Dictionary = {
+		"population": "Population",
+		"infrastructure": "Infrastructures & niveaux",
+		"production": "Volume de production / min",
+		"precious_wealth": "Richesses précieuses",
+		"monuments": "Monuments achevés",
+		"territory": "Territoire exploré",
+		"trade": "Activité commerciale",
+	}
+	var facs: Dictionary = snap["factors"]
+	for k in ["population", "infrastructure", "production", "precious_wealth", "monuments", "territory", "trade"]:
+		var val := float(facs.get(k, 0.0))
+		var row := HBoxContainer.new()
+		var n_lbl := Label.new()
+		n_lbl.text = "• %s" % str(labels[k])
+		n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		n_lbl.add_theme_font_size_override("font_size", 11)
+		n_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
+		row.add_child(n_lbl)
+		var v_lbl := Label.new()
+		v_lbl.text = "+%d pts" % int(round(val))
+		v_lbl.add_theme_font_size_override("font_size", 11)
+		v_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT if val > 0.5 else KemetTheme.TEXT_ON_LAPIS_MUTED)
+		row.add_child(v_lbl)
+		_prosp_factors_vbox.add_child(row)
 
 
 func _refresh_chart() -> void:

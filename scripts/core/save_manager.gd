@@ -237,6 +237,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"next_route_id": sim._next_route_id,
 		"salvage_piles": salvage_list,
 		"next_salvage_id": sim._next_salvage_id,
+		"prosperity": sim.prosperity.to_dict(),
 	}
 
 
@@ -512,6 +513,11 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			var mon := sim.get_monument_building()
 			var drop_c := mon.origin if mon != null else (sim.world_gen.spawn_cell if sim.world_gen != null else Vector2i.ZERO)
 			sim.spawn_salvage_pile(drop_c, legacy_leftover)
+
+	if data.has("prosperity") and typeof(data["prosperity"]) == TYPE_DICTIONARY:
+		sim.prosperity.from_dict(data["prosperity"] as Dictionary)
+	else:
+		sim.prosperity.reset()
 
 	# Sync physical research building demands with active_research_id
 	sim._sync_research_buildings()
