@@ -2,6 +2,12 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.1] — Déplacement des structures construites (hors monuments principaux)
+- **Simulation (`SimulationEngine`)** : ajout de `can_relocate_building_start()`, `can_relocate_building()` et `relocate_building()` permettant de repositionner gratuitement n'importe quel bâtiment achevé (y compris par décalage d'une seule case recouvrant son ancienne empreinte) en conservant intact son `id`, ses stocks internes, sa recette, ses priorités, ses routes logistiques/fluviales et ses contrats commerciaux, avec rappel propre des ouvriers en transit (zéro perte ni duplication).
+- **Restrictions cohérentes** : interdit pour tous les monuments (`Category.MONUMENT` : Mastaba, Pyramides, Grand Temple, Palais, Obélisque monumental), les chantiers en cours de construction et les bâtiments en cours d'amélioration ; respecte strictement les règles de terrain, gisements, eau et brouillard.
+- **Interface & contrôles (`HudController`, `Main`)** : ajout du bouton **« ⇄ Déplacer »** dans l'inspecteur, du raccourci **`M`** sur une structure sélectionnée, de l'aperçu fantôme avec validation en direct, et annulation propre par clic droit / `Échap`.
+- **Tests (`tests/run_tests.gd`)** : ajout de `test_building_relocation_preserves_state_and_blocks_monuments` (**53/53 tests verts**).
+
 ## [0.9.0] — Phases 12 à 15 (Boucle de Gameplay) : Notifications Hiérarchisées, Équilibrage, Benchmarks & Validation Globale
 - **Phase 12 — Centre de notifications hiérarchisées (`NotificationManager`)** (`scripts/core/systems/notification_manager.gd`) :
   - Hiérarchisation par gravité (`CRITICAL` > `WARNING` > `INFO`), regroupement automatique des alertes répétitives par `group_key` (anti-spam avec compteur), focus caméra direct (`world_pos`) et disparition automatique à la résolution (`resolve_group()`).

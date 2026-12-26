@@ -5,6 +5,7 @@ signal map_changed()
 signal building_placed(building: BuildingInstance)
 signal building_constructed(building: BuildingInstance)
 signal building_upgraded(building: BuildingInstance)
+signal building_relocated(building: BuildingInstance, old_center: Vector2)
 signal building_removed(building_id: int, world_center: Vector2)
 signal road_changed(cell: Vector2i, placed: bool)
 signal monument_progress_changed(snapshot: Dictionary)
@@ -2272,6 +2273,92 @@ func erase_at_cell(cell: Vector2i, refund: bool = true) -> bool:
 		return remove_building(b_id, refund)
 
 	return false
+
+
+func can_relocate_building_start(building_id: int) -> Dictionary:
+	if not buildings.has(building_id):
+		return {"ok": false, "reason_fr": "Bâtiment introuvable."}
+	var b: BuildingInstance = buildings[building_id]
+	if b.data.category == BuildingData.Category.MONUMENT:
+		return {"ok": false, "reason_fr": "Les monuments principaux ne peuvent pas être déplacés."}
+	if b.is_under_construction:
+		return {"ok": false, "reason_fr": "Impossible de déplacer un chantier en cours de construction."}
+	if b.is_upgrading:
+		return {"ok": false, "reason_fr": "Impossible de déplacer un bâtiment en cours d'amélioration."}
+	return {"ok": true, "reason_fr": ""}
+
+
+func can_relocate_building(building_id: int, new_origin: Vector2i) -> Dictionary:
+	var start_check := can_relocate_building_start(building_id)
+	if not bool(start_check["ok"]):
+		return start_check
+	var b: BuildingInstance = buildings[building_id]
+	if new_origin == b.origin:
+		return {"ok": false, "reason_fr": "Déjà à cet emplacement."}
+	# Temporarily vacate current cells so nudging a building by 1 tile works seamlessly!
+	grid.release_building(b.occupied_cells)
+	var existing_count := 0
+	var dep_name := registry.get_item_display_name(b.data.required_deposit_id) if b.data.required_deposit_id != &"" else ""
+	var grid_check := grid.can_place_building(b.data, new_origin, existing_count, dep_name)
+	grid.occupy_building(b.id, b.occupied_cells)
+	if not bool(grid_check["ok"]):
+		return grid_check
+	return {"ok": true, "reason_fr": ""}
+
+
+func relocate_building(building_id: int, new_origin: Vector2i) -> bool:
+	var check := can_relocate_building(building_id, new_origin)
+	if not bool(check["ok"]):
+		return false
+	var b: BuildingInstance = buildings[building_id]
+	var old_center := b.get_world_center()
+	var storage_mult := get_workshop_storage_multiplier()
+
+	# Safely recall workers in transit to/from this building with ZERO resource loss or duplication.
+	var to_remove: Array[int] = []
+	for w_id in workers:
+		var w: WorkerAgent = workers[w_id]
+		if w.is_builder():
+			if w.target_building_id == building_id or w.home_building_id == building_id:
+				to_remove.append(w_id)
+			continue
+		var carried_qty := maxi(1, w.carried_amount)
+		if w.home_building_id == building_id:
+			if w.is_carrying_to_target():
+				if buildings.has(w.target_building_id):
+					var target_b: BuildingInstance = buildings[w.target_building_id]
+					target_b.release_reservation(w.carried_resource_id, carried_qty)
+				b.refund_dispatched_item(w.carried_resource_id, carried_qty, storage_mult)
+			to_remove.append(w_id)
+		elif w.target_building_id == building_id:
+			if w.is_carrying_to_target():
+				b.release_reservation(w.carried_resource_id, carried_qty)
+				if buildings.has(w.home_building_id):
+					var home_b: BuildingInstance = buildings[w.home_building_id]
+					home_b.refund_dispatched_item(w.carried_resource_id, carried_qty, storage_mult)
+			to_remove.append(w_id)
+	for w_id in to_remove:
+		workers.erase(w_id)
+
+	grid.release_building(b.occupied_cells)
+	b.origin = new_origin
+	b.occupied_cells = b.data.get_occupied_cells(new_origin)
+	grid.occupy_building(b.id, b.occupied_cells)
+	b.pop_anim_timer = 0.28
+
+	sim_index.mark_buildings_changed()
+	sim_index.mark_consumers_changed()
+	sim_index.mark_workers_dirty()
+	sim_index.extractor_has_deposit.erase(b.id)
+	_dispatch_backoff.erase(b.id)
+	_status_dirty = true
+	_mark_network_dirty()
+	_refresh_road_network()
+
+	building_relocated.emit(b, old_center)
+	economy_changed.emit()
+	map_changed.emit()
+	return true
 
 
 func remove_building(building_id: int, refund: bool = true) -> bool:

@@ -223,6 +223,7 @@ func _run_all_tests() -> void:
 	await test_phase10_monumental_scale_endgame_and_multi_delivery()
 	await test_phase11_game_modes_peaceful_hard_and_save()
 	await test_phases12_to_15_long_run_notifications_and_benchmarks()
+	await test_building_relocation_preserves_state_and_blocks_monuments()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -2291,6 +2292,57 @@ func test_phases12_to_15_long_run_notifications_and_benchmarks() -> void:
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Full-stack 300-building save must reload cleanly")
 	_assert(rel.buildings.size() == bsim.buildings.size(), "Reloaded full-stack world must preserve exact building count")
+
+
+func test_building_relocation_preserves_state_and_blocks_monuments() -> void:
+	var sim := _new_sim(1337)
+	var mastaba := sim.get_monument_building()
+	_assert(mastaba != null, "Mastaba must exist")
+
+	# 1. Main monuments (Mastaba, Solar Temple, etc.) MUST NOT be relocatable
+	var mon_chk := sim.can_relocate_building(mastaba.id, mastaba.origin + Vector2i(4, 0))
+	_assert(not bool(mon_chk["ok"]), "Main Monument (Mastaba) must refuse relocation")
+
+	# 2. Player-built workshop CAN be relocated (including 1-tile overlapping nudge!) preserving stocks, priority & routes
+	var base := mastaba.origin + Vector2i(6, 0)
+	_prepare_pad(sim, base, Vector2i(14, 8))
+	var ws := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base, false, false, true)
+	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(6, 0), false, false, true)
+	_assert(ws != null and wh != null, "Workshop and Warehouse must place cleanly")
+	ws.add_input(DataRegistry.ITEM_CLAY, 7)
+	ws.add_output(DataRegistry.ITEM_BRICK, 5)
+	sim.set_building_priority(ws.id, BuildingInstance.Priority.HIGH)
+	var route_res := sim.create_logistics_route(ws.id, wh.id, [DataRegistry.ITEM_BRICK])
+	var route_obj: Variant = route_res.get("route", null)
+	var route_id := int(route_obj.id) if route_obj != null else -1
+	_assert(bool(route_res.get("ok", false)) and route_id > 0, "Logistics route from workshop must be created")
+
+	# Nudge workshop by 1 tile right (overlaps its own old footprint!)
+	var nudge_origin := base + Vector2i(1, 0)
+	_assert(sim.relocate_building(ws.id, nudge_origin), "Relocating workshop by 1 tile (overlapping own old cells) must succeed")
+	_assert(ws.origin == nudge_origin, "Workshop origin must update to new cell")
+	_assert(sim.grid.get_building_id_at(base) == -1 and sim.grid.get_building_id_at(nudge_origin) == ws.id, "Old cells must be vacated and new cells occupied")
+	_assert(ws.get_input_count(DataRegistry.ITEM_CLAY) == 7 and ws.get_output_count(DataRegistry.ITEM_BRICK) == 5, "Relocation must preserve internal input & output stocks")
+	_assert(ws.priority == BuildingInstance.Priority.HIGH and sim.logistics_routes.has(route_id), "Relocation must preserve priority and logistics routes")
+
+	# 3. Under-construction foundation MUST NOT be relocatable
+	var fnd := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base + Vector2i(0, 4), false, true)
+	_assert(fnd != null and fnd.is_under_construction, "Foundation should place")
+	_assert(not sim.relocate_building(fnd.id, base + Vector2i(3, 4)), "Under-construction foundation must refuse relocation")
+
+	# 4. Deposit rules must be enforced during relocation (clay extractor cannot move to bare sand)
+	sim.sector_manager.reveal_circle(base + Vector2i(10, 4), 4.0)
+	sim.grid.set_deposit(base + Vector2i(9, 4), DataRegistry.ITEM_CLAY, 200)
+	var ext := sim.place_building(DataRegistry.BUILDING_CLAY_EXTRACTOR, base + Vector2i(10, 4), false, false, true)
+	_assert(ext != null, "Clay extractor must place on clay deposit")
+	if ext != null:
+		_assert(not sim.relocate_building(ext.id, base + Vector2i(0, 2)), "Clay extractor must not relocate onto bare sand without clay")
+
+	# 5. Save/Load persists relocated building cleanly
+	var saved := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, saved), "Save after relocation must reload cleanly")
+	_assert(rel.buildings[ws.id].origin == nudge_origin and rel.buildings[ws.id].get_output_count(DataRegistry.ITEM_BRICK) == 5, "Reloaded world must preserve relocated coordinates and stocks")
 
 
 func test_terrain_clutter_and_clearing() -> void:

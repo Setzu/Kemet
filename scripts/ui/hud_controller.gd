@@ -18,6 +18,7 @@ signal building_cart_toggled(building_id: int, enabled: bool)
 signal building_pause_toggled(building_id: int, paused: bool)
 signal building_priority_changed(building_id: int, priority: int)
 signal building_duplicate_requested(building_id: int)
+signal building_relocate_requested(building_id: int)
 signal building_delete_requested(building_id: int)
 signal building_delete_confirmed(building_id: int)
 signal victory_continue_requested()
@@ -40,6 +41,7 @@ const TOOL_PAVED_ROAD: StringName = &"paved_road"
 const TOOL_ROYAL_ROAD: StringName = &"royal_road"
 const TOOL_CLEAR: StringName = &"clear"
 const TOOL_ERASE: StringName = &"erase"
+const TOOL_RELOCATE: StringName = &"relocate"
 
 const DOCK_CAT_ALL: StringName = &"all"
 const DOCK_CAT_ROADS: StringName = &"roads"
@@ -177,6 +179,7 @@ var _insp_upgrade_btn: Button
 var _insp_upgrade_cost_label: Label
 var _insp_quick_hbox: HBoxContainer
 var _insp_duplicate_btn: Button
+var _insp_relocate_btn: Button
 var _insp_delete_btn: Button
 
 var _icon_cache: Dictionary = {} # String -> ImageTexture
@@ -1535,6 +1538,10 @@ func update_inspection_panel(snapshot: Dictionary, registry: DataRegistry) -> vo
 		var is_mon := b_data.category == BuildingData.Category.MONUMENT
 		_insp_quick_hbox.visible = not is_mon
 		if not is_mon:
+			if _insp_relocate_btn != null:
+				var rel_check := _simulation.can_relocate_building_start(b.id) if _simulation != null else {"ok": false, "reason_fr": ""}
+				_insp_relocate_btn.disabled = not bool(rel_check["ok"])
+				_insp_relocate_btn.tooltip_text = "Déplacer ce bâtiment vers un nouvel emplacement en conservant ses stocks et routes (M)." if bool(rel_check["ok"]) else str(rel_check["reason_fr"])
 			var rec_dict := _simulation.get_building_dismantle_recovery(b) if _simulation != null else {}
 			var refund_str := _simulation.format_cost_fr(rec_dict) if _simulation != null else ""
 			_insp_delete_btn.tooltip_text = "Démanteler ce bâtiment (récupération physique au sol : %s)." % refund_str
@@ -2713,6 +2720,21 @@ func _build_inspector_panel(root: Control) -> void:
 	)
 	_insp_quick_hbox.add_child(_insp_duplicate_btn)
 
+	_insp_relocate_btn = Button.new()
+	_insp_relocate_btn.text = "⇄ Déplacer"
+	_insp_relocate_btn.tooltip_text = "Déplacer ce bâtiment vers un nouvel emplacement en conservant ses stocks et routes (M)."
+	_insp_relocate_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_insp_relocate_btn.focus_mode = Control.FOCUS_NONE
+	_insp_relocate_btn.add_theme_font_size_override("font_size", 11)
+	_insp_relocate_btn.add_theme_color_override("font_color", Color(0.98, 0.94, 0.82))
+	_insp_relocate_btn.add_theme_stylebox_override("normal", _style_normal)
+	_insp_relocate_btn.add_theme_stylebox_override("hover", _style_hover)
+	_insp_relocate_btn.pressed.connect(func() -> void:
+		if _inspected_building_id != -1:
+			building_relocate_requested.emit(_inspected_building_id)
+	)
+	_insp_quick_hbox.add_child(_insp_relocate_btn)
+
 	_insp_delete_btn = Button.new()
 	_insp_delete_btn.text = "Supprimer"
 	_insp_delete_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2787,6 +2809,7 @@ func _build_help_modal(root: Control) -> void:
 		"• Interactions personnage : Touche E (exclusivement) pour récolter un gisement/l'eau, ramasser des matériaux ou transférer avec un bâtiment proche.",
 		"• Clic droit : Annule l'outil actif, désélectionne le bâtiment inspecté ou déplace la caméra s'il est maintenu. Ne détruit jamais.",
 		"• Suppression : Uniquement via l'outil Supprimer (X, 0 ou Suppr) ou le bouton Supprimer de l'inspecteur.",
+		"• Déplacement : Sélectionnez une structure puis cliquez sur « ⇄ Déplacer » (ou touche M) pour la repositionner sans perdre ses stocks (hors monuments principaux).",
 		"• Construction : portée limitée autour du personnage en début de partie ; la recherche Planification débloque les fondations à distance.",
 		"• Caméra : Clic droit glissé (en mode Sélection), Clic molette glissé ou bouton de recentrage en bas à droite.",
 		"• Zoom : Molette de la souris (zoom centré sur votre curseur).",

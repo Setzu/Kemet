@@ -29,6 +29,7 @@ var _pending_reveal_deps: Array[StringName] = []
 var _reveal_toast_queued: bool = false
 var _active_tool: StringName = HudController.TOOL_SELECT
 var _selected_building_id: int = -1
+var _relocating_building_id: int = -1
 var _is_left_dragging: bool = false
 var _is_right_dragging: bool = false
 var _right_down_in_select: bool = false
@@ -87,6 +88,7 @@ func _ready() -> void:
 	hud.building_pause_toggled.connect(_on_building_pause_toggled)
 	hud.building_priority_changed.connect(_on_building_priority_changed)
 	hud.building_duplicate_requested.connect(_on_building_duplicate_requested)
+	hud.building_relocate_requested.connect(_on_building_relocate_requested)
 	hud.building_delete_requested.connect(_on_building_delete_requested)
 	hud.building_delete_confirmed.connect(_on_building_delete_confirmed)
 	hud.victory_continue_requested.connect(_on_victory_continue_requested)
@@ -418,6 +420,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			minimap.toggle_collapsed()
 			return
 		if ke.keycode == KEY_M:
+			if _selected_building_id != -1:
+				_on_building_relocate_requested(_selected_building_id)
+				return
 			var monument_data := simulation.registry.get_monument_data(simulation.active_monument_id)
 			if monument_data != null and simulation.get_monument_building() == null:
 				_set_tool(monument_data.id)
@@ -560,8 +565,28 @@ func select_building(building_id: int) -> void:
 
 func _on_tool_selected(tool_id: StringName) -> void:
 	_active_tool = tool_id
+	if tool_id != HudController.TOOL_RELOCATE:
+		_relocating_building_id = -1
 	if tool_id != HudController.TOOL_SELECT:
 		select_building(-1)
+	_update_hover_preview()
+
+
+func _on_building_relocate_requested(building_id: int) -> void:
+	if not simulation.buildings.has(building_id):
+		return
+	var check := simulation.can_relocate_building_start(building_id)
+	if not bool(check["ok"]):
+		hud.show_toast(str(check["reason_fr"]), 2.2)
+		UiAudio.play(&"denied")
+		return
+	var b: BuildingInstance = simulation.buildings[building_id]
+	_relocating_building_id = building_id
+	_active_tool = HudController.TOOL_RELOCATE
+	hud.set_selected_tool(HudController.TOOL_SELECT)
+	_active_tool = HudController.TOOL_RELOCATE
+	hud.show_toast("Choisissez le nouvel emplacement pour « %s » (Clic droit / Échap pour annuler)." % b.data.display_name, 2.8)
+	UiAudio.play(&"click")
 	_update_hover_preview()
 
 
@@ -949,6 +974,31 @@ func _apply_primary_tool_at(cell: Vector2i) -> void:
 	if _active_tool == HudController.TOOL_ERASE:
 		_request_erase_at_cell(cell, true)
 		return
+	if _active_tool == HudController.TOOL_RELOCATE:
+		if _relocating_building_id == -1 or not simulation.buildings.has(_relocating_building_id):
+			_set_tool(HudController.TOOL_SELECT)
+			return
+		var rb: BuildingInstance = simulation.buildings[_relocating_building_id]
+		if player.is_building_placement_overlapping_player(cell, rb.data):
+			hud.show_toast("Joueur dans la zone.", 1.8)
+			UiAudio.play(&"denied")
+			return
+		var moved_id := _relocating_building_id
+		var moved_name := rb.data.display_name
+		var rcheck := simulation.can_relocate_building(moved_id, cell)
+		if not bool(rcheck["ok"]):
+			hud.show_toast(str(rcheck["reason_fr"]), 2.0)
+			UiAudio.play(&"denied")
+			return
+		if simulation.relocate_building(moved_id, cell):
+			has_unsaved_changes = true
+			_sounds.play("build_place")
+			UiAudio.play(&"confirm")
+			_relocating_building_id = -1
+			_set_tool(HudController.TOOL_SELECT)
+			select_building(moved_id)
+			hud.show_toast("« %s » déplacé !" % moved_name, 2.0)
+		return
 
 	var building_data := simulation.registry.get_building(_active_tool)
 	if building_data != null and player.is_building_placement_overlapping_player(cell, building_data):
@@ -1037,6 +1087,23 @@ func _update_hover_preview() -> void:
 			var r_cost := simulation.registry.get_road_build_cost(simulation.grid.get_road_type(cell))
 			if not r_cost.is_empty():
 				world_renderer.preview_cost_fr = "Remboursement : +%s" % simulation.format_cost_fr(r_cost)
+		return
+
+	if _active_tool == HudController.TOOL_RELOCATE:
+		if _relocating_building_id == -1 or not simulation.buildings.has(_relocating_building_id):
+			world_renderer.preview_tool = &""
+			return
+		var rb: BuildingInstance = simulation.buildings[_relocating_building_id]
+		world_renderer.preview_tool = rb.data.id
+		if player.is_building_placement_overlapping_player(cell, rb.data):
+			world_renderer.preview_valid = false
+			world_renderer.preview_reason_fr = "Joueur dans la zone"
+			return
+		var rel_chk := simulation.can_relocate_building(_relocating_building_id, cell)
+		world_renderer.preview_valid = bool(rel_chk["ok"])
+		world_renderer.preview_reason_fr = str(rel_chk["reason_fr"])
+		if bool(rel_chk["ok"]):
+			world_renderer.preview_cost_fr = "Déplacement gratuit"
 		return
 
 	if _active_tool == HudController.TOOL_ROAD:
