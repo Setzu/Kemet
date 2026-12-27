@@ -1,6 +1,9 @@
 class_name WorldGrid
 extends RefCounted
 
+const TREE_GROWTH_SECONDS := 90.0
+var saplings: Dictionary[Vector2i, float] = {} # seconds remaining, not yet harvestable
+
 const TILE_SIZE: int = 64
 const SPATIAL_CHUNK_SIZE: int = 16
 
@@ -361,6 +364,8 @@ func can_place_road(cell: Vector2i, road_type: StringName = ROAD_DIRT) -> Dictio
 		return {"ok": false, "reason_fr": "Secteur voilé — explorez avec un Obélisque", "is_upgrade": false, "existing_road": &""}
 	if is_water(cell):
 		return {"ok": false, "reason_fr": "Impossible de tracer une route sur le Nil", "is_upgrade": false, "existing_road": &""}
+	if saplings.has(cell):
+		return {"ok": false, "reason_fr": "Jeune arbre en croissance", "is_upgrade": false, "existing_road": &""}
 	if get_deposit(cell) != &"":
 		return {"ok": false, "reason_fr": "Impossible de tracer une route sur un gisement", "is_upgrade": false, "existing_road": &""}
 	if has_building(cell):
@@ -407,6 +412,8 @@ func can_place_building(data: BuildingData, origin: Vector2i, existing_count: in
 		if has_decor(cell):
 			return {"ok": false, "reason_fr": "Obstacle (%s) — utilisez Défricher [C]" % get_decor_display_name_fr(get_decor_kind(cell))}
 
+		if saplings.has(cell):
+			return {"ok": false, "reason_fr": "Jeune arbre en croissance"}
 		var dep := get_deposit(cell)
 		if dep != &"":
 			return {"ok": false, "reason_fr": "Impossible de construire sur un gisement"}

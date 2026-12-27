@@ -17,23 +17,23 @@ enum BoatState {
 const BOAT_DEFS: Dictionary = {
 	&"skiff": {
 		"name_fr": "Barque de transport",
-		"capacity": 20,
-		"speed": 165.0,
-		"load_time": 1.8,
+		"capacity": 24,
+		"speed": 195.0,
+		"load_time": 1.3,
 		"cost": {&"planks": 10, &"rope": 4},
 	},
 	&"cargo_boat": {
 		"name_fr": "Bateau de marchandises",
-		"capacity": 45,
-		"speed": 140.0,
-		"load_time": 2.6,
+		"capacity": 55,
+		"speed": 170.0,
+		"load_time": 1.9,
 		"cost": {&"planks": 20, &"rope": 8, &"sails": 4},
 	},
 	&"barge": {
 		"name_fr": "Grande barge du Nil",
-		"capacity": 90,
-		"speed": 115.0,
-		"load_time": 3.5,
+		"capacity": 110,
+		"speed": 145.0,
+		"load_time": 2.5,
 		"cost": {&"beams": 16, &"planks": 24, &"rope": 12, &"sails": 8},
 	},
 }

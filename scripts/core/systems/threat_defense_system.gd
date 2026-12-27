@@ -158,7 +158,7 @@ func tick(step_dt: float, sim: SimulationEngine) -> void:
 	sync_camp_discovery(sim)
 
 	var threat := sim.prosperity.threat_level if sim.prosperity != null else 0.0
-	if threat <= 0.0:
+	if threat <= 0.0 or not sim.is_building_unlocked(&"guard_post"):
 		return
 
 	# Tick camp cooldowns scaled smoothly by threat level (never overwhelms small colonies!)
@@ -569,6 +569,19 @@ func _is_unit_position_blocked(sim: SimulationEngine, world_position: Vector2) -
 						var clamped := minf(inset, minf(br.size.x, br.size.y) * 0.35)
 						if _circle_hits_rect(world_position, UNIT_RADIUS, br.grow(-clamped)):
 							return true
+				continue
+			if sim.grid.get_deposit(c) != &"":
+				var dep_r := Rect2(sim.grid.cell_to_world_origin(c), Vector2.ONE * ts).grow(-8.0)
+				if _circle_hits_rect(world_position, UNIT_RADIUS, dep_r):
+					return true
+	if sim.exploration_pois != null:
+		for pid in sim.exploration_pois.pois:
+			var poi: Dictionary = sim.exploration_pois.pois[pid]
+			var wp: Vector2 = poi["world_pos"]
+			if absf(world_position.x - wp.x) > 50.0 or absf(world_position.y - wp.y) > 50.0:
+				continue
+			if _circle_hits_rect(world_position, UNIT_RADIUS, Rect2(wp - Vector2(36.0, 36.0), Vector2(72.0, 72.0))):
+				return true
 	return false
 
 

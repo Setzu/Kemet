@@ -527,7 +527,7 @@ func _build_shell() -> void:
 	_detail_panel = PanelContainer.new()
 	_detail_panel.custom_minimum_size = Vector2(276, 0)
 	_detail_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_detail_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.LAPIS_DEEP, KemetTheme.GOLD_BASE, 10, 2, 12, 10, 6, Vector2(0, 3)))
+	_detail_panel.add_theme_stylebox_override("panel", KemetTheme.hud_box("panel", 12, 10))
 	body_h.add_child(_detail_panel)
 
 	var d_outer := VBoxContainer.new()
@@ -1040,6 +1040,10 @@ func refresh() -> void:
 	_progress_summary_lbl.text = "%d / %d maîtrisées • Ctrl+Molette : zoom • Glisser : déplacer" % [unlocked_total, total_techs]
 	if _no_house_banner != null:
 		_no_house_banner.visible = not _simulation.has_research_building()
+		var goal := _simulation.next_opening_goal()
+		var notice := _no_house_banner.get_child(0) as Label
+		if notice != null:
+			notice.text = "Construisez une Maison de Vie dans l’onglet Savoirs pour lancer la recherche." if goal.is_empty() else "Avant la recherche • %s (%s) — %s" % [goal.title_fr, goal.progress_text, goal.hint_fr]
 	_refresh_queue_bar()
 
 	for era_idx in _era_jump_buttons:
@@ -1058,13 +1062,11 @@ func refresh() -> void:
 
 
 func _update_highlights() -> void:
-	# Highlight strictly on clicked selection (zero hover highlight).
+	# Highlight strictly on clicked selection: only the selected tech and the prerequisite path leading to it.
 	var focus_id := _selected_tech_id
 	var prereq_set: Dictionary = {}
-	var dep_set: Dictionary = {}
 	if focus_id != &"" and _registry != null:
 		_collect_prereq_ancestors(focus_id, prereq_set)
-		_collect_dependents(focus_id, dep_set)
 
 	for tid in _cards:
 		var card: TechTreeCard = _cards[tid]
@@ -1072,8 +1074,6 @@ func _update_highlights() -> void:
 			card.set_highlight_mode(TechTreeCard.HighlightMode.SELECTED)
 		elif prereq_set.has(tid):
 			card.set_highlight_mode(TechTreeCard.HighlightMode.PREREQ)
-		elif dep_set.has(tid):
-			card.set_highlight_mode(TechTreeCard.HighlightMode.DEPENDENT)
 		elif _selected_tech_id != &"":
 			card.set_highlight_mode(TechTreeCard.HighlightMode.DIMMED)
 		else:
@@ -1235,7 +1235,7 @@ func _refresh_details_panel() -> void:
 
 	if not unlocked and not _simulation.has_research_building():
 		var hint_hol := Label.new()
-		hint_hol.text = "Construisez une Maison de Vie reliée à une route pour livrer automatiquement les recherches."
+		hint_hol.text = "Construisez une Maison de Vie reliée à une route pour livrer automatiquement les recherches." if _simulation.is_building_unlocked(&"house_of_life") else "Produisez six tablettes pour débloquer la Maison de Vie."
 		hint_hol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		hint_hol.add_theme_font_size_override("font_size", 10)
 		hint_hol.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
@@ -1519,21 +1519,18 @@ class _TechTreeLinesLayer extends Control:
 
 		var focus_id := _selected_id
 		var ancestor_nodes: Dictionary = {}
-		var dependent_nodes: Dictionary = {}
 		if focus_id != &"" and _reg != null:
 			ancestor_nodes[focus_id] = true
-			dependent_nodes[focus_id] = true
 			_mark_ancestors(focus_id, ancestor_nodes)
-			_mark_dependents(focus_id, dependent_nodes)
 
-		# Pass 0: Dimmed / unrelated edges; Pass 1: Highlighted prerequisite & dependent edges on top!
+		# Pass 0: Dimmed / unrelated edges; Pass 1: Highlighted prerequisite path leading to selected tech!
 		for pass_idx in range(2):
 			for edge in _edges:
 				var from_id: StringName = edge["from"]
 				var to_id: StringName = edge["to"]
 				var is_prereq_edge := (focus_id != &"" and ancestor_nodes.has(from_id) and ancestor_nodes.has(to_id))
-				var is_dep_edge := (focus_id != &"" and dependent_nodes.has(from_id) and dependent_nodes.has(to_id))
-				var is_hl := is_prereq_edge or is_dep_edge
+				var is_dep_edge := false
+				var is_hl := is_prereq_edge
 				if (pass_idx == 0 and is_hl) or (pass_idx == 1 and not is_hl):
 					continue
 				var pts: PackedVector2Array = edge["points"]

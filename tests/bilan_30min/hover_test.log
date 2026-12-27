@@ -1,0 +1,158 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+TextServer: Added interface "Dummy"
+TextServer: Added interface "ICU / HarfBuzz / Graphite (Built-in)"
+Using "default" pen tablet driver...
+
+TextServer: Primary interface set to: "ICU / HarfBuzz / Graphite (Built-in)".
+CORE API HASH: 3769296884
+EDITOR API HASH: 3146738256
+Loading resource: res://tests/menu_hover_test.gd remapped: res://tests/menu_hover_test.gd
+Completed load for: 'res://tests/menu_hover_test.gd' remapped 'res://tests/menu_hover_test.gd' at thread -1
+SceneTreeFTI: traversal method DEFAULT
+Loading resource: res://scripts/core/settings_manager.gd remapped: res://scripts/core/settings_manager.gd
+Completed load for: 'res://scripts/core/settings_manager.gd' remapped 'res://scripts/core/settings_manager.gd' at thread -1
+Loaded system CA certificates
+Loading resource: res://assets/audio/sfx/ui/ui_hover.wav remapped: res://assets/audio/sfx/ui/ui_hover.wav
+Loading resource: res://.godot/imported/ui_hover.wav-b390045db0c0c2b24539ab676cf1d873.sample remapped: res://.godot/imported/ui_hover.wav-b390045db0c0c2b24539ab676cf1d873.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_hover.wav' remapped 'res://assets/audio/sfx/ui/ui_hover.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_click.wav remapped: res://assets/audio/sfx/ui/ui_click.wav
+Loading resource: res://.godot/imported/ui_click.wav-6286d32b875a9ef7a71a016618366df3.sample remapped: res://.godot/imported/ui_click.wav-6286d32b875a9ef7a71a016618366df3.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_click.wav' remapped 'res://assets/audio/sfx/ui/ui_click.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_toggle.wav remapped: res://assets/audio/sfx/ui/ui_toggle.wav
+Loading resource: res://.godot/imported/ui_toggle.wav-a06789978f29ebfa3a2ac1f85760ebf2.sample remapped: res://.godot/imported/ui_toggle.wav-a06789978f29ebfa3a2ac1f85760ebf2.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_toggle.wav' remapped 'res://assets/audio/sfx/ui/ui_toggle.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_close.wav remapped: res://assets/audio/sfx/ui/ui_close.wav
+Loading resource: res://.godot/imported/ui_close.wav-c5653a2725152c4187416efea93702ac.sample remapped: res://.godot/imported/ui_close.wav-c5653a2725152c4187416efea93702ac.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_close.wav' remapped 'res://assets/audio/sfx/ui/ui_close.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_open.wav remapped: res://assets/audio/sfx/ui/ui_open.wav
+Loading resource: res://.godot/imported/ui_open.wav-e1a2b6b3ef357f63509e8c987750501a.sample remapped: res://.godot/imported/ui_open.wav-e1a2b6b3ef357f63509e8c987750501a.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_open.wav' remapped 'res://assets/audio/sfx/ui/ui_open.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_focus.wav remapped: res://assets/audio/sfx/ui/ui_focus.wav
+Loading resource: res://.godot/imported/ui_focus.wav-d2871950beb46d740ee0b0fc93d1ae72.sample remapped: res://.godot/imported/ui_focus.wav-d2871950beb46d740ee0b0fc93d1ae72.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_focus.wav' remapped 'res://assets/audio/sfx/ui/ui_focus.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_speed.wav remapped: res://assets/audio/sfx/ui/ui_speed.wav
+Loading resource: res://.godot/imported/ui_speed.wav-696f138757441d4d4b5d29f9178cb29a.sample remapped: res://.godot/imported/ui_speed.wav-696f138757441d4d4b5d29f9178cb29a.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_speed.wav' remapped 'res://assets/audio/sfx/ui/ui_speed.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_pause.wav remapped: res://assets/audio/sfx/ui/ui_pause.wav
+Loading resource: res://.godot/imported/ui_pause.wav-26bf6e794514a53881835ab04b752c09.sample remapped: res://.godot/imported/ui_pause.wav-26bf6e794514a53881835ab04b752c09.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_pause.wav' remapped 'res://assets/audio/sfx/ui/ui_pause.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_resume.wav remapped: res://assets/audio/sfx/ui/ui_resume.wav
+Loading resource: res://.godot/imported/ui_resume.wav-4047bcf51c502f151c6900b405c9ec68.sample remapped: res://.godot/imported/ui_resume.wav-4047bcf51c502f151c6900b405c9ec68.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_resume.wav' remapped 'res://assets/audio/sfx/ui/ui_resume.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_confirm.wav remapped: res://assets/audio/sfx/ui/ui_confirm.wav
+Loading resource: res://.godot/imported/ui_confirm.wav-fe4b119c6b5c35e214578bf8a554940c.sample remapped: res://.godot/imported/ui_confirm.wav-fe4b119c6b5c35e214578bf8a554940c.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_confirm.wav' remapped 'res://assets/audio/sfx/ui/ui_confirm.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_save.wav remapped: res://assets/audio/sfx/ui/ui_save.wav
+Loading resource: res://.godot/imported/ui_save.wav-47ee5714714ff0eb1de8603bd2280fb7.sample remapped: res://.godot/imported/ui_save.wav-47ee5714714ff0eb1de8603bd2280fb7.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_save.wav' remapped 'res://assets/audio/sfx/ui/ui_save.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_load.wav remapped: res://assets/audio/sfx/ui/ui_load.wav
+Loading resource: res://.godot/imported/ui_load.wav-95c2e0c7d354be84e32dd140c043f04b.sample remapped: res://.godot/imported/ui_load.wav-95c2e0c7d354be84e32dd140c043f04b.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_load.wav' remapped 'res://assets/audio/sfx/ui/ui_load.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ui/ui_denied.wav remapped: res://assets/audio/sfx/ui/ui_denied.wav
+Loading resource: res://.godot/imported/ui_denied.wav-12dbdf8b205bbc3f2ca3b1fd6120800c.sample remapped: res://.godot/imported/ui_denied.wav-12dbdf8b205bbc3f2ca3b1fd6120800c.sample
+Completed load for: 'res://assets/audio/sfx/ui/ui_denied.wav' remapped 'res://assets/audio/sfx/ui/ui_denied.wav' at thread -1
+Loading resource: res://scenes/ui/main_menu.tscn remapped: res://scenes/ui/main_menu.tscn
+Loading resource: res://scripts/ui/main_menu.gd remapped: res://scripts/ui/main_menu.gd
+Loading resource: res://scenes/ui/options_menu.tscn remapped: res://scenes/ui/options_menu.tscn
+Loading resource: res://scripts/ui/options_menu.gd remapped: res://scripts/ui/options_menu.gd
+Loading resource: res://assets/ui/menu_checked.svg remapped: res://assets/ui/menu_checked.svg
+Loading resource: res://.godot/imported/menu_checked.svg-10f921c74f18e811cae3410f05e2c248.ctex remapped: res://.godot/imported/menu_checked.svg-10f921c74f18e811cae3410f05e2c248.ctex
+Completed load for: 'res://assets/ui/menu_checked.svg' remapped 'res://assets/ui/menu_checked.svg' at thread -1
+Loading resource: res://assets/ui/menu_unchecked.svg remapped: res://assets/ui/menu_unchecked.svg
+Loading resource: res://.godot/imported/menu_unchecked.svg-24d9c935f0faa60da967f3dc80a18b6c.ctex remapped: res://.godot/imported/menu_unchecked.svg-24d9c935f0faa60da967f3dc80a18b6c.ctex
+Completed load for: 'res://assets/ui/menu_unchecked.svg' remapped 'res://assets/ui/menu_unchecked.svg' at thread -1
+Loading resource: res://assets/ui/menu_gem.svg remapped: res://assets/ui/menu_gem.svg
+Loading resource: res://.godot/imported/menu_gem.svg-c8f74090bdc71dfc8949291e6cad0181.ctex remapped: res://.godot/imported/menu_gem.svg-c8f74090bdc71dfc8949291e6cad0181.ctex
+Completed load for: 'res://assets/ui/menu_gem.svg' remapped 'res://assets/ui/menu_gem.svg' at thread -1
+Loading resource: res://assets/ui/kemet_wordmark.png remapped: res://assets/ui/kemet_wordmark.png
+Loading resource: res://.godot/imported/kemet_wordmark.png-c62240f387ab1e10e7853c38b7ab56a6.ctex remapped: res://.godot/imported/kemet_wordmark.png-c62240f387ab1e10e7853c38b7ab56a6.ctex
+Completed load for: 'res://assets/ui/kemet_wordmark.png' remapped 'res://assets/ui/kemet_wordmark.png' at thread -1
+Loading resource: res://assets/ui/royal_frame.svg remapped: res://assets/ui/royal_frame.svg
+Loading resource: res://.godot/imported/royal_frame.svg-cea479cad74c719316340e01201dcf52.ctex remapped: res://.godot/imported/royal_frame.svg-cea479cad74c719316340e01201dcf52.ctex
+Completed load for: 'res://assets/ui/royal_frame.svg' remapped 'res://assets/ui/royal_frame.svg' at thread -1
+Loading resource: res://assets/ui/menu_lapis.svg remapped: res://assets/ui/menu_lapis.svg
+Loading resource: res://.godot/imported/menu_lapis.svg-3003a914bd8b6ff42b217780235281d2.ctex remapped: res://.godot/imported/menu_lapis.svg-3003a914bd8b6ff42b217780235281d2.ctex
+Completed load for: 'res://assets/ui/menu_lapis.svg' remapped 'res://assets/ui/menu_lapis.svg' at thread -1
+Loading resource: res://assets/ui/menu_gold.svg remapped: res://assets/ui/menu_gold.svg
+Loading resource: res://.godot/imported/menu_gold.svg-6120c0497a7f44191e0907e38e4718b1.ctex remapped: res://.godot/imported/menu_gold.svg-6120c0497a7f44191e0907e38e4718b1.ctex
+Completed load for: 'res://assets/ui/menu_gold.svg' remapped 'res://assets/ui/menu_gold.svg' at thread -1
+Loading resource: res://assets/ui/menu_clay.svg remapped: res://assets/ui/menu_clay.svg
+Loading resource: res://.godot/imported/menu_clay.svg-e14338b800e8567622b7fb61ee0dd083.ctex remapped: res://.godot/imported/menu_clay.svg-e14338b800e8567622b7fb61ee0dd083.ctex
+Completed load for: 'res://assets/ui/menu_clay.svg' remapped 'res://assets/ui/menu_clay.svg' at thread -1
+Loading resource: res://assets/ui/menu_bright.svg remapped: res://assets/ui/menu_bright.svg
+Loading resource: res://.godot/imported/menu_bright.svg-040f52dd3b92bb28779044207c3fd4b2.ctex remapped: res://.godot/imported/menu_bright.svg-040f52dd3b92bb28779044207c3fd4b2.ctex
+Completed load for: 'res://assets/ui/menu_bright.svg' remapped 'res://assets/ui/menu_bright.svg' at thread -1
+Loading resource: res://assets/ui/hud_panel.svg remapped: res://assets/ui/hud_panel.svg
+Loading resource: res://.godot/imported/hud_panel.svg-f6ffe63dcfbb9eda3b56dc48b121aef0.ctex remapped: res://.godot/imported/hud_panel.svg-f6ffe63dcfbb9eda3b56dc48b121aef0.ctex
+Completed load for: 'res://assets/ui/hud_panel.svg' remapped 'res://assets/ui/hud_panel.svg' at thread -1
+Loading resource: res://assets/ui/hud_lapis.svg remapped: res://assets/ui/hud_lapis.svg
+Loading resource: res://.godot/imported/hud_lapis.svg-217992356d7706a3ab5f3d6b186edb70.ctex remapped: res://.godot/imported/hud_lapis.svg-217992356d7706a3ab5f3d6b186edb70.ctex
+Completed load for: 'res://assets/ui/hud_lapis.svg' remapped 'res://assets/ui/hud_lapis.svg' at thread -1
+Loading resource: res://assets/ui/hud_bright.svg remapped: res://assets/ui/hud_bright.svg
+Loading resource: res://.godot/imported/hud_bright.svg-3948f3ee1887c095effc65af56150d30.ctex remapped: res://.godot/imported/hud_bright.svg-3948f3ee1887c095effc65af56150d30.ctex
+Completed load for: 'res://assets/ui/hud_bright.svg' remapped 'res://assets/ui/hud_bright.svg' at thread -1
+Loading resource: res://assets/ui/hud_gold.svg remapped: res://assets/ui/hud_gold.svg
+Loading resource: res://.godot/imported/hud_gold.svg-2e0e8f59138d09142ada6964eadbee11.ctex remapped: res://.godot/imported/hud_gold.svg-2e0e8f59138d09142ada6964eadbee11.ctex
+Completed load for: 'res://assets/ui/hud_gold.svg' remapped 'res://assets/ui/hud_gold.svg' at thread -1
+Loading resource: res://assets/ui/hud_clay.svg remapped: res://assets/ui/hud_clay.svg
+Loading resource: res://.godot/imported/hud_clay.svg-4493a2399cdcb779eca07b4adae16ea9.ctex remapped: res://.godot/imported/hud_clay.svg-4493a2399cdcb779eca07b4adae16ea9.ctex
+Completed load for: 'res://assets/ui/hud_clay.svg' remapped 'res://assets/ui/hud_clay.svg' at thread -1
+Loading resource: res://assets/ui/hud_papyrus.svg remapped: res://assets/ui/hud_papyrus.svg
+Loading resource: res://.godot/imported/hud_papyrus.svg-08c77da0c14b76ba3b4c4ea367f4c7ac.ctex remapped: res://.godot/imported/hud_papyrus.svg-08c77da0c14b76ba3b4c4ea367f4c7ac.ctex
+Completed load for: 'res://assets/ui/hud_papyrus.svg' remapped 'res://assets/ui/hud_papyrus.svg' at thread -1
+Completed load for: 'res://scripts/ui/options_menu.gd' remapped 'res://scripts/ui/options_menu.gd' at thread -1
+Completed load for: 'res://scenes/ui/options_menu.tscn' remapped 'res://scenes/ui/options_menu.tscn' at thread -1
+Loading resource: res://assets/ui/nile_panorama.png remapped: res://assets/ui/nile_panorama.png
+Loading resource: res://.godot/imported/nile_panorama.png-c46d619c0aa60c2c2da488be66f71159.ctex remapped: res://.godot/imported/nile_panorama.png-c46d619c0aa60c2c2da488be66f71159.ctex
+Completed load for: 'res://assets/ui/nile_panorama.png' remapped 'res://assets/ui/nile_panorama.png' at thread -1
+Loading resource: res://assets/ui/nile_breeze.gdshader remapped: res://assets/ui/nile_breeze.gdshader
+Completed load for: 'res://assets/ui/nile_breeze.gdshader' remapped 'res://assets/ui/nile_breeze.gdshader' at thread -1
+Completed load for: 'res://scripts/ui/main_menu.gd' remapped 'res://scripts/ui/main_menu.gd' at thread -1
+Completed load for: 'res://scenes/ui/main_menu.tscn' remapped 'res://scenes/ui/main_menu.tscn' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_desert_01.wav remapped: res://assets/audio/sfx/ambience/amb_desert_01.wav
+Loading resource: res://.godot/imported/amb_desert_01.wav-de20e492989699275c66ba7cfb9bc0e3.sample remapped: res://.godot/imported/amb_desert_01.wav-de20e492989699275c66ba7cfb9bc0e3.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_desert_01.wav' remapped 'res://assets/audio/sfx/ambience/amb_desert_01.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_desert_02.wav remapped: res://assets/audio/sfx/ambience/amb_desert_02.wav
+Loading resource: res://.godot/imported/amb_desert_02.wav-2aa9d6e9a851ca5bc7feb06717ab74ed.sample remapped: res://.godot/imported/amb_desert_02.wav-2aa9d6e9a851ca5bc7feb06717ab74ed.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_desert_02.wav' remapped 'res://assets/audio/sfx/ambience/amb_desert_02.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_nile_01.wav remapped: res://assets/audio/sfx/ambience/amb_nile_01.wav
+Loading resource: res://.godot/imported/amb_nile_01.wav-66cd1af3ad8b35cbb467947fe23c64d3.sample remapped: res://.godot/imported/amb_nile_01.wav-66cd1af3ad8b35cbb467947fe23c64d3.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_nile_01.wav' remapped 'res://assets/audio/sfx/ambience/amb_nile_01.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_nile_02.wav remapped: res://assets/audio/sfx/ambience/amb_nile_02.wav
+Loading resource: res://.godot/imported/amb_nile_02.wav-8736045b18e26bc6ca8a4774cd104a16.sample remapped: res://.godot/imported/amb_nile_02.wav-8736045b18e26bc6ca8a4774cd104a16.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_nile_02.wav' remapped 'res://assets/audio/sfx/ambience/amb_nile_02.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_palm_01.wav remapped: res://assets/audio/sfx/ambience/amb_palm_01.wav
+Loading resource: res://.godot/imported/amb_palm_01.wav-6a396eaae097c0c05938882f15fe79a5.sample remapped: res://.godot/imported/amb_palm_01.wav-6a396eaae097c0c05938882f15fe79a5.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_palm_01.wav' remapped 'res://assets/audio/sfx/ambience/amb_palm_01.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_reeds_01.wav remapped: res://assets/audio/sfx/ambience/amb_reeds_01.wav
+Loading resource: res://.godot/imported/amb_reeds_01.wav-4e83bc270ece513f16b3419b1a1bf632.sample remapped: res://.godot/imported/amb_reeds_01.wav-4e83bc270ece513f16b3419b1a1bf632.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_reeds_01.wav' remapped 'res://assets/audio/sfx/ambience/amb_reeds_01.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_reeds_02.wav remapped: res://assets/audio/sfx/ambience/amb_reeds_02.wav
+Loading resource: res://.godot/imported/amb_reeds_02.wav-0e4e07e3818b3af8c6063c709d941f51.sample remapped: res://.godot/imported/amb_reeds_02.wav-0e4e07e3818b3af8c6063c709d941f51.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_reeds_02.wav' remapped 'res://assets/audio/sfx/ambience/amb_reeds_02.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_village_01.wav remapped: res://assets/audio/sfx/ambience/amb_village_01.wav
+Loading resource: res://.godot/imported/amb_village_01.wav-55eecb9d7e62c7da2bda14dc349d488e.sample remapped: res://.godot/imported/amb_village_01.wav-55eecb9d7e62c7da2bda14dc349d488e.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_village_01.wav' remapped 'res://assets/audio/sfx/ambience/amb_village_01.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_village_02.wav remapped: res://assets/audio/sfx/ambience/amb_village_02.wav
+Loading resource: res://.godot/imported/amb_village_02.wav-68d3753d2a0cfb849e5ef7d984bed4b2.sample remapped: res://.godot/imported/amb_village_02.wav-68d3753d2a0cfb849e5ef7d984bed4b2.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_village_02.wav' remapped 'res://assets/audio/sfx/ambience/amb_village_02.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_village_03.wav remapped: res://assets/audio/sfx/ambience/amb_village_03.wav
+Loading resource: res://.godot/imported/amb_village_03.wav-381da75f2bc67ec6552ef6e8d9c8539a.sample remapped: res://.godot/imported/amb_village_03.wav-381da75f2bc67ec6552ef6e8d9c8539a.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_village_03.wav' remapped 'res://assets/audio/sfx/ambience/amb_village_03.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_village_04.wav remapped: res://assets/audio/sfx/ambience/amb_village_04.wav
+Loading resource: res://.godot/imported/amb_village_04.wav-8bacb674b8dbb2fc3df35113acd3d25c.sample remapped: res://.godot/imported/amb_village_04.wav-8bacb674b8dbb2fc3df35113acd3d25c.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_village_04.wav' remapped 'res://assets/audio/sfx/ambience/amb_village_04.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_industry_01.wav remapped: res://assets/audio/sfx/ambience/amb_industry_01.wav
+Loading resource: res://.godot/imported/amb_industry_01.wav-0aabcb2dc36a9e862051e72db5fc4d6b.sample remapped: res://.godot/imported/amb_industry_01.wav-0aabcb2dc36a9e862051e72db5fc4d6b.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_industry_01.wav' remapped 'res://assets/audio/sfx/ambience/amb_industry_01.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_industry_02.wav remapped: res://assets/audio/sfx/ambience/amb_industry_02.wav
+Loading resource: res://.godot/imported/amb_industry_02.wav-3b92bb269b8a636e1f57b4bdb235b8d2.sample remapped: res://.godot/imported/amb_industry_02.wav-3b92bb269b8a636e1f57b4bdb235b8d2.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_industry_02.wav' remapped 'res://assets/audio/sfx/ambience/amb_industry_02.wav' at thread -1
+Loading resource: res://assets/audio/sfx/ambience/amb_birds_01.wav remapped: res://assets/audio/sfx/ambience/amb_birds_01.wav
+Loading resource: res://.godot/imported/amb_birds_01.wav-aee8383f593b64dc5f696c487fac4f0f.sample remapped: res://.godot/imported/amb_birds_01.wav-aee8383f593b64dc5f696c487fac4f0f.sample
+Completed load for: 'res://assets/audio/sfx/ambience/amb_birds_01.wav' remapped 'res://assets/audio/sfx/ambience/amb_birds_01.wav' at thread -1
+Duration 0.17 SFX dB 0.0 muted false
+Continuer peak 0.36132514476776 triggered true
+Nouvelle partie peak 0.36499279737473 triggered true
+Options peak 0.36257058382034 triggered true
+Quitter peak 0.35879430174828 triggered true

@@ -24,6 +24,8 @@ const FACING_SECTORS := [
 const ANIMATION_FPS: float = 9.0
 const MINE_ANIMATION_FPS: float = 10.0
 const ANIMATION_FRAME_SIZE := Vector2i(128, 128)
+const DEPOSIT_COLLISION_INSET: float = 8.0
+const POI_COLLISION_HALF_EXTENT: float = 36.0
 
 @export var movement_speed: float = 210.0
 @export_range(1.0, 2.0, 0.05) var sprint_multiplier: float = 1.6
@@ -353,12 +355,28 @@ func _is_position_blocked(world_position: Vector2) -> bool:
 						if _does_circle_overlap_rect(world_position, player_radius, _get_building_collision_rect(b)):
 							return true
 				continue
+			if simulation.grid.get_deposit(cell) != &"":
+				var dep_rect := Rect2(simulation.grid.cell_to_world_origin(cell), Vector2.ONE * tile_size).grow(-DEPOSIT_COLLISION_INSET)
+				if _does_circle_overlap_rect(world_position, player_radius, dep_rect):
+					return true
+				continue
 			if simulation.grid.has_decor(cell):
 				var kind := simulation.grid.get_decor_kind(cell)
 				if not PASSABLE_DECOR_KINDS.has(kind):
 					var decor_rect := Rect2(simulation.grid.cell_to_world_origin(cell), Vector2.ONE * tile_size).grow(-DECOR_COLLISION_INSET)
 					if _does_circle_overlap_rect(world_position, player_radius, decor_rect):
 						return true
+	if simulation.exploration_pois != null:
+		for pid in simulation.exploration_pois.pois:
+			var poi: Dictionary = simulation.exploration_pois.pois[pid]
+			var wp: Vector2 = poi["world_pos"]
+			if absf(world_position.x - wp.x) > POI_COLLISION_HALF_EXTENT + player_radius + 4.0:
+				continue
+			if absf(world_position.y - wp.y) > POI_COLLISION_HALF_EXTENT + player_radius + 4.0:
+				continue
+			var poi_rect := Rect2(wp - Vector2.ONE * POI_COLLISION_HALF_EXTENT, Vector2.ONE * (POI_COLLISION_HALF_EXTENT * 2.0))
+			if _does_circle_overlap_rect(world_position, player_radius, poi_rect):
+				return true
 	return false
 
 
@@ -565,6 +583,86 @@ func _pickup_salvage_pile(pile: Dictionary) -> bool:
 	_interaction_cooldown = 0.2
 	feedback_fr.emit("Récupéré : " + " · ".join(picked) + ".")
 	return true
+
+
+func get_withdrawable_items_from_building(building: BuildingInstance) -> Dictionary:
+	var out: Dictionary = {}
+	if building == null or building.is_under_construction:
+		return out
+	if building.data.category == BuildingData.Category.STORAGE:
+		for iid in building.get_stored_item_ids():
+			var qty := building.get_stored_count(iid)
+			if qty > 0:
+				out[iid] = qty
+	else:
+		for k in building.output_storage:
+			var iid := StringName(k)
+			var qty := building.get_output_count(iid)
+			if qty > 0:
+				out[iid] = qty
+	return out
+
+
+func withdraw_item_from_building(building_id: int, item_id: StringName, requested_qty: int) -> int:
+	if simulation == null or requested_qty <= 0 or item_id == &"" or not simulation.buildings.has(building_id):
+		return 0
+	var free_space := maxi(0, pocket_capacity - get_total_count())
+	if free_space <= 0:
+		feedback_fr.emit("Inventaire plein.")
+		return 0
+	var to_take := mini(requested_qty, free_space)
+	var taken := simulation.take_manual_item_from_building(building_id, item_id, to_take)
+	if taken <= 0:
+		return 0
+	var added := add_item(item_id, taken)
+	if added > 0:
+		pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
+		_interaction_cooldown = 0.15
+		feedback_fr.emit("+%d %s." % [added, simulation.registry.get_item_display_name_for_qty(item_id, added)])
+	return added
+
+
+func deposit_item_to_building(building_id: int, item_id: StringName, requested_qty: int) -> int:
+	if simulation == null or requested_qty <= 0 or item_id == &"" or not simulation.buildings.has(building_id):
+		return 0
+	var have := int(pocket_inventory.get(item_id, 0))
+	var to_give := mini(requested_qty, have)
+	if to_give <= 0:
+		return 0
+	var accepted := simulation.transfer_manual_item_to_building(building_id, item_id, to_give)
+	if accepted <= 0:
+		return 0
+	var removed := remove_item(item_id, accepted)
+	if removed > 0:
+		pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
+		_interaction_cooldown = 0.15
+		feedback_fr.emit("Déposé : %d %s." % [removed, simulation.registry.get_item_display_name_for_qty(item_id, removed)])
+	return removed
+
+
+func deposit_all_matching_to_building(building_id: int) -> int:
+	if simulation == null or not simulation.buildings.has(building_id):
+		return 0
+	var deposited := 0
+	var deposited_items: PackedStringArray = []
+	for key in pocket_inventory.keys().duplicate():
+		var item_id := StringName(key)
+		var amount := int(pocket_inventory.get(item_id, 0))
+		if amount <= 0:
+			continue
+		var accepted := simulation.transfer_manual_item_to_building(building_id, item_id, amount)
+		if accepted <= 0:
+			continue
+		var removed := remove_item(item_id, accepted)
+		if removed <= 0:
+			continue
+		deposited += removed
+		deposited_items.append("+%d %s" % [removed, simulation.registry.get_item_display_name_for_qty(item_id, removed)])
+	if deposited > 0:
+		pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
+		_interaction_cooldown = 0.2
+		feedback_fr.emit(" · ".join(deposited_items) + ".")
+	return deposited
 
 
 func _interact_with_building(building: BuildingInstance) -> bool:

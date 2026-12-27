@@ -3,13 +3,15 @@ extends Control
 
 signal closed()
 
+const Art := preload("res://scripts/ui/menu_art.gd")
+
 var _fullscreen_check: CheckBox
 var _master_slider: HSlider
 var _master_value_lbl: Label
 var _music_slider: HSlider
 var _music_value_lbl: Label
 var _sfx_slider: HSlider
-var _audio_alerts := CheckBox.new()
+var _audio_alerts: CheckBox
 var _sfx_value_lbl: Label
 var _camera_slider: HSlider
 var _camera_value_lbl: Label
@@ -18,7 +20,6 @@ var _autosave_check: CheckBox
 var _syncing_ui: bool = false
 var _style_btn: StyleBoxFlat
 var _style_btn_hover: StyleBoxFlat
-var _style_cta: StyleBoxFlat
 
 
 func _ready() -> void:
@@ -70,7 +71,6 @@ func _get_settings_manager() -> Node:
 func _init_styles() -> void:
 	_style_btn = KemetTheme.make_box(KemetTheme.LAPIS_BASE, KemetTheme.GOLD_DIM, 9, 2, 14, 8, 4, Vector2(0, 2))
 	_style_btn_hover = KemetTheme.make_box(KemetTheme.LAPIS_LIGHT, KemetTheme.GOLD_BRIGHT, 9, 2, 14, 8, 6, Vector2(0, 3))
-	_style_cta = KemetTheme.make_box(KemetTheme.GOLD_BASE, KemetTheme.GOLD_BRIGHT, 9, 2, 14, 8, 6, Vector2(0, 2))
 
 
 func _build_ui() -> void:
@@ -85,22 +85,22 @@ func _build_ui() -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(490, 0)
-	panel.theme_type_variation = &"LapisModal"
+	Art.frame(panel)
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 8)
 	panel.add_child(vbox)
 
 	# Header.
 	var hdr := HBoxContainer.new()
 	vbox.add_child(hdr)
 
-	var title := Label.new()
-	title.text = "Options"
+	var title := Art.heading("Options", 23)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_color_override("font_color", Color(0.99, 0.92, 0.72))
-	title.add_theme_font_size_override("font_size", 20)
+
 	hdr.add_child(title)
 
 	var close_x := Button.new()
@@ -115,7 +115,7 @@ func _build_ui() -> void:
 	)
 	hdr.add_child(close_x)
 
-	vbox.add_child(_make_divider())
+	vbox.add_child(KemetTheme.make_ornament_divider())
 
 	# Display section.
 	vbox.add_child(_make_section_label("AFFICHAGE"))
@@ -171,7 +171,7 @@ func _build_ui() -> void:
 			sm.set_sfx_volume(v / 100.0)
 	)
 	vbox.add_child(sfx_row["row"])
-	_audio_alerts.text = "Alertes sonores de production"
+	_audio_alerts = _make_checkbox("Alertes sonores de production")
 	_audio_alerts.toggled.connect(func(enabled: bool) -> void:
 		var sm := _get_settings_manager()
 		if sm != null:
@@ -199,7 +199,7 @@ func _build_ui() -> void:
 	vbox.add_child(_make_divider())
 
 	# Gameplay section.
-	vbox.add_child(_make_section_label("GAMEPLAY"))
+	vbox.add_child(_make_section_label("PARTIE"))
 	_autosave_check = _make_checkbox("Sauvegarde automatique (à chaque palier du monument)")
 	_autosave_check.toggled.connect(func(pressed: bool) -> void:
 		if _syncing_ui:
@@ -219,12 +219,9 @@ func _build_ui() -> void:
 	vbox.add_child(footer)
 
 	var apply_btn := Button.new()
-	apply_btn.text = "Appliquer & Fermer"
+	apply_btn.text = "Appliquer"
 	apply_btn.focus_mode = Control.FOCUS_NONE
-	apply_btn.add_theme_font_size_override("font_size", 14)
-	apply_btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.84))
-	apply_btn.add_theme_stylebox_override("normal", _style_cta)
-	apply_btn.add_theme_stylebox_override("hover", _style_btn_hover)
+	Art.style(apply_btn, "gold", 42)
 	apply_btn.pressed.connect(func() -> void:
 		var sm := _get_settings_manager()
 		if sm != null:
@@ -236,10 +233,7 @@ func _build_ui() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "Fermer"
 	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.add_theme_font_size_override("font_size", 14)
-	close_btn.add_theme_color_override("font_color", Color(0.96, 0.91, 0.80))
-	close_btn.add_theme_stylebox_override("normal", _style_btn)
-	close_btn.add_theme_stylebox_override("hover", _style_btn_hover)
+	Art.style(close_btn, "lapis", 42)
 	close_btn.pressed.connect(func() -> void:
 		close_menu(true)
 	)
@@ -260,6 +254,7 @@ func _update_value_labels() -> void:
 func _make_section_label(title: String) -> Label:
 	var lbl := Label.new()
 	lbl.text = title
+	lbl.add_theme_font_override("font", KemetTheme.get_title_font())
 	lbl.add_theme_color_override("font_color", Color(0.90, 0.74, 0.36))
 	lbl.add_theme_font_size_override("font_size", 12)
 	return lbl
@@ -268,6 +263,12 @@ func _make_section_label(title: String) -> Label:
 func _make_checkbox(label_text: String) -> CheckBox:
 	var cb := CheckBox.new()
 	cb.text = label_text
+	cb.add_theme_icon_override("checked", preload("res://assets/ui/menu_checked.svg"))
+	cb.add_theme_icon_override("unchecked", preload("res://assets/ui/menu_unchecked.svg"))
+	cb.add_theme_constant_override("h_separation", 10)
+	for state in ["normal", "pressed", "hover", "hover_pressed"]:
+		var bg := KemetTheme.LAPIS_LIGHT if state.begins_with("hover") else Color.TRANSPARENT
+		cb.add_theme_stylebox_override(state, KemetTheme.make_box(bg, Color.TRANSPARENT, 4, 0, 0, 5, 0))
 	cb.focus_mode = Control.FOCUS_NONE
 	cb.add_theme_font_size_override("font_size", 14)
 	cb.add_theme_color_override("font_color", Color(0.97, 0.93, 0.82))
@@ -288,6 +289,12 @@ func _make_slider_row(label_text: String, min_v: float, max_v: float, step_v: fl
 	hbox.add_child(lbl)
 
 	var slider := HSlider.new()
+	var gem := preload("res://assets/ui/menu_gem.svg")
+	slider.add_theme_icon_override("grabber", gem)
+	slider.add_theme_icon_override("grabber_highlight", gem)
+	slider.add_theme_stylebox_override("slider", KemetTheme.make_box(KemetTheme.LAPIS_DARK, KemetTheme.GOLD_DIM, 3, 1, 0, 3, 0))
+	slider.add_theme_stylebox_override("grabber_area", KemetTheme.make_box(KemetTheme.TURQUOISE, KemetTheme.GOLD_DIM, 3, 1, 0, 3, 0))
+	slider.add_theme_stylebox_override("grabber_area_highlight", KemetTheme.make_box(KemetTheme.GOLD_BRIGHT, KemetTheme.GOLD_BASE, 3, 1, 0, 3, 0))
 	slider.min_value = min_v
 	slider.max_value = max_v
 	slider.step = step_v
@@ -314,16 +321,3 @@ func _make_divider() -> HSeparator:
 	sb.content_margin_bottom = 1
 	sep.add_theme_stylebox_override("separator", sb)
 	return sep
-
-
-func _make_panel_style(bg: Color, border: Color, radius: int, pad_x: int, pad_y: int) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = pad_x
-	sb.content_margin_right = pad_x
-	sb.content_margin_top = pad_y
-	sb.content_margin_bottom = pad_y
-	return sb

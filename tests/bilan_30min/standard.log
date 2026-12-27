@@ -1,0 +1,35 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+Map 1337 start 85
+0 clay_extractor {  }
+30 water_pump {  }
+50 brick_workshop {  }
+60 worker_hut { &"brick": 6 }
+120 reed_harvester { &"brick": 5 }
+470 scribe_workshop { &"brick": 14 }
+1010 tablet_workshop { &"brick": 12 }
+1360 house_of_life { &"brick": 12 }
+Last site house_of_life true paid { &"brick": 12 }
+1337 first 80 production { &"clay": 134, &"water": 150, &"brick": 99, &"papyrus_reed": 93, &"papyrus_scroll": 37, &"science_tablet": 22 } tech {  } tier 1
+Map 4242 start 85
+0 clay_extractor {  }
+10 water_pump {  }
+40 brick_workshop {  }
+50 worker_hut { &"brick": 6 }
+120 reed_harvester { &"brick": 5 }
+560 scribe_workshop { &"brick": 14 }
+1320 tablet_workshop { &"brick": 12 }
+1720 house_of_life { &"brick": 12 }
+Last site house_of_life true paid { &"brick": 2 }
+4242 first 80 production { &"clay": 152, &"water": 113, &"brick": 81, &"papyrus_reed": 79, &"papyrus_scroll": 18, &"science_tablet": 12 } tech {  } tier 1
+Map 9001 start 85
+0 clay_extractor {  }
+10 water_pump {  }
+20 brick_workshop {  }
+30 worker_hut { &"brick": 6 }
+100 reed_harvester { &"brick": 5 }
+370 scribe_workshop { &"brick": 14 }
+710 tablet_workshop { &"brick": 12 }
+1000 house_of_life { &"brick": 12 }
+Last site house_of_life true paid {  }
+9001 first 60 production { &"clay": 175, &"water": 195, &"brick": 131, &"papyrus_reed": 101, &"papyrus_scroll": 44, &"science_tablet": 30 } tech {  } tier 1

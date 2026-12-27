@@ -48,6 +48,9 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		var c: Vector2i = cell_key
 		terrain_list.append([c.x, c.y, String(grid.terrain_tiles[cell_key])])
 
+	var saplings := []
+	for cell in grid.saplings:
+		saplings.append([cell.x, cell.y, grid.saplings[cell]])
 	var deposit_list: Array = []
 	for cell_key in grid.deposits:
 		var c: Vector2i = cell_key
@@ -109,6 +112,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 			"upgrade_paid": _dict_sn_to_str(b.upgrade_paid),
 			"upgrade_progress": b.upgrade_progress,
 			"upgrade_time": b.upgrade_time,
+			"upgrade_started_at": b.upgrade_started_at,
 			"delivered_items": _dict_sn_to_str(b.delivered_items),
 			"tier": b.tier,
 			"dispatch_cursor": b.dispatch_cursor,
@@ -194,6 +198,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 			"seed": sim.world_seed,
 			"generated_chunks": gen_chunks,
 			"wild_resources": true,
+			"wood_groves": true,
 			"spawn_cell": [sim.world_gen.spawn_cell.x, sim.world_gen.spawn_cell.y] if sim.world_gen != null else [28, 80],
 			"mastaba_origin": [sim.world_gen.mastaba_origin.x, sim.world_gen.mastaba_origin.y] if sim.world_gen != null else [29, 78],
 		},
@@ -229,6 +234,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 			grid.playable_bounds.size.y,
 		],
 		"terrain": terrain_list,
+		"saplings": saplings,
 		"deposits": deposit_list,
 		"decor": decor_list,
 		"roads": road_list,
@@ -262,9 +268,13 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 	for entry in data.get("terrain", []):
 		new_grid.set_terrain(Vector2i(int(entry[0]), int(entry[1])), StringName(str(entry[2])))
 
+	for entry in data.get("saplings", []):
+		new_grid.saplings[Vector2i(int(entry[0]), int(entry[1]))] = float(entry[2])
 	for entry in data.get("deposits", []):
 		var dep_cell := Vector2i(int(entry[0]), int(entry[1]))
 		var dep_id := StringName(str(entry[2]))
+		if dep_id == &"sand":
+			continue
 		if entry.size() >= 5:
 			new_grid.set_deposit(dep_cell, dep_id, int(entry[3]), int(entry[4]))
 		else:
@@ -399,6 +409,7 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 		b.upgrade_cost = _dict_str_to_sn(bd.get("upgrade_cost", {}))
 		b.upgrade_paid = _dict_str_to_sn(bd.get("upgrade_paid", {}))
 		b.upgrade_progress = float(bd.get("upgrade_progress", 0.0))
+		b.upgrade_started_at = float(bd.get("upgrade_started_at", b.created_at_time))
 		b.upgrade_time = maxf(1.0, float(bd.get("upgrade_time", 4.0)))
 		b.delivered_items = _dict_str_to_sn(bd.get("delivered_items", {}))
 		b.tier = int(bd.get("tier", 0))
@@ -490,12 +501,14 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			max_s_id = maxi(max_s_id, sid)
 	sim._next_salvage_id = maxi(int(data.get("next_salvage_id", 1)), max_s_id + 1)
 
-	if sim.world_gen != null and not data.get("world_gen", {}).get("wild_resources", false):
+	if sim.world_gen != null and not data.get("world_gen", {}).get("wood_groves", false):
 		var reserved := {}
 		for pile in sim.salvage_piles.values():
 			reserved[pile["cell"]] = true
-		for chunk in sim.world_gen.generated_chunks:
-			sim.world_gen.add_wild_resources(new_grid, chunk, reserved)
+		sim.world_gen.restore_legacy_groves(new_grid, reserved)
+		if not data.get("world_gen", {}).get("wild_resources", false):
+			for chunk in sim.world_gen.generated_chunks:
+				sim.world_gen.add_wild_resources(new_grid, chunk, reserved)
 
 	# Migrate any legacy abstract global_stock (from pre-v7 saves) into physical warehouses or salvage piles!
 	if not sim.global_stock.is_empty():

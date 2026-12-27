@@ -1,0 +1,301 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/admin_doc.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/barley.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/baskets.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/beams.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/bow_arrows.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/bread.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/brick.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/bronze_ingot.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/bronze_tools.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/bronze_weapon.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/carpentry_parts.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/charcoal.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/clay.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/copper_ingot.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/copper_ore.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/copper_tools.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/copper_weapon.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/cut_stone.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/dates.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/fired_brick.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/fish.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/flax.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/flour.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/gold_bar.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/gold_ore.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/granite.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/imperial_archive.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/ink.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/limestone.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/linen_cloth.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/metal_parts.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/mortar.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/oil.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/papyrus_reed.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/papyrus_scroll.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/planks.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/plant_fiber.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/plaster.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/polished_stone.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/precious_goods.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/ration.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/raw_wood.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/rope.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/sails.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/sand.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/science_instrument.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/science_manuscript.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/science_tablet.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/ship_parts.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/tech_treatise.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/tin_ore.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/water.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/wheat.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/wheels.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/resources/wood_shield.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+resources55
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/advanced_workshops.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/bronze_alloy.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/carts.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/conservation.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/copper_prospecting.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/copper_tools.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/fast_roads.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/goldsmithing.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/grand_monuments_1.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/great_pyramid_tech.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/imperial_admin.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/logistics.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/masonry.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/pharaoh_feasts.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/royal_roads.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/techs/stewardship.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+techs16
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/tools/clear.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/tools/erase.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+WARNING: Loaded resource as image file, this will not work on export: 'res://assets/icons/tools/select.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://.godot/icon_review.gd:12)
+tools3

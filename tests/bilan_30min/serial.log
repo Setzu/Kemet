@@ -1,0 +1,19 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+=== KEMET 30-MIN PACING SIMULATION (3 seeds x 5 profiles) ===
+mastaba false 0
+warehouse false 20
+clay_extractor true 1
+beginner 1337 steps 1 bricks 0 stock 30 tablets 0 tech 0 orders 0 tier 0 times [1800.0, 1800.0, 1800.0, 1800.0]
+mastaba false 0
+warehouse false 20
+clay_extractor true 2
+beginner 4242 steps 1 bricks 0 stock 30 tablets 0 tech 0 orders 0 tier 0 times [1800.0, 1800.0, 1800.0, 1800.0]
+mastaba false 0
+warehouse false 20
+clay_extractor true 2
+beginner 9001 steps 1 bricks 0 stock 30 tablets 0 tech 0 orders 0 tier 0 times [1800.0, 1800.0, 1800.0, 1800.0]
+
+Profile      | 1stProd | 1stTech | 1stComm | MastT1  | DeadTime | MaxStreak | Techs | Bricks | Tablets | Softlock
+-------------+---------+---------+---------+---------+----------+-----------+-------+--------+---------+---------
+beginner     |  30.0m  |  30.0m  |  30.0m  |  30.0m  |      0s  |       0s  |   0.0 |      0 |       0 | 0

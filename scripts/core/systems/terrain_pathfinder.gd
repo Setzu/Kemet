@@ -259,6 +259,8 @@ static func _is_walkable(grid: WorldGrid, cell: Vector2i) -> bool:
 		return false
 	if grid.has_building(cell):
 		return false
+	if grid.get_deposit(cell) != &"":
+		return false
 	if grid.has_decor(cell):
 		return false
 	return true

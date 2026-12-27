@@ -1,0 +1,19 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+Map 9001 start 0
+0 clay_extractor {  }
+10 water_pump {  }
+20 brick_workshop {  }
+30 worker_hut { &"brick": 6 }
+100 reed_harvester { &"brick": 5 }
+300 reed_harvester { &"brick": 5 } tech  {  }
+350 scribe_workshop { &"brick": 14 }
+600 scribe_workshop { &"brick": 14 } tech  {  }
+730 tablet_workshop { &"brick": 12 }
+900 tablet_workshop { &"brick": 12 } tech  {  }
+1020 house_of_life { &"brick": 12 }
+Relier la route isolée house_of_life
+1200 house_of_life { &"brick": 9 } tech  {  }
+First tech 1410
+Last site house_of_life true paid { &"brick": 12 }
+9001 first 60 production { &"clay": 139, &"water": 156, &"brick": 107, &"papyrus_reed": 75, &"papyrus_scroll": 31, &"science_tablet": 20 } tech { &"masonry": true } tier 0

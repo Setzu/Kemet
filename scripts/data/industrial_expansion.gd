@@ -138,6 +138,11 @@ static func _make_building(
 	b.tooltip = "Installation industrielle : %s." % display_name
 	b.category = category
 	b.placement_mode = placement
+	if id == &"tree_nursery":
+		b.tooltip = "Plante en lisière des camps à 8 cases ou moins. Croissance en 90 s, jusqu’à 3 arbres en bordure par camp."
+	if id == &"timber_camp":
+		b.required_deposit_id = &"raw_wood"
+		b.tooltip = "Installez le camp en lisière d’un bosquet. La coupe cesse quand les arbres sont épuisés."
 	b.required_tech_id = req_tech
 	b.build_cost = cost
 	b.input_items = inputs
@@ -159,7 +164,8 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		_make_building(&"mortar_mixer", "Atelier de mortier", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"masonry", {&"brick": 15, &"cut_stone": 8}, {&"sand": 2, &"limestone": 1, &"water": 1}, {&"mortar": 2}, 6.0),
 		_make_building(&"stone_polisher", "Atelier de polissage", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"advanced_workshops", {&"cut_stone": 25, &"copper_ingot": 10}, {&"cut_stone": 2, &"sand": 1}, {&"polished_stone": 1}, 8.0),
 		# Wood
-		_make_building(&"timber_camp", "Camp de bûcherons", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.NEAR_WATER, &"", {&"brick": 10}, {}, {&"raw_wood": 1}, 4.5),
+		_make_building(&"timber_camp", "Camp de bûcherons", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT, &"", {&"brick": 10}, {}, {&"raw_wood": 1}, 4.5),
+		_make_building(&"tree_nursery", "Pépinière", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 12}, {&"water": 4}, {}, 30.0),
 		_make_building(&"sawmill", "Scierie", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"carpentry", {&"brick": 18, &"raw_wood": 10}, {&"raw_wood": 2}, {&"planks": 2, &"plant_fiber": 1}, 6.0),
 		_make_building(&"charcoal_burner", "Charbonnière", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"carpentry", {&"brick": 14}, {&"raw_wood": 2}, {&"charcoal": 2}, 5.5),
 		_make_building(&"wheelwright", "Charronnerie", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"carts", {&"planks": 15, &"copper_ingot": 8}, {&"planks": 2, &"copper_ingot": 1}, {&"wheels": 2}, 8.0),
@@ -179,17 +185,17 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		# Knowledge & Research (Labs + 4-Era Science Pack Workshops)
 		_make_house_of_life(&"house_of_life", "Maison de Vie", 12.0, 24, true, &"grand_house_of_life", {&"cut_stone": 30, &"copper_ingot": 12, &"planks": 15}, &"accounting"),
 		_make_house_of_life(&"grand_house_of_life", "Grande Maison de Vie", 24.0, 40, false, &"", {}, &""),
-		_make_science_workshop(&"tablet_workshop", "Atelier de tablettes", &"", {&"brick": 12}, {&"clay": 1, &"papyrus_scroll": 1}, {&"science_tablet": 1}, 7.5, &"scribe_workshop"),
-		_make_science_workshop(&"scriptorium", "Scriptorium savant", &"copper_prospecting", {&"brick": 20, &"cut_stone": 12}, {&"papyrus_scroll": 1, &"cut_stone": 1, &"copper_ingot": 1}, {&"science_manuscript": 1}, 10.0, &"ink_workshop"),
-		_make_science_workshop(&"instrument_workshop", "Atelier d'instruments", &"bronze_alloy", {&"cut_stone": 25, &"planks": 15, &"bronze_ingot": 8}, {&"bronze_ingot": 1, &"planks": 1, &"rope": 1}, {&"science_instrument": 1}, 12.0, &"toolmaker"),
+		_make_science_workshop(&"tablet_workshop", "Atelier de tablettes", &"", {&"brick": 12}, {&"clay": 1, &"papyrus_scroll": 1}, {&"science_tablet": 1}, 7.5),
+		_make_science_workshop(&"scriptorium", "Scriptorium savant", &"copper_prospecting", {&"brick": 20, &"cut_stone": 12}, {&"papyrus_scroll": 1, &"cut_stone": 1, &"copper_ingot": 1}, {&"science_manuscript": 1}, 10.0),
+		_make_science_workshop(&"instrument_workshop", "Atelier d'instruments", &"bronze_alloy", {&"cut_stone": 25, &"planks": 15, &"bronze_ingot": 8}, {&"bronze_ingot": 1, &"planks": 1, &"rope": 1}, {&"science_instrument": 1}, 12.0),
 		_make_building(&"ink_workshop", "Atelier d'encre", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"accounting", {&"brick": 16}, {&"charcoal": 1, &"water": 1}, {&"ink": 2}, 5.5),
 		_make_building(&"academy", "Académie royale", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"imperial_admin", {&"cut_stone": 30, &"polished_stone": 15, &"gold_bar": 8}, {&"papyrus_scroll": 2, &"ink": 1}, {&"tech_treatise": 1}, 12.0, Vector2i(3, 3), 3),
 		# Military Industry & Automated Defense (Phase 3)
-		_make_science_workshop(&"armory", "Armurerie", &"", {&"brick": 15}, {&"raw_wood": 1, &"papyrus_reed": 1}, {&"wood_shield": 1}, 7.0, &"toolmaker"),
-		_make_defense_building(&"guard_post", "Poste de garde", &"", {&"brick": 12}, Vector2i(2, 2), 10.0, 1.2, 10.0, {&"wood_shield": 1, &"copper_weapon": 1, &"bronze_weapon": 1, &"ration": 1}, &"survey_obelisk"),
-		_make_defense_building(&"watchtower", "Tour de surveillance", &"", {&"brick": 10}, Vector2i(2, 2), 12.0, 1.0, 18.0, {&"bow_arrows": 1, &"wood_shield": 1}, &"survey_obelisk"),
-		_make_defense_building(&"barracks", "Caserne royale", &"copper_prospecting", {&"brick": 25, &"cut_stone": 15}, Vector2i(3, 3), 16.0, 2.5, 16.0, {&"copper_weapon": 1, &"bronze_weapon": 1, &"wood_shield": 1, &"bow_arrows": 1, &"ration": 1}, &"artisan_house"),
-		_make_defense_building(&"fortified_wall", "Muraille de brique", &"masonry", {&"brick": 6}, Vector2i(1, 1), 4.0, 0.6, 4.0, {}, &"stone_mason"),
+		_make_science_workshop(&"armory", "Armurerie", &"", {&"brick": 15}, {&"raw_wood": 1, &"papyrus_reed": 1}, {&"wood_shield": 1}, 7.0),
+		_make_defense_building(&"guard_post", "Poste de garde", &"", {&"brick": 12}, Vector2i(2, 2), 10.0, 1.2, 10.0, {&"wood_shield": 1, &"copper_weapon": 1, &"bronze_weapon": 1, &"ration": 1}),
+		_make_defense_building(&"watchtower", "Tour de surveillance", &"", {&"brick": 10}, Vector2i(2, 2), 12.0, 1.0, 18.0, {&"bow_arrows": 1, &"wood_shield": 1}),
+		_make_defense_building(&"barracks", "Caserne royale", &"copper_prospecting", {&"brick": 25, &"cut_stone": 15}, Vector2i(3, 3), 16.0, 2.5, 16.0, {&"copper_weapon": 1, &"bronze_weapon": 1, &"wood_shield": 1, &"bow_arrows": 1, &"ration": 1}),
+		_make_defense_building(&"fortified_wall", "Muraille de brique", &"masonry", {&"brick": 6}, Vector2i(1, 1), 4.0, 0.6, 4.0, {}),
 		# Royal Commissions Depot (Phase 5)
 		_make_royal_depot(),
 		# Dynamic Environment & Nile Engineering (Phase 6)
@@ -201,13 +207,13 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		# External Trade (Phase 8)
 		_make_trading_post(),
 		# Endgame Regional Monuments (Phase 10)
-		_make_endgame_monument(&"grand_obelisk", "Obélisque monumental", &"grand_monuments_1", Vector2i(3, 3), &"survey_obelisk",
+		_make_endgame_monument(&"grand_obelisk", "Obélisque monumental", &"grand_monuments_1", Vector2i(3, 3),
 			[{&"cut_stone": 120, &"bronze_ingot": 40, &"rope": 30}, {&"polished_stone": 100, &"gold_bar": 30}],
 			PackedStringArray(["Socle de granite", "Aiguille dorée", "Obélisque monumental achevé"])),
-		_make_endgame_monument(&"solar_temple", "Grand Temple de Rê", &"imperial_admin", Vector2i(5, 5), &"step_pyramid",
+		_make_endgame_monument(&"solar_temple", "Grand Temple de Rê", &"imperial_admin", Vector2i(5, 5),
 			[{&"cut_stone": 250, &"beams": 80, &"mortar": 120}, {&"polished_stone": 200, &"linen_cloth": 80, &"bronze_ingot": 100}, {&"gold_bar": 80, &"precious_goods": 40, &"tech_treatise": 30}],
 			PackedStringArray(["Fondations sacrées", "Colonnade hypostyle", "Sanctuaire doré", "Grand Temple de Rê achevé"])),
-		_make_endgame_monument(&"royal_palace", "Palais royal de Memphis", &"great_pyramid_tech", Vector2i(5, 5), &"great_pyramid",
+		_make_endgame_monument(&"royal_palace", "Palais royal de Memphis", &"great_pyramid_tech", Vector2i(5, 5),
 			[{&"fired_brick": 350, &"planks": 150, &"mortar": 150}, {&"polished_stone": 300, &"linen_cloth": 120, &"copper_tools": 60}, {&"gold_bar": 150, &"precious_goods": 80, &"tech_treatise": 60}],
 			PackedStringArray(["Enceinte royale", "Salles d'audience", "Jardins impériaux", "Palais royal achevé"])),
 	]
@@ -221,7 +227,6 @@ static func _make_endgame_monument(
 	display_name: String,
 	req_tech: StringName,
 	fp: Vector2i,
-	fallback_visual: StringName,
 	tiers: Array[Dictionary],
 	names: PackedStringArray
 ) -> BuildingData:
@@ -237,7 +242,7 @@ static func _make_endgame_monument(
 	b.buildable_directly = true
 	b.max_count = 0
 	b.build_time = 0.0
-	b.visual_style = fallback_visual
+	b.visual_style = id
 	b.tier_requirements = tiers
 	b.tier_names = names
 	var acc: Dictionary = {}
@@ -252,7 +257,6 @@ static func _make_trading_post() -> BuildingData:
 	var b := _make_building(&"trading_post", "Comptoir commercial", BuildingData.Category.STORAGE, BuildingData.PlacementMode.OPEN_SAND, &"logistics", {&"brick": 20, &"planks": 8}, {}, {}, 0.0, Vector2i(3, 3), 2)
 	b.max_input_storage = 160
 	b.max_output_storage = 80
-	b.visual_style = &"warehouse"
 	b.tooltip = "Échange physiquement vos surplus industriels avec les caravanes étrangères (Nubie, Sinaï, Byblos, Pount, Koush) selon vos seuils."
 	return b
 
@@ -261,7 +265,6 @@ static func _make_river_port() -> BuildingData:
 	var b := _make_building(&"river_port", "Port fluvial du Nil", BuildingData.Category.STORAGE, BuildingData.PlacementMode.ADJACENT_TO_WATER, &"carpentry", {&"brick": 25, &"planks": 15}, {}, {}, 0.0, Vector2i(3, 3), 3)
 	b.max_input_storage = 250
 	b.max_output_storage = 100
-	b.visual_style = &"warehouse"
 	b.tooltip = "Relie votre réseau routier au Nil. Embarque et débarque de grands volumes de marchandises par bateaux."
 	return b
 
@@ -270,7 +273,6 @@ static func _make_shipyard() -> BuildingData:
 	var b := _make_building(&"shipyard", "Chantier naval", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.ADJACENT_TO_WATER, &"shipbuilding", {&"planks": 25, &"rope": 10, &"brick": 20}, {&"planks": 2, &"rope": 1}, {&"ship_parts": 1}, 12.0, Vector2i(3, 3), 2)
 	b.max_input_storage = 80
 	b.max_output_storage = 20
-	b.visual_style = &"sawmill"
 	b.tooltip = "Construit des coques de navires et permet d'armer des barques, bateaux de marchandises et barges du Nil."
 	return b
 
@@ -279,7 +281,6 @@ static func _make_flood_dike() -> BuildingData:
 	var b := _make_building(&"flood_dike", "Digue du Nil", BuildingData.Category.STORAGE, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 8}, {}, {}, 0.0, Vector2i(1, 1), 0)
 	b.max_input_storage = 0
 	b.max_output_storage = 0
-	b.visual_style = &"stone_mason"
 	b.tooltip = "Protège les routes et installations dans un rayon de 7 cases contre les ralentissements des crues et tempêtes de sable."
 	return b
 
@@ -288,7 +289,6 @@ static func _make_irrigation_canal() -> BuildingData:
 	var b := _make_building(&"irrigation_canal", "Canal d'irrigation", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 6}, {}, {}, 0.0, Vector2i(1, 1), 0)
 	b.max_input_storage = 0
 	b.max_output_storage = 0
-	b.visual_style = &"water_pump"
 	b.tooltip = "Irrigue les cultures dans un rayon de 8 cases (+30 % de rendement agricole, même en saison sèche)."
 	return b
 
@@ -297,7 +297,6 @@ static func _make_royal_depot() -> BuildingData:
 	var b := _make_building(&"royal_depot", "Comptoir royal", BuildingData.Category.STORAGE, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 12}, {}, {}, 0.0, Vector2i(3, 3), 2)
 	b.max_input_storage = 200
 	b.max_output_storage = 60
-	b.visual_style = &"warehouse"
 	b.tooltip = "Reçoit physiquement les livraisons destinées aux commandes royales actives et réceptionne les récompenses de Pharaon."
 	return b
 
@@ -317,7 +316,6 @@ static func _make_house_of_life(
 	b.max_input_storage = max_in
 	b.buildable_directly = buildable
 	b.building_tier = 1 if buildable else 2
-	b.visual_style = &"house_of_life"
 	b.upgrade_to_id = upg_to
 	b.upgrade_cost = upg_cost
 	b.upgrade_required_tech_id = upg_tech
@@ -332,11 +330,9 @@ static func _make_science_workshop(
 	cost: Dictionary,
 	inputs: Dictionary,
 	outputs: Dictionary,
-	craft_time: float,
-	fallback_visual: StringName
+	craft_time: float
 ) -> BuildingData:
 	var b := _make_building(id, display_name, BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, req_tech, cost, inputs, outputs, craft_time)
-	b.visual_style = fallback_visual
 	return b
 
 
@@ -349,15 +345,13 @@ static func _make_defense_building(
 	def_radius: float,
 	def_power: float,
 	surv_radius: float,
-	accepted_equip: Dictionary,
-	fallback_visual: StringName
+	accepted_equip: Dictionary
 ) -> BuildingData:
 	var b := _make_building(id, display_name, BuildingData.Category.DEFENSE, BuildingData.PlacementMode.OPEN_SAND, req_tech, cost, accepted_equip, {}, 0.0, footprint, 0)
 	b.defense_radius = def_radius
 	b.defense_power = def_power
 	b.surveillance_radius = surv_radius
 	b.max_input_storage = 10
-	b.visual_style = fallback_visual
 	b.tooltip = "Protection automatisée (rayon %.0f cases, puissance %.1f). Équipements consommés uniquement lors d'une interception réelle." % [def_radius, def_power]
 	return b
 

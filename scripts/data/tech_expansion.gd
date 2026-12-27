@@ -32,6 +32,8 @@ static func register_all(registry: DataRegistry) -> void:
 
 	var new_techs: Array[Array] = [
 		# --- Ère I : Argile et Limon ---
+		[&"forestry", 1, &"craft", "Exploitation du bois", "Récoltez le bois des bosquets et replantez les arbres.", {}, [&"logistics"], [], 106],
+		[&"village_guard", 1, &"logistics", "Garde du village", "Fabriquez des boucliers et protégez les routes. Les raids deviennent possibles si votre prospérité attire des bandits.", {}, [&"forestry"], [], 107],
 		[&"weaving", 1, &"craft", "Tressage & Lin", "Débloque la culture du lin, la corderie et le tissage artisanal.", {&"brick": 18, &"papyrus_scroll": 8}, [], [&"flax_field", &"rope_maker", &"loom_workshop"], 101],
 		[&"pottery", 1, &"craft", "Poterie & Jarres", "Améliore le stockage des ateliers (+15 %) grâce aux amphores d'argile.", {&"brick": 22, &"papyrus_scroll": 10}, [], [], 102],
 		[&"primitive_irrigation", 1, &"agriculture", "Irrigation primitive", "Prépare les canaux et bassins permettant d'étendre les cultures loin du Nil.", {&"brick": 24, &"papyrus_scroll": 12}, [], [], 103],
@@ -101,6 +103,47 @@ static func register_all(registry: DataRegistry) -> void:
 		registry.register_tech(t)
 
 	_apply_science_pack_progression(registry)
+	_stage_industries(registry)
+
+
+static func _stage_industries(registry: DataRegistry) -> void:
+	var branches := {
+		&"weaving": &"logistics", &"cartography": &"logistics",
+		&"primitive_irrigation": &"pottery", &"pottery": &"masonry",
+		&"copper_prospecting": &"masonry", &"carpentry": &"forestry",
+		&"animal_transport": &"carpentry", &"lifting_techniques": &"carpentry",
+		&"primitive_navigation": &"carpentry", &"bronze_alloy": &"village_guard",
+	}
+	for id in branches:
+		var tech := registry.get_tech(id)
+		if not tech.prerequisites.has(branches[id]):
+			tech.prerequisites.append(branches[id])
+	var stages := {
+		&"masonry": [&"limestone_quarry"],
+		&"logistics": [&"royal_depot"],
+		&"pottery": [&"sand_dredger", &"mortar_mixer"],
+		&"site_planning": [&"flood_dike", &"fortified_wall"],
+		&"cartography": [&"watchtower"],
+		&"conservation": [&"date_grove", &"fishery"],
+		&"primitive_irrigation": [&"barley_field", &"irrigation_canal"],
+		&"forestry": [&"timber_camp", &"tree_nursery"],
+		&"village_guard": [&"guard_post", &"armory"],
+		&"carpentry": [&"brick_kiln"],
+		&"animal_transport": [&"trading_post"],
+
+		&"primitive_navigation": [&"river_port"],
+		&"lifting_techniques": [&"loom_workshop"],
+	}
+	for id in stages:
+		for bid in stages[id]:
+			var building := registry.get_building(bid)
+			var old := registry.get_tech(building.required_tech_id)
+			if old != null:
+				old.unlocks_buildings.erase(bid)
+			building.required_tech_id = id
+			var tech := registry.get_tech(id)
+			if not tech.unlocks_buildings.has(bid):
+				tech.unlocks_buildings.append(bid)
 
 
 static func _apply_science_pack_progression(registry: DataRegistry) -> void:
@@ -112,7 +155,7 @@ static func _apply_science_pack_progression(registry: DataRegistry) -> void:
 	if t_bronze != null and not t_bronze.unlocks_buildings.has(&"instrument_workshop"):
 		t_bronze.unlocks_buildings.append(&"instrument_workshop")
 
-	# Rebalance all 40 tech costs onto the 4 progressive Science Packs without circular locks.
+	# Rebalance all tech costs onto the 4 progressive Science Packs without circular locks.
 	# Gateways that unlock the next tier's science workshop ONLY require prior-tier packs!
 	var gateway_era2: Array[StringName] = [&"copper_prospecting", &"carpentry", &"animal_transport", &"primitive_navigation", &"lifting_techniques"]
 	var gateway_era3: Array[StringName] = [&"bronze_alloy"]

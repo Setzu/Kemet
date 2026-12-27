@@ -1,0 +1,75 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+clay_extractor  { &"brick": 4 }
+water_pump  {  }
+reed_harvester  { &"brick": 5 }
+limestone_quarry masonry { &"brick": 6 }
+wheat_field stewardship { &"brick": 6 }
+copper_mine copper_prospecting { &"brick": 12, &"cut_stone": 6 }
+tin_mine bronze_alloy { &"brick": 16, &"cut_stone": 10, &"copper_ingot": 4 }
+gold_mine goldsmithing { &"brick": 25, &"cut_stone": 20, &"bronze_ingot": 10 }
+brick_workshop  { &"brick": 12 }
+stone_mason masonry { &"brick": 20 }
+scribe_workshop  { &"brick": 14 }
+bakery stewardship { &"brick": 25, &"cut_stone": 10 }
+copper_smelter copper_prospecting { &"brick": 24, &"cut_stone": 12 }
+bronze_foundry bronze_alloy { &"brick": 30, &"cut_stone": 18, &"copper_ingot": 10 }
+gold_refinery goldsmithing { &"brick": 40, &"cut_stone": 30, &"bronze_ingot": 18 }
+warehouse logistics { &"brick": 20 }
+worker_hut  { &"brick": 6 }
+survey_obelisk cartography { &"brick": 10 }
+sand_dredger pottery { &"brick": 8 }
+brick_kiln carpentry { &"brick": 20, &"cut_stone": 10 }
+mortar_mixer pottery { &"brick": 15, &"cut_stone": 8 }
+stone_polisher advanced_workshops { &"cut_stone": 25, &"copper_ingot": 10 }
+timber_camp fast_roads { &"brick": 10 }
+tree_nursery carpentry { &"brick": 12 }
+sawmill carpentry { &"brick": 18, &"raw_wood": 10 }
+charcoal_burner carpentry { &"brick": 14 }
+wheelwright carts { &"planks": 15, &"copper_ingot": 8 }
+flax_field weaving { &"brick": 10 }
+rope_maker weaving { &"brick": 14 }
+loom_workshop lifting_techniques { &"brick": 18, &"planks": 8 }
+sailmaker shipbuilding { &"planks": 20, &"linen_cloth": 10 }
+toolmaker copper_tools { &"brick": 20, &"copper_ingot": 10 }
+jeweler goldsmithing { &"cut_stone": 25, &"gold_bar": 6 }
+barley_field primitive_irrigation { &"brick": 10 }
+grain_mill stewardship { &"brick": 16, &"cut_stone": 8 }
+fishery conservation { &"brick": 12 }
+date_grove conservation { &"brick": 12 }
+house_of_life  { &"brick": 12 }
+tablet_workshop  { &"brick": 12 }
+scriptorium copper_prospecting { &"brick": 20, &"cut_stone": 12 }
+instrument_workshop bronze_alloy { &"cut_stone": 25, &"planks": 15, &"bronze_ingot": 8 }
+ink_workshop accounting { &"brick": 16 }
+academy imperial_admin { &"cut_stone": 30, &"polished_stone": 15, &"gold_bar": 8 }
+armory copper_tools { &"brick": 15 }
+guard_post fast_roads { &"brick": 12 }
+watchtower cartography { &"brick": 10 }
+barracks copper_prospecting { &"brick": 25, &"cut_stone": 15 }
+fortified_wall site_planning { &"brick": 6 }
+royal_depot logistics { &"brick": 12 }
+flood_dike site_planning { &"brick": 8 }
+irrigation_canal primitive_irrigation { &"brick": 6 }
+river_port primitive_navigation { &"brick": 25, &"planks": 15 }
+shipyard shipbuilding { &"planks": 25, &"rope": 10, &"brick": 20 }
+trading_post animal_transport { &"brick": 20, &"planks": 8 }
+masonry[]
+logistics[]
+fast_roads[&"masonry"]
+conservation[&"logistics"]
+stewardship[&"logistics"]
+copper_prospecting[&"logistics", &"masonry"]
+copper_tools[&"copper_prospecting"]
+grand_monuments_1[&"stewardship", &"copper_prospecting"]
+weaving[&"logistics"]
+pottery[&"masonry"]
+primitive_irrigation[&"pottery"]
+cartography[&"logistics"]
+site_planning[&"masonry"]
+carpentry[&"masonry"]
+accounting[&"stewardship"]
+animal_transport[&"logistics"]
+advanced_irrigation[&"primitive_irrigation", &"carpentry"]
+lifting_techniques[&"masonry", &"weaving"]
+primitive_navigation[&"weaving", &"cartography"]

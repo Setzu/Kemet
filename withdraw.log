@@ -1,0 +1,12 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+Before { &"brick": 119, &"clay": 254, &"papyrus_reed": 78, &"papyrus_scroll": 9, &"water": 157 }
+Warehouse at start { 2: { &"brick": 59, &"clay": 100, &"papyrus_reed": 45, &"papyrus_scroll": 8 } }
+1199 { &"brick": 40, &"clay": 100, &"papyrus_reed": 42, &"papyrus_scroll": 12 } { &"clay": 8, &"water": 0 } { &"clay": 9, &"water": 0 }
+2399 { &"brick": 30, &"clay": 90, &"papyrus_reed": 37, &"papyrus_scroll": 17 } { &"clay": 12, &"water": 0 } { &"clay": 7, &"water": 0 }
+3599 { &"brick": 30, &"clay": 78, &"papyrus_reed": 29, &"papyrus_scroll": 22 } { &"clay": 12, &"water": 0 } { &"clay": 12, &"water": 0 }
+4799 { &"brick": 35, &"clay": 70, &"papyrus_reed": 22, &"papyrus_scroll": 28 } { &"clay": 12, &"water": 0 } { &"clay": 12, &"water": 0 }
+5999 { &"brick": 41, &"clay": 63, &"papyrus_reed": 14, &"papyrus_scroll": 34 } { &"clay": 12, &"water": 0 } { &"clay": 11, &"water": 0 }
+Warehouse trips incl. ongoing { "brick -> 1": 31, "papyrus_reed -> 11": 32, "clay -> 4": 21, "clay -> 12": 16 }
+Stock after 600s { &"brick": 41, &"clay": 63, &"papyrus_reed": 14, &"papyrus_scroll": 34 }
+After { &"brick": 157, &"clay": 254, &"papyrus_reed": 100, &"papyrus_scroll": 35, &"water": 229 }

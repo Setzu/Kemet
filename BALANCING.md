@@ -3,7 +3,7 @@
 ## 1. Philosophie d'équilibrage
 
 - **Aucune stratégie unique dominante** : les recettes alternatives, la géographie (proximité du Nil vs gisements désertiques) et les moyens de transport (ouvriers, charrettes, bateaux, caravanes) offrent des arbitrages réels.
-- **Zéro softlock** : les ressources de départ garantissent toujours la construction de la boucle initiale (Argile + Eau → Briques, Roseaux → Rouleaux de papyrus) et une réserve minimale de 25 briques est protégée avant la construction du premier Atelier de briques.
+- **Démarrage sans briques** — La première cabane d’extraction et le premier atelier de briques coûtent zéro. Les exemplaires supplémentaires coûtent respectivement 4 et 12 briques. La réserve de l’entrepôt initial est de 30 briques.
 - **Zéro attente artificielle** : les coûts technologiques et monumentaux augmentent avec la capacité industrielle réelle du joueur.
 - **Remboursement à 100 %** : la démolition de routes et bâtiments rembourse intégralement les matériaux dépensés, encourageant la réorganisation industrielle.
 
@@ -28,7 +28,7 @@
 ### Stock de départ
 | Ressource | Quantité initiale |
 |---|---:|
-| Brique | 65 |
+| Brique | 85 |
 | Autres ressources | 0 |
 
 ### Réserves par tuile de gisement (base)
@@ -101,5 +101,44 @@
 | `scribe_workshop` (T1 / T2) | 20 br. · 16,0 s / 8,8 s | **14 br. · 9,0 s / 5,0 s** | Corrige le déséquilibre 2:1 qui étranglait toute la recherche Ère I |
 | `tablet_workshop` / `house_of_life` / `royal_depot` | 15 (8,0 s) / 15 / 18 br. | **12 (7,5 s) / 12 / 12 br.** | Permet d'investir dans science et commandes royales entre 10 et 20 min |
 | `warehouse` | 30 br. + 20 pierres (`masonry`→`logistics`) | **20 briques (`logistics` racine)** | Débloque la logistique dès 5–10 min sans imposer la maçonnerie d'abord |
-| Techs Ère I (`masonry` / `logistics` / `site_planning` / opt.) | 15 / 20 / 25 / 20–25 | **10 / 12 / 15 / 14–18** | 3 ouvertures parallèles dès le début (*Maçonnerie*, *Logistique*, *Tressage*) |
+| Techs Ère I (`masonry` / `logistics` / `site_planning` / opt.) | 15 / 20 / 25 / 20–25 | **10 / 12 / 15 / 14–18** | Deux ouvertures (*Maçonnerie*, *Logistique*), puis *Tressage* après *Logistique* |
 | Commandes royales Ère I | 40 br. / 25 roul. / 20 rations+25 br. | **25 br. / 12 roul. / 15 br.+8 roul.** | Toutes honorables en Ère I sans nécessiter les rations d'Ère II |
+
+## Nouvelle progression du village
+
+Cinq bâtiments sont disponibles dès le départ. Le joueur découvre le scribe après 30 briques, les tablettes après 10 rouleaux et la Maison de Vie après 6 tablettes. Les chiffres ci-dessous mesurent le placement des fondations et la fin de la première recherche. Chaque ligne représente une partie avec des décisions toutes les dix secondes. Les temps sont indiqués en minutes et secondes.
+
+| Carte | Stock initial | Première brique | Scribe | Tablettes | Maison de Vie | Maçonnerie |
+|---|---:|---:|---:|---:|---:|---:|
+| 1337 | 85 | 1:20 | 7:50 | 16:50 | 22:40 | 30:30 |
+| 4242 | 85 | 1:20 | 9:20 | 21:30 | 28:10 | 36:30 |
+| 9001 | 85 | 1:00 | 6:10 | 11:30 | 16:20 | 23:00 |
+| 1337 | 0 | 1:30 | 8:10 | 17:10 | 23:10 | 30:50 |
+| 4242 | 0 | 1:30 | 9:20 | 22:30 | 29:10 | 37:40 |
+| 9001 | 0 | 1:00 | 5:50 | 12:10 | 17:00 | 23:30 |
+
+Le Mastaba atteint le palier 1 dans les trois essais avec 85 briques. Il reste au palier 0 lors de la première recherche dans les trois essais sans stock. Le stock standard est donc conservé. Le joueur peut entièrement reconstruire la chaîne de briques même après avoir épuisé sa réserve.
+
+Le test révèle la zone initiale, prépare les routes, raccorde l’entrepôt, construit un bâtiment à la fois et laisse le Mastaba actif. Il utilise les gisements de la carte et les livraisons des ouvriers. Sur 9001, il prolonge la route isolée de la Maison de Vie. Dans une partie réelle, le joueur doit tracer ce raccordement. Le panneau du chantier signale le problème. L’écart entre les cartes justifie de conserver les seuils de production sans ajouter de délais obligatoires.
+
+Pour reproduire les essais sous Godot 4.7.1, lancer depuis la racine du projet les commandes suivantes.
+
+~~~text
+godot --headless --path . --script tests/run_tests.gd
+godot --headless --path . --script tests/zero_start.gd -- --extended --standard
+godot --headless --path . --script tests/zero_start.gd -- --extended
+~~~
+
+Les journaux finaux se trouvent dans tests/bilan_30min/final_*.log. Cette mesure porte sur le plan débutant jusqu’à la première recherche, avec une limite de 45 minutes. Les autres branches et les ères suivantes sont couvertes par les tests fonctionnels et la validation du graphe, sans mesure de durée sur une campagne complète.
+
+## Ordre des livraisons automatiques
+
+Les routes dédiées sont examinées en premier. Les priorités manuelles, les fournisseurs autorisés, les filtres et les réserves sont conservés. À priorité égale, chaque source classe les destinations joignables pour chaque ressource disponible.
+
+1. Les fondations et les améliorations sont servies par date de lancement, puis par identifiant en cas d’égalité. Les quantités en route sont déjà réservées. Un chantier en pause ou inaccessible ne bloque pas la file.
+2. Les ateliers qui n’ont pas de quoi lancer leur prochaine recette et les laboratoires actifs sont servis par coût de trajet routier croissant. Les demandes du monument, des commandes et des autres services passent ensuite, avant le remplissage des stocks tampons des ateliers.
+3. Le surplus va à l’entrepôt admissible le plus proche par la route. Les entrepôts réexpédient leurs stocks vers les bâtiments demandeurs sans se renvoyer automatiquement les marchandises entre eux.
+
+Le classement s’applique au départ des ouvriers. Une livraison déjà partie poursuit son trajet. La réserve initiale de 30 briques est conservée. Le mode import uniquement interdit les sorties.
+
+Les essais de tests/run_tests.gd couvrent le retrait depuis les entrepôts, les réservations, les chantiers successifs, les distances, les priorités, les filtres et les améliorations des bâtiments de recherche.

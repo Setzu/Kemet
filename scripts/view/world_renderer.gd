@@ -3,6 +3,19 @@ extends Node2D
 
 const BANDIT_CAMP := preload("res://assets/sprites/bandits/camp.png")
 const RAIDER_WALK := preload("res://assets/sprites/bandits/raider_walk.png")
+const GUARD_WALK := preload("res://assets/sprites/guards/guard_walk.png")
+const FISH_SWIM := preload("res://assets/tiles/fish_swim.png")
+const FOOTPRINT_SANDAL := preload("res://assets/tiles/footprint_sandal.png")
+const BIRD_FLY := preload("res://assets/sprites/ambient/bird_fly.png")
+const POI_SPRITES := {
+	&"ancient_ruins": preload("res://assets/sprites/pois/ancient_ruins.png"),
+	&"abandoned_camp": preload("res://assets/sprites/pois/abandoned_camp.png"),
+	&"hidden_oasis": preload("res://assets/sprites/pois/hidden_oasis.png"),
+	&"ancient_village": preload("res://assets/sprites/pois/ancient_village.png"),
+	&"forgotten_tomb": preload("res://assets/sprites/pois/forgotten_tomb.png"),
+	&"forgotten_temple": preload("res://assets/sprites/pois/forgotten_temple.png"),
+}
+const BOAT_LENGTHS := {&"skiff": 39.0, &"cargo_boat": 50.0, &"barge": 62.0}
 
 enum InfoOverlay {
 	NONE = 0,
@@ -37,6 +50,8 @@ var interaction_highlight_rect: Rect2 = Rect2()
 var interaction_highlight_progress: float = 0.0
 var selected_building_id: int = -1
 var active_info_overlay: int = InfoOverlay.NONE
+var blueprint_select_rect: Rect2i = Rect2i()
+var blueprint_paste_data: Dictionary = {}
 
 
 func set_info_overlay(overlay_mode: int) -> void:
@@ -45,6 +60,7 @@ func set_info_overlay(overlay_mode: int) -> void:
 
 var _terrain := preload("res://scripts/view/terrain_layer.gd").new()
 var _fog_texture: ImageTexture = null
+var _cloud_shadow_tex: ImageTexture = null
 var _fog_mask_image: Image = null
 var _fog_mask_tex: ImageTexture = null
 var _fog_mask_dirty: bool = true
@@ -52,7 +68,14 @@ var _fog_dirty_rects: Array[Rect2i] = []
 var _vis_bounds: Rect2i = Rect2i()
 var _fog_fade_alphas: Dictionary = {} # Vector2i -> float (1.0 -> 0.0 during Tween reveal)
 var _visual_time: float = 0.0
+var _nile := preload("res://scripts/view/nile_effects.gd").new()
+var _activity_particle_timer: float = 0.0
 var _particles: Array[Dictionary] = []
+var _footprints: Array[Dictionary] = []
+var _last_footprint_pos: Vector2 = Vector2(-99999.0, -99999.0)
+var _next_foot_right: bool = false
+var _ambient_birds: Array[Dictionary] = []
+var _bird_spawn_timer: float = 4.0
 var _floating_popups: Array[Dictionary] = []
 var _ui_font: Font = null
 
@@ -61,12 +84,17 @@ func _ready() -> void:
 	_ui_font = ThemeDB.fallback_font
 	add_child(_terrain)
 	_fog_texture = _generate_sand_fog_texture(256)
+	_cloud_shadow_tex = _generate_soft_cloud_shadow_texture(128)
 
 
 func bind_simulation(p_sim: SimulationEngine) -> void:
 	simulation = p_sim
 	_fog_fade_alphas.clear()
+	_footprints.clear()
+	_last_footprint_pos = Vector2(-99999.0, -99999.0)
 	if simulation != null:
+		_nile.reset(simulation.environment)
+		simulation.tech_unlocked.connect(_on_science_effect)
 		simulation.building_placed.connect(_on_building_placed)
 		simulation.building_constructed.connect(_on_building_constructed)
 		simulation.building_upgraded.connect(_on_building_upgraded)
@@ -92,9 +120,266 @@ func _on_map_changed_for_fog() -> void:
 
 func update_visuals(delta: float) -> void:
 	_visual_time += delta
+	if simulation != null: _nile.advance(simulation.environment, delta)
+	_update_footprints(delta)
+	_update_ambient_birds(delta)
+	_update_activity_particles(delta)
 	_update_particles(delta)
 	_update_popups(delta)
 	queue_redraw()
+
+
+func _update_ambient_birds(delta: float) -> void:
+	for i in range(_ambient_birds.size() - 1, -1, -1):
+		var bd: Dictionary = _ambient_birds[i]
+		bd["pos"] = Vector2(bd["pos"]) + Vector2(bd["vel"]) * delta
+		bd["age"] = float(bd["age"]) + delta
+		if float(bd["age"]) >= float(bd["lifetime"]):
+			_ambient_birds.remove_at(i)
+	if simulation == null or simulation.grid == null or delta <= 0.0 or _vis_bounds.size == Vector2i.ZERO:
+		return
+	_bird_spawn_timer -= delta
+	if _bird_spawn_timer > 0.0 or _ambient_birds.size() >= 6:
+		return
+	_bird_spawn_timer = randf_range(11.0, 22.0)
+	var ts := float(WorldGrid.TILE_SIZE)
+	var vis_px := Rect2(
+		Vector2(_vis_bounds.position) * ts,
+		Vector2(_vis_bounds.size) * ts
+	)
+	var from_left := randf() > 0.45
+	var start_x := vis_px.position.x - 90.0 if from_left else vis_px.end.x + 90.0
+	var start_y := randf_range(vis_px.position.y + 40.0, vis_px.end.y - 40.0)
+	var dir := Vector2(1.0 if from_left else -1.0, randf_range(-0.28, 0.28)).normalized()
+	var spd := randf_range(76.0, 108.0)
+	var flock_size := randi_range(2, 4)
+	var perp := Vector2(-dir.y, dir.x)
+	for fi in range(flock_size):
+		var side := -1.0 if (fi % 2 == 0) else 1.0
+		var rank := float((fi + 1) / 2)
+		var off := -dir * (rank * 22.0) + perp * (side * rank * 18.0)
+		_ambient_birds.append({
+			"pos": Vector2(start_x, start_y) + off,
+			"vel": dir * spd,
+			"wing_phase": randf_range(0.0, TAU),
+			"scale": randf_range(0.85, 1.15),
+			"age": 0.0,
+			"lifetime": (vis_px.size.x + 360.0) / spd,
+		})
+
+
+func _draw_water_glints() -> void:
+	if simulation == null or simulation.grid == null:
+		return
+	var grid := simulation.grid
+	var ts := float(WorldGrid.TILE_SIZE)
+	for y in range(_vis_bounds.position.y, _vis_bounds.end.y, 2):
+		for x in range(_vis_bounds.position.x, _vis_bounds.end.x, 2):
+			var c := Vector2i(x, y)
+			if not grid.is_water(c) or not _is_cell_revealed_for_draw(c):
+				continue
+			var h := hash(c)
+			if (h & 3) != 0:
+				continue
+			var phase := sin(_visual_time * (1.8 + float((h >> 2) & 7) * 0.25) + float(h & 63))
+			if phase < 0.45:
+				continue
+			var strength := (phase - 0.45) / 0.55
+			var pos := Vector2(float(x) + 0.5, float(y) + 0.5) * ts + Vector2(float((h >> 5) & 31) - 16.0, float((h >> 10) & 31) - 16.0)
+			var w := 5.0 + strength * 6.5
+			draw_line(pos - Vector2(w, 0.0), pos + Vector2(w, 0.0), Color(0.98, 0.96, 0.84, strength * 0.34), 1.4)
+
+
+func _generate_soft_cloud_shadow_texture(size_px: int) -> ImageTexture:
+	var img := Image.create_empty(size_px, size_px, false, Image.FORMAT_RGBA8)
+	var noise := FastNoiseLite.new()
+	noise.seed = 4099
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.032
+	noise.fractal_octaves = 3
+	var half := float(size_px) * 0.5
+	for y in range(size_px):
+		var dy := (float(y) - half) / half
+		for x in range(size_px):
+			var dx := (float(x) - half) / half
+			var r := sqrt(dx * dx + dy * dy)
+			if r >= 1.0:
+				continue
+			# Ultra-soft organic radial falloff warped by smooth simplex noise (zero hard edges!)
+			var n := clampf(noise.get_noise_2d(float(x), float(y)) * 0.5 + 0.5, 0.0, 1.0)
+			var falloff := pow(1.0 - smoothstep(0.12, 1.0, r), 1.8)
+			var a := clampf(falloff * smoothstep(0.28, 0.78, n), 0.0, 1.0)
+			img.set_pixel(x, y, Color(0.14, 0.15, 0.24, a))
+	return ImageTexture.create_from_image(img)
+
+
+func _draw_cloud_shadows() -> void:
+	if simulation == null or simulation.grid == null or _cloud_shadow_tex == null:
+		return
+	var ts := float(WorldGrid.TILE_SIZE)
+	var map_b := simulation.grid.playable_bounds
+	var span_x := float(map_b.size.x) * ts + 1400.0
+	var span_y := float(map_b.size.y) * ts + 1000.0
+	var origin_x := float(map_b.position.x) * ts - 700.0
+	var origin_y := float(map_b.position.y) * ts - 500.0
+	var vis_px := Rect2(
+		Vector2(_vis_bounds.position) * ts - Vector2(700.0, 500.0),
+		Vector2(_vis_bounds.size) * ts + Vector2(1400.0, 1000.0)
+	)
+	for ci in range(10):
+		var h := hash(ci * 7919 + 313)
+		var speed_x := 16.0 + float(h & 15) * 1.1
+		var speed_y := 5.0 + float((h >> 4) & 7) * 0.7
+		var start_x := float((h >> 8) & 16383)
+		var start_y := float((h >> 14) & 16383)
+		var cx := origin_x + fposmod(start_x + _visual_time * speed_x, span_x)
+		var cy := origin_y + fposmod(start_y + _visual_time * speed_y, span_y)
+		var w := 620.0 + float((h >> 2) & 7) * 55.0
+		var h_px := w * 0.66
+		var rect := Rect2(cx - w * 0.5, cy - h_px * 0.5, w, h_px)
+		if not vis_px.intersects(rect):
+			continue
+		draw_texture_rect(_cloud_shadow_tex, rect, false, Color(1.0, 1.0, 1.0, 0.085))
+
+
+func _draw_ambient_birds() -> void:
+	if _ambient_birds.is_empty():
+		return
+	var frame_sz := BIRD_FLY.get_size() * 0.5
+	for bd in _ambient_birds:
+		var pos: Vector2 = bd["pos"]
+		var vel: Vector2 = bd["vel"]
+		var sc: float = float(bd["scale"])
+		var rot := vel.angle() + PI * 0.5
+		var frame := int(_visual_time * 6.5 + float(bd["wing_phase"])) % 4
+		var src := Rect2(Vector2(frame % 2, frame >> 1) * frame_sz, frame_sz).grow(-1.0)
+		var bsize := Vector2(36.0, 36.0) * sc
+
+		# High-altitude soft shadow projected on the desert/Nile below
+		draw_set_transform(pos + Vector2(48.0, 60.0), rot, Vector2.ONE)
+		draw_texture_rect_region(BIRD_FLY, Rect2(-bsize * 0.5, bsize), src, Color(0.14, 0.09, 0.05, 0.22))
+
+		# Hand-painted Sacred Nile Ibis soaring overhead
+		draw_set_transform(pos, rot, Vector2.ONE)
+		draw_texture_rect_region(BIRD_FLY, Rect2(-bsize * 0.5, bsize), src, Color.WHITE)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _update_footprints(delta: float) -> void:
+	for i in range(_footprints.size() - 1, -1, -1):
+		var fp: Dictionary = _footprints[i]
+		fp["age"] = float(fp["age"]) + delta
+		if float(fp["age"]) >= float(fp["lifetime"]):
+			_footprints.remove_at(i)
+	if simulation == null or simulation.grid == null or player_world_pos == Vector2.ZERO:
+		return
+	if _last_footprint_pos.x < -90000.0:
+		_last_footprint_pos = player_world_pos
+		return
+	var diff := player_world_pos - _last_footprint_pos
+	var dist := diff.length()
+	if dist > 180.0:
+		# Teleport / new game / load: reset anchor without leaving a streak.
+		_last_footprint_pos = player_world_pos
+		return
+	if dist < 15.0:
+		return
+	var dir := diff / dist
+	var step_pos := player_world_pos
+	_last_footprint_pos = step_pos
+	var cell := simulation.grid.world_to_cell(step_pos)
+	if not simulation.grid.is_in_bounds(cell) or simulation.grid.is_water(cell):
+		return
+	var rtype := simulation.grid.get_road_type(cell) if simulation.grid.has_road(cell) else &""
+	if rtype == WorldGrid.ROAD_PAVED or rtype == WorldGrid.ROAD_ROYAL:
+		return
+	var perp := Vector2(-dir.y, dir.x)
+	var lat := (3.8 if _next_foot_right else -3.8)
+	var foot_pos := step_pos + perp * lat + Vector2(0.0, 5.0) - dir * 2.0
+	_footprints.append({
+		"pos": foot_pos,
+		"rot": dir.angle() + PI * 0.5,
+		"is_right": _next_foot_right,
+		"age": 0.0,
+		"lifetime": 8.0,
+		"on_dirt": rtype == WorldGrid.ROAD_DIRT,
+	})
+	_next_foot_right = not _next_foot_right
+	if _footprints.size() > 90:
+		_footprints.remove_at(0)
+
+
+func _draw_footprints() -> void:
+	if _footprints.is_empty():
+		return
+	var half_w := FOOTPRINT_SANDAL.get_width() * 0.5
+	var h := float(FOOTPRINT_SANDAL.get_height())
+	var fsize := Vector2(10.5, 10.5)
+	for fp in _footprints:
+		var age := float(fp["age"])
+		var life := float(fp["lifetime"])
+		var fade := clampf((life - age) / 3.5, 0.0, 1.0)
+		var base_a := 0.22 if bool(fp["on_dirt"]) else 0.16
+		var col := Color(1.0, 1.0, 1.0, base_a * fade)
+		var src := Rect2(half_w if bool(fp["is_right"]) else 0.0, 0.0, half_w, h)
+		draw_set_transform(Vector2(fp["pos"]), float(fp["rot"]), Vector2.ONE)
+		draw_texture_rect_region(FOOTPRINT_SANDAL, Rect2(-fsize * 0.5, fsize), src, col)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _update_activity_particles(delta: float) -> void:
+	if simulation == null or delta <= 0.0 or _particles.size() >= 60:
+		return
+	_activity_particle_timer += delta
+	if _activity_particle_timer < 0.42:
+		return
+	_activity_particle_timer = 0.0
+	for b_id in simulation.buildings:
+		if _particles.size() >= 60:
+			break
+		var b: BuildingInstance = simulation.buildings[b_id]
+		if not _vis_bounds.has_point(b.origin):
+			continue
+		if (b.is_under_construction and b.construction_progress > 0.0) or (b.is_upgrading and b.upgrade_progress > 0.0):
+			if randf() <= 0.55:
+				var c_site := b.get_world_center()
+				_particles.append({
+					"pos": c_site + Vector2(randf_range(-16.0, 16.0), randf_range(-10.0, 12.0)),
+					"vel": Vector2(randf_range(-16.0, 16.0), randf_range(-24.0, -10.0)),
+					"radius": randf_range(2.2, 4.0),
+					"color": Color(0.98, 0.88, 0.58, 0.52),
+					"age": 0.0,
+					"lifetime": randf_range(0.35, 0.65),
+				})
+			continue
+		if b.is_under_construction or not b.is_working:
+			continue
+		if randf() > 0.45:
+			continue
+		var center := b.get_world_center()
+		var bid := String(b.data.id)
+		var is_furnace := (
+			bid.contains("kiln") or bid.contains("smelter") or bid.contains("foundry")
+			or bid.contains("bakery") or bid.contains("brick") or bid.contains("furnace")
+		)
+		if is_furnace:
+			_particles.append({
+				"pos": center + Vector2(randf_range(-10.0, 10.0), randf_range(-14.0, -4.0)),
+				"vel": Vector2(randf_range(4.0, 11.0), randf_range(-26.0, -16.0)),
+				"radius": randf_range(3.5, 6.2),
+				"color": Color(0.92, 0.88, 0.80, 0.34),
+				"age": 0.0,
+				"lifetime": randf_range(0.75, 1.25),
+			})
+		elif b.data.category == BuildingData.Category.EXTRACTION or b.data.category == BuildingData.Category.PRODUCTION:
+			_particles.append({
+				"pos": center + Vector2(randf_range(-14.0, 14.0), randf_range(-8.0, 10.0)),
+				"vel": Vector2(randf_range(-10.0, 10.0), randf_range(-18.0, -10.0)),
+				"radius": randf_range(2.2, 3.8),
+				"color": Color(0.96, 0.84, 0.56, 0.38),
+				"age": 0.0,
+				"lifetime": randf_range(0.45, 0.80),
+			})
 
 
 func _on_sector_discovered(sector: Vector2i, _sector_name_fr: String, _found_deposits: Array[StringName]) -> void:
@@ -135,7 +420,14 @@ func _on_building_constructed(building: BuildingInstance) -> void:
 	})
 
 
+func _on_science_effect(_tech: StringName, _label: String) -> void:
+	for lab: BuildingInstance in simulation.buildings.values():
+		if lab.data.category == BuildingData.Category.RESEARCH and not lab.is_under_construction and not lab.is_paused:
+			_nile.celebrate(lab.get_world_center(), _nile.JADE, 78.0)
+
+
 func _on_building_upgraded(building: BuildingInstance) -> void:
+	_nile.celebrate(building.get_world_center(), _nile.GOLD, 64.0)
 	var center := building.get_world_center()
 	var radius := float(maxi(building.data.footprint.x, building.data.footprint.y)) * 24.0
 	_spawn_dust_burst(center, 18, radius, Color(0.98, 0.84, 0.34, 0.84))
@@ -176,6 +468,7 @@ func _on_resource_delivered(_item_id: StringName, world_pos: Vector2, target_cat
 
 
 func _on_monument_tier_reached(_tier: int, _tier_name_fr: String, world_center: Vector2) -> void:
+	_nile.celebrate(world_center, _nile.GOLD, 146.0)
 	_spawn_dust_burst(world_center, 28, 72.0, Color(0.98, 0.84, 0.38, 0.88))
 
 
@@ -251,18 +544,25 @@ func _draw() -> void:
 
 	_vis_bounds = _get_visible_cell_bounds(3)
 	_terrain.refresh(simulation, _vis_bounds)
+	_draw_water_glints()
+	_nile.river(self, simulation, _vis_bounds)
 	_draw_grid_overlay()
+	_draw_footprints()
 	_draw_clay_deposits()
 	_draw_limestone_deposits()
 	_draw_reed_deposits()
 	_draw_ore_deposits()
 	_draw_wild_deposits()
+	_draw_saplings()
 	_draw_salvage_piles()
 	_draw_shadows()
 	_draw_buildings()
 	_draw_workers()
 	_draw_bandits_and_expeditions()
 	_draw_decor()
+	_draw_cloud_shadows()
+	_draw_ambient_birds()
+	_nile.atmosphere(self, simulation, _vis_bounds)
 	_draw_sand_fog()
 	_draw_placement_hints()
 	_draw_compass_hints()
@@ -329,6 +629,7 @@ func _get_deposit_visual_scale(cell: Vector2i) -> float:
 
 
 const ROCK_SHEETS := {
+	DataRegistry.ITEM_CLAY: preload("res://assets/tiles/rocks_clay.png"),
 	DataRegistry.ITEM_LIMESTONE: preload("res://assets/tiles/rocks_limestone.png"),
 	DataRegistry.ITEM_COPPER_ORE: preload("res://assets/tiles/rocks_copper_ore.png"),
 	DataRegistry.ITEM_TIN_ORE: preload("res://assets/tiles/rocks_tin_ore.png"),
@@ -627,19 +928,101 @@ func _get_fish_sheet() -> Texture2D:
 	return _fish_sheet
 
 
+func _draw_saplings() -> void:
+	var grid := simulation.grid
+	for cell in grid.saplings:
+		if not _vis_bounds.has_point(cell) or not _is_cell_revealed_for_draw(cell):
+			continue
+		var growth := 1.0 - grid.saplings[cell] / WorldGrid.TREE_GROWTH_SECONDS
+		var center := grid.cell_to_world_center(cell)
+		var size := Vector2.ONE * lerpf(20.0, 62.0, growth)
+		var sheet: Texture2D = WILD_SHEETS[&"raw_wood"]
+		var frame := sheet.get_size() * 0.5
+		var index := (hash(cell) >> 12) & 3
+		var src := Rect2(Vector2(index & 1, index >> 1) * frame, frame).grow(-1)
+		draw_circle(center, 18.0, Color("83532cb0"))
+		draw_arc(center, 19.0, -PI / 2, TAU * growth - PI / 2, 36, Color("48e5d6"), 2.5, true)
+		draw_texture_rect_region(sheet, Rect2(center - size * 0.5, size), src)
+
+
+var _grove_ground: GradientTexture2D
+
+
+func _draw_animated_fish_school(cell: Vector2i, center: Vector2, ratio: float) -> void:
+	# Age of Empires-style circling Nile fish school with tail-swish animation & water ripples!
+	var h := hash(cell)
+	var fish_count := clampi(int(ceil(ratio * 4.0)), 1, 4)
+	var dir_sign := 1.0 if ((h & 1) == 0) else -1.0
+	var frame_sz := FISH_SWIM.get_size() * 0.5
+
+	# Subtle expanding concentric water ripples around the school
+	for ri in range(2):
+		var phase := fposmod(_visual_time * 0.42 + float(ri) * 0.5 + float((h >> 3) & 31) * 0.03, 1.0)
+		var r_px := lerpf(10.0, 29.0, phase)
+		var alpha := sin(phase * PI) * 0.30
+		draw_arc(center, r_px, 0.0, TAU, 24, Color(0.84, 0.96, 0.98, alpha), 1.2, true)
+
+	for fi in range(fish_count):
+		var base_ang := (TAU * float(fi) / float(fish_count)) + float((h >> (4 + fi * 3)) & 31) * 0.09
+		var angular_speed := dir_sign * (0.95 + float(fi % 2) * 0.22)
+		var ang := base_ang + _visual_time * angular_speed
+		var rx := 13.0 + float(fi % 2) * 6.5
+		var ry := 10.5 + float((fi + 1) % 2) * 5.5
+		var pos := center + Vector2(cos(ang) * rx, sin(ang) * ry)
+
+		# Tangent velocity vector -> sprite points UP (0, -1), so rotation = tangent.angle() + PI/2
+		var tangent := Vector2(-sin(ang) * rx * angular_speed, cos(ang) * ry * angular_speed)
+		var rot := tangent.angle() + PI * 0.5
+
+		# 4-frame tail-swish cycle (0: left, 1: center, 2: right, 3: center)
+		var frame := int(_visual_time * 7.5 + float(fi) * 1.9 + float(h & 7)) % 4
+		var src := Rect2(Vector2(frame % 2, frame >> 1) * frame_sz, frame_sz).grow(-1.0)
+		var fsize := Vector2(21.0, 21.0) * (0.86 + float(fi % 3) * 0.11)
+
+		# Underwater shadow slightly offset down-right
+		draw_set_transform(pos + Vector2(2.5, 4.0), rot, Vector2.ONE)
+		draw_texture_rect_region(FISH_SWIM, Rect2(-fsize * 0.5, fsize), src, Color(0.03, 0.16, 0.20, 0.42))
+		# Fish slightly tinted by Nile water clarity
+		draw_set_transform(pos, rot, Vector2.ONE)
+		draw_texture_rect_region(FISH_SWIM, Rect2(-fsize * 0.5, fsize), src, Color(0.92, 0.98, 1.0, 0.95))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 func _draw_wild_deposits() -> void:
 	var grid := simulation.grid
-	for cell in grid.get_deposits_in_rect(_vis_bounds):
+	var cells := grid.get_deposits_in_rect(_vis_bounds)
+	# Blend the soil beneath all crowns first, including across chunk seams.
+	for cell in cells:
+		if grid.get_deposit(cell) != &"raw_wood" or not _is_cell_revealed_for_draw(cell):
+			continue
+		if _grove_ground == null:
+			_grove_ground = GradientTexture2D.new()
+			_grove_ground.fill = GradientTexture2D.FILL_RADIAL
+			_grove_ground.fill_from = Vector2(0.5, 0.5)
+			_grove_ground.fill_to = Vector2(1.0, 0.5)
+			_grove_ground.gradient = Gradient.new()
+			_grove_ground.gradient.colors = PackedColorArray([Color("515a20db"), Color("85853500")])
+		var radius := 68.0 * lerpf(0.65, 1.0, grid.get_deposit_ratio(cell))
+		draw_texture_rect(_grove_ground, Rect2(grid.cell_to_world_center(cell) - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), false)
+	for cell in cells:
 		var item := grid.get_deposit(cell)
 		if not WILD_SHEETS.has(item) or not _is_cell_revealed_for_draw(cell):
 			continue
-		var sheet: Texture2D = _get_fish_sheet() if item == &"fish" else WILD_SHEETS[item]
+		if item == &"fish":
+			_draw_animated_fish_school(cell, grid.cell_to_world_center(cell), grid.get_deposit_ratio(cell))
+			continue
+		var sheet: Texture2D = WILD_SHEETS[item]
 		var frame := sheet.get_size() * 0.5
 		var index := (hash(cell) >> 12) & 3
 		var src := Rect2(Vector2(index & 1, index >> 1) * frame, frame).grow(-1)
 		var side := 76.0 if item in [&"raw_wood", &"dates"] else 62.0
 		var size := Vector2.ONE * side * lerpf(0.78, 1.0, grid.get_deposit_ratio(cell))
-		var rect := Rect2(grid.cell_to_world_center(cell) - size * 0.5, size)
+		var center := grid.cell_to_world_center(cell)
+		if item == &"raw_wood":
+			var variation := hash(cell)
+			center += Vector2(variation & 31, (variation >> 5) & 31) * 0.72 - Vector2.ONE * 11.0
+			size *= 0.91 + float((variation >> 16) & 31) * 0.01
+		var rect := Rect2(center - size * 0.5, size)
 		if item != &"fish":
 			var shadow := Rect2(rect.position + Vector2(3, 5), size)
 			draw_texture_rect_region(sheet, shadow, src, Color(0.22, 0.11, 0.05, 0.24))
@@ -2827,39 +3210,17 @@ func _draw_missing_item_badge(anchor: Vector2, item_id: StringName) -> void:
 	draw_circle(anchor, badge_r, Color(0.99, 0.96, 0.89))
 	draw_arc(anchor, badge_r, 0.0, TAU, 24, ring_col, 2.6)
 
-	if item_data != null and item_data.icon_texture != null:
-		draw_texture_rect(item_data.icon_texture, Rect2(anchor - Vector2(7.5, 7.5), Vector2(15.0, 15.0)), false)
-		draw_line(anchor + Vector2(-7, 7), anchor + Vector2(7, -7), Color(0.88, 0.28, 0.20), 2.3)
-		return
-
-	var shape := item_data.icon_shape if item_data != null else &"clay_ball"
-	if shape == &"water_jar":
-		var drop := PackedVector2Array([
-			anchor + Vector2(0, -7.2),
-			anchor + Vector2(5.2, 0.8),
-			anchor + Vector2(3.6, 5.2),
-			anchor + Vector2(0, 6.4),
-			anchor + Vector2(-3.6, 5.2),
-			anchor + Vector2(-5.2, 0.8),
-		])
-		draw_colored_polygon(drop, Color(0.20, 0.60, 0.82, 0.85))
-		draw_circle(anchor + Vector2(-1.6, 0.6), 1.6, Color(0.75, 0.94, 1.0, 0.85))
-	elif shape == &"clay_ball":
-		draw_circle(anchor, 5.6, Color(0.68, 0.34, 0.17, 0.85))
-		draw_circle(anchor + Vector2(-1.8, -1.8), 1.8, Color(0.88, 0.58, 0.38, 0.85))
-	elif shape == &"limestone_chunk":
-		_draw_limestone_chunk(anchor, 0.72)
-	elif shape == &"reed_bundle":
-		_draw_reed_bundle(anchor, 0.75)
-	elif shape == &"wheat_sheaf":
-		_draw_wheat_sheaf(anchor, 0.75)
-	elif shape == &"copper_ore" or shape == &"copper_ingot" or shape == &"tin_ore" or shape == &"bronze_ingot" or shape == &"gold_ore" or shape == &"gold_bar":
-		_draw_item_by_id(item_id, anchor, 0.72)
+	# Match inventory icons. Keep the shortage marker outside the illustration.
+	var icon := item_data.icon_texture if item_data != null and item_data.icon_texture != null else AssetLibrary.get_resource_icon(item_id)
+	if icon != null:
+		draw_texture_rect(icon, Rect2(anchor - Vector2(10, 10), Vector2(20, 20)), false)
 	else:
-		var col := item_data.primary_color if item_data != null else Color(0.7, 0.4, 0.2)
-		draw_circle(anchor, 5.2, col)
+		_draw_item_by_id(item_id, anchor, 0.9)
 
-	draw_line(anchor + Vector2(-7, 7), anchor + Vector2(7, -7), Color(0.88, 0.28, 0.20), 2.3)
+	var mark := anchor + Vector2(8, 8)
+	draw_circle(mark, 5.4, Color("fff3db"), true, -1.0, true)
+	draw_circle(mark, 4.5, Color("cd3925"), true, -1.0, true)
+	draw_line(mark - Vector2(2.7, 0), mark + Vector2(2.7, 0), Color.WHITE, 1.7, true)
 
 
 func _draw_particles_and_popups() -> void:
@@ -2903,6 +3264,52 @@ func _draw_tool_preview() -> void:
 				var cell_rect := Rect2(grid.cell_to_world_origin(preview_cell), Vector2(ts, ts))
 				draw_rect(cell_rect.grow(-2.0), Color(0.98, 0.86, 0.42, 0.65), false, 2.0)
 				_draw_preview_badge(cell_rect.get_center() + Vector2(0, 44), "%s : %d / %d" % [dep_name, rem, max_a], false)
+		return
+
+	if preview_tool == &"blueprint_copy":
+		if blueprint_select_rect.size != Vector2i.ZERO:
+			var sel_px := Rect2(
+				grid.cell_to_world_origin(blueprint_select_rect.position),
+				Vector2(blueprint_select_rect.size.x * ts, blueprint_select_rect.size.y * ts)
+			)
+			draw_rect(sel_px, Color(0.98, 0.84, 0.32, 0.16), true)
+			draw_rect(sel_px, KemetTheme.GOLD_BRIGHT, false, 2.8)
+			_draw_preview_badge(Vector2(sel_px.get_center().x, sel_px.end.y + 18.0), "Copie : %d×%d cases" % [blueprint_select_rect.size.x, blueprint_select_rect.size.y], false)
+		else:
+			var cell_rect := Rect2(grid.cell_to_world_origin(preview_cell), Vector2(ts, ts))
+			draw_rect(cell_rect, Color(0.98, 0.84, 0.32, 0.18), true)
+			draw_rect(cell_rect, KemetTheme.GOLD_BRIGHT, false, 2.2)
+			_draw_preview_badge(cell_rect.get_center() + Vector2(0, 44), "Glissez pour copier un plan (Ctrl+C)", false)
+		return
+
+	if preview_tool == &"blueprint_paste":
+		var bp_roads: Array = blueprint_paste_data.get("roads", [])
+		for r_entry in bp_roads:
+			var rc: Vector2i = preview_cell + (r_entry["offset"] as Vector2i)
+			if not grid.is_in_bounds(rc):
+				continue
+			var rtype: StringName = r_entry["road_type"]
+			var ok_r := bool(simulation.can_place_road(rc, rtype)["ok"])
+			var r_rect := Rect2(grid.cell_to_world_origin(rc), Vector2(ts, ts))
+			draw_rect(r_rect, Color(0.26, 0.80, 0.36, 0.34) if ok_r else Color(0.92, 0.24, 0.19, 0.30), true)
+			draw_rect(r_rect, Color(0.22, 0.78, 0.32, 0.85) if ok_r else Color(0.95, 0.25, 0.20, 0.85), false, 1.8)
+		var bp_blds: Array = blueprint_paste_data.get("buildings", [])
+		for b_entry in bp_blds:
+			var bid: StringName = b_entry["building_id"]
+			var b_origin: Vector2i = preview_cell + (b_entry["offset"] as Vector2i)
+			var bd := simulation.registry.get_building(bid)
+			if bd == null or not grid.is_in_bounds(b_origin):
+				continue
+			var ok_b := bool(simulation.can_place_building(bid, b_origin, true)["ok"])
+			var b_rect := Rect2(grid.cell_to_world_origin(b_origin), Vector2(bd.footprint.x * ts, bd.footprint.y * ts))
+			var b_tex := _world_sprite(bd, simulation.persisted_monument_tier)
+			if b_tex != null:
+				draw_texture_rect(b_tex, b_rect, false, Color(1.0, 1.0, 1.0, 0.58 if ok_b else 0.32))
+			draw_rect(b_rect, Color(0.26, 0.80, 0.36, 0.26) if ok_b else Color(0.92, 0.24, 0.19, 0.32), true)
+			draw_rect(b_rect, Color(0.22, 0.78, 0.32, 0.92) if ok_b else Color(0.95, 0.25, 0.20, 0.92), false, 2.5)
+		var bp_sz: Vector2i = blueprint_paste_data.get("size", Vector2i(1, 1))
+		var anchor_px := grid.cell_to_world_origin(preview_cell) + Vector2(bp_sz.x * ts * 0.5, bp_sz.y * ts + 18.0)
+		_draw_preview_badge(anchor_px, "Plan : %d bât., %d route(s) — Clic gauche pour poser" % [bp_blds.size(), bp_roads.size()], false)
 		return
 
 	if preview_tool == &"erase":
@@ -2971,6 +3378,20 @@ func _draw_tool_preview() -> void:
 					var rc := simulation.grid.cell_to_world_center(nc)
 					draw_circle(rc, 6.5, Color(0.24, 0.88, 0.78, 0.88))
 					draw_arc(rc, 6.5, 0.0, TAU, 16, Color(0.98, 0.94, 0.78, 0.95), 1.5)
+
+	# Preview coverage / influence radius for defense, nursery & survey buildings!
+	var preview_center := ghost_rect.get_center()
+	if b_data.defense_radius > 0.0:
+		var rad_px := b_data.defense_radius * ts
+		draw_circle(preview_center, rad_px, Color(0.18, 0.78, 0.68, 0.13))
+		draw_arc(preview_center, rad_px, 0.0, TAU, 56, Color(0.24, 0.90, 0.78, 0.78), 2.2, true)
+	elif b_data.id == &"tree_nursery":
+		var rad_px := float(SimulationEngine.NURSERY_RADIUS) * ts
+		draw_circle(preview_center, rad_px, Color(0.32, 0.78, 0.34, 0.13))
+		draw_arc(preview_center, rad_px, 0.0, TAU, 48, Color(0.42, 0.90, 0.40, 0.78), 2.2, true)
+	elif b_data.placement_mode == BuildingData.PlacementMode.ADJACENT_TO_FOG and simulation.world_gen_config != null:
+		var rad_px := simulation.world_gen_config.obelisk_reveal_radius * ts
+		draw_arc(preview_center, rad_px, 0.0, TAU, 64, Color(0.98, 0.84, 0.32, 0.55), 2.0, true)
 
 	# Highlight ALL veiled target sectors (North, South, East, West) when previewing a valid Survey Obelisk placement!
 	if preview_valid and b_data.placement_mode == BuildingData.PlacementMode.ADJACENT_TO_FOG and simulation.sector_manager != null:
@@ -3394,8 +3815,23 @@ func _draw_bandits_and_expeditions() -> void:
 	for eid in simulation.threats.expeditions:
 		var ex: Dictionary = simulation.threats.expeditions[eid]
 		var ep: Vector2 = ex["world_pos"]
-		draw_circle(ep, 8.0, Color(0.20, 0.76, 0.82, 0.96))
-		draw_arc(ep, 9.0, 0.0, TAU, 16, KemetTheme.GOLD_BRIGHT, 1.8)
+		if not _vis_bounds.has_point(simulation.grid.world_to_cell(ep)):
+			continue
+		var dest: Vector2 = ex.get("target_pos", ep)
+		var camp_d: Dictionary = simulation.threats.bandit_camps.get(ex.get("target_camp_id", -1), {})
+		if not camp_d.is_empty():
+			dest = camp_d.get("world_pos", dest)
+		var heading := ep.direction_to(dest)
+		if heading.length_squared() < 0.001:
+			heading = Vector2.DOWN
+		var frame := (int(simulation.sim_time * 8.0) + int(eid)) % 4
+		var gsize := GUARD_WALK.get_size() * 0.5
+		var gregion := Rect2(Vector2(frame % 2, frame >> 1) * gsize, gsize)
+		draw_circle(ep, 13.5, Color(0.08, 0.24, 0.42, 0.34))
+		draw_arc(ep, 13.5, 0.0, TAU, 24, KemetTheme.GOLD_BRIGHT, 1.8, true)
+		draw_set_transform(ep, heading.angle() - PI * 0.5, Vector2.ONE)
+		draw_texture_rect_region(GUARD_WALK, Rect2(-21, -19, 42, 42), gregion)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Phase 4 Exploration POIs (ruins, tombs, forgotten temples, oases)
 	if simulation.exploration_pois != null:
@@ -3408,29 +3844,51 @@ func _draw_bandits_and_expeditions() -> void:
 				continue
 			var wp: Vector2 = p["world_pos"]
 			var done := bool(p["excavated"])
-			var fill_c := Color(0.45, 0.45, 0.48, 0.65) if done else Color(0.18, 0.54, 0.64, 0.92)
-			var rim_c := Color(0.65, 0.65, 0.68, 0.7) if done else KemetTheme.GOLD_BRIGHT
-			draw_rect(Rect2(wp + Vector2(-12, -12), Vector2(24, 24)), fill_c, true)
-			draw_rect(Rect2(wp + Vector2(-12, -12), Vector2(24, 24)), rim_c, false, 2.0)
+			var kind := StringName(p["kind"])
+			var tex: Texture2D = POI_SPRITES.get(kind, null)
+			if tex != null:
+				var spr_size := Vector2(114.0, 114.0)
+				var spr_rect := Rect2(wp - spr_size * 0.5, spr_size)
+				draw_texture_rect(tex, Rect2(spr_rect.position + Vector2(3.0, 5.0), spr_size), false, Color(0.20, 0.11, 0.05, 0.24))
+				var tint := Color(0.76, 0.74, 0.70, 0.84) if done else Color.WHITE
+				draw_texture_rect(tex, spr_rect, false, tint)
+			else:
+				var fill_c := Color(0.45, 0.45, 0.48, 0.65) if done else Color(0.18, 0.54, 0.64, 0.92)
+				draw_rect(Rect2(wp + Vector2(-12, -12), Vector2(24, 24)), fill_c, true)
 			if not done:
-				var def_name := str(simulation.exploration_pois.POI_DEFS.get(p["kind"], {}).get("name_fr", "Vestige"))
-				draw_string(font, wp + Vector2(-42, -16), "✦ %s (E)" % def_name, HORIZONTAL_ALIGNMENT_CENTER, 84.0, 9, KemetTheme.GOLD_BRIGHT)
+				var def_name := str(simulation.exploration_pois.POI_DEFS.get(kind, {}).get("name_fr", "Vestige"))
+				var label_txt := "✦ %s (E)" % def_name
+				var txt_w := maxf(88.0, float(label_txt.length()) * 5.6 + 14.0)
+				var pill := Rect2(wp.x - txt_w * 0.5, wp.y - 72.0, txt_w, 17.0)
+				draw_rect(pill, Color(0.055, 0.135, 0.220, 0.88), true)
+				draw_rect(pill, KemetTheme.GOLD_BASE, false, 1.2)
+				draw_string(font, Vector2(pill.position.x, pill.position.y + 12.5), label_txt, HORIZONTAL_ALIGNMENT_CENTER, txt_w, 10, KemetTheme.GOLD_BRIGHT)
 
 	# Phase 7 Nile River Boats
 	if simulation.river_logistics != null:
 		for bid in simulation.river_logistics.boats:
 			var boat: Dictionary = simulation.river_logistics.boats[bid]
 			var bp: Vector2 = boat["world_pos"]
-			var facing: Vector2 = boat.get("facing", Vector2(0.0, -1.0))
-			var perp := Vector2(-facing.y, facing.x)
-			var hull := PackedVector2Array([
-				bp + facing * 14.0,
-				bp + perp * 7.0 - facing * 4.0,
-				bp - facing * 12.0,
-				bp - perp * 7.0 - facing * 4.0,
-			])
-			draw_colored_polygon(hull, Color(0.54, 0.36, 0.20, 0.96))
-			draw_polyline(hull, KemetTheme.GOLD_BRIGHT, 1.4)
-			# White linen sail
-			draw_line(bp - perp * 8.0, bp + perp * 8.0, Color(0.96, 0.94, 0.86, 0.95), 3.0)
+			if not _vis_bounds.has_point(simulation.grid.world_to_cell(bp)):
+				continue
+			var kind := StringName(boat["kind"])
+			if not AssetLibrary.BOAT_SPRITES.has(kind):
+				kind = &"skiff"
+			var sprite: Texture2D = AssetLibrary.BOAT_SPRITES[kind]
+			var extent := sprite.get_size() * (float(BOAT_LENGTHS[kind]) / sprite.get_height())
+			var facing: Vector2 = boat.get("facing", Vector2.UP)
+			var b_state: int = int(boat.get("state", 0))
+			if b_state == RiverLogisticsSystem.BoatState.SAILING_TO_DEST or b_state == RiverLogisticsSystem.BoatState.SAILING_TO_ORIGIN:
+				var back := -facing.normalized()
+				var side := Vector2(-back.y, back.x)
+				var stern := bp + back * (extent.y * 0.42)
+				var wobble := sin(_visual_time * 5.5 + float(bid) * 1.3) * 1.8
+				var wake_len := extent.y * 0.85
+				var spread := extent.x * 0.48
+				draw_line(stern + side * 2.5, stern + back * wake_len + side * (spread + wobble), Color(0.90, 0.98, 1.0, 0.38), 2.0, true)
+				draw_line(stern - side * 2.5, stern + back * wake_len - side * (spread - wobble), Color(0.90, 0.98, 1.0, 0.38), 2.0, true)
+				draw_line(stern, stern + back * (wake_len * 0.65), Color(0.94, 0.99, 1.0, 0.24), 2.6, true)
+			draw_set_transform(bp, Vector2.UP.angle_to(facing), Vector2.ONE)
+			draw_texture_rect(sprite, Rect2(-extent * 0.5, extent), false)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 

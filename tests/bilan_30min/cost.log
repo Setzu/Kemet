@@ -1,0 +1,10 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+{ 1: 9, 2: 10, 3: 11, 4: 10 }{ 1: { &"science_tablet": 133 }, 2: { &"science_tablet": 325, &"science_manuscript": 100 }, 3: { &"science_tablet": 445, &"science_manuscript": 335, &"science_instrument": 200 }, 4: { &"science_tablet": 609, &"science_manuscript": 505, &"science_instrument": 349, &"tech_treatise": 148 } }
+clay_extractor{ &"brick": 4 }{  }{ &"clay": 1 }4.8
+water_pump{  }{  }{ &"water": 1 }5.0
+brick_workshop{ &"brick": 12 }{ &"clay": 1, &"water": 1 }{ &"brick": 1 }6.0
+scribe_workshop{ &"brick": 14 }{ &"papyrus_reed": 2, &"water": 1 }{ &"papyrus_scroll": 1 }9.0
+tablet_workshop{ &"brick": 12 }{ &"clay": 1, &"papyrus_scroll": 1 }{ &"science_tablet": 1 }7.5
+house_of_life{ &"brick": 12 }{  }{  }0.0
+grand_house_of_life{ &"brick": 12 }{  }{  }0.0

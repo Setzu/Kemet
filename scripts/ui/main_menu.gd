@@ -5,6 +5,8 @@ const GAME_SCENE_PATH: String = "res://scenes/main.tscn"
 const OPTIONS_SCENE := preload("res://scenes/ui/options_menu.tscn")
 const BACKGROUND := preload("res://assets/ui/nile_panorama.png")
 
+const Art := preload("res://scripts/ui/menu_art.gd")
+
 var _continue_btn: Button
 var _new_game_btn: Button
 var _seed_input: LineEdit
@@ -15,19 +17,18 @@ var _status_label: Label
 var _menu_card: PanelContainer
 var _options_menu: OptionsMenu
 
-var _style_btn: StyleBoxFlat
-var _style_btn_hover: StyleBoxFlat
-var _style_cta: StyleBoxFlat
-var _style_danger: StyleBoxFlat
-var _style_disabled: StyleBoxFlat
+var _home: VBoxContainer
+var _setup: VBoxContainer
 
 
 func _ready() -> void:
 	add_child(preload("res://scripts/view/ambient_audio.gd").new())
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	theme = KemetTheme.get_theme()
+	var breeze := ShaderMaterial.new()
+	breeze.shader = preload("res://assets/ui/nile_breeze.gdshader")
+	material = breeze
 	resized.connect(queue_redraw)
-	_init_styles()
 	_build_ui()
 	refresh_save_state()
 
@@ -35,23 +36,25 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var ke := event as InputEventKey
-		if ke.keycode == KEY_ESCAPE and _options_menu != null and _options_menu.visible:
-			_options_menu.close_menu(true)
+		if ke.keycode == KEY_ESCAPE:
+			if _options_menu.visible:
+				_options_menu.close_menu(true)
+			elif _setup.visible:
+				_toggle_setup(false)
 
 
 func refresh_save_state() -> void:
 	var has_save := SaveManager.has_save()
-	if _continue_btn != null:
-		_continue_btn.disabled = not has_save
-		if has_save:
-			_continue_btn.add_theme_stylebox_override("normal", _style_cta)
-			_continue_btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.84))
-		else:
-			_continue_btn.add_theme_stylebox_override("disabled", _style_disabled)
-			_continue_btn.add_theme_color_override("font_disabled_color", Color(0.58, 0.53, 0.45))
+	_continue_btn.visible = has_save
+	Art.style(_new_game_btn, "lapis" if has_save else "gold", 48)
 
-	if _new_game_btn != null:
-		_new_game_btn.add_theme_stylebox_override("normal", _style_btn if has_save else _style_cta)
+
+func _toggle_setup(enabled: bool) -> void:
+	_status_label.hide()
+	_home.visible = not enabled
+	_setup.visible = enabled
+	if not enabled:
+		_new_game_btn.grab_focus()
 
 
 func start_new_game() -> void:
@@ -81,7 +84,7 @@ func continue_or_load_game() -> void:
 
 func open_options() -> void:
 	if _options_menu != null:
-		_menu_card.visible = false
+		_menu_card.get_parent().hide()
 		_options_menu.open_menu()
 
 
@@ -93,67 +96,54 @@ func _show_status(msg: String, is_ok: bool = true) -> void:
 	_status_label.visible = true
 
 
-func _init_styles() -> void:
-	_style_btn = KemetTheme.make_box(KemetTheme.LAPIS_BASE, KemetTheme.GOLD_DIM, 10, 2, 18, 10, 5, Vector2(0, 2))
-	_style_btn_hover = KemetTheme.make_box(KemetTheme.LAPIS_LIGHT, KemetTheme.GOLD_BRIGHT, 10, 2, 18, 10, 7, Vector2(0, 3))
-	_style_cta = KemetTheme.make_box(KemetTheme.GOLD_BASE, KemetTheme.GOLD_BRIGHT, 10, 2, 18, 10, 7, Vector2(0, 2))
-	_style_danger = KemetTheme.make_box(KemetTheme.TERRACOTTA_DARK, KemetTheme.TERRACOTTA, 10, 2, 18, 10, 5, Vector2(0, 2))
-	_style_disabled = KemetTheme.make_box(Color(0.11, 0.16, 0.21, 0.75), Color(0.32, 0.36, 0.40, 0.65), 10, 1, 18, 10, 0)
-
-
 func _build_ui() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
+	var stack := VBoxContainer.new()
+	stack.custom_minimum_size.x = 510
+	stack.add_theme_constant_override("separation", 6)
+	center.add_child(stack)
+	stack.add_child(Art.logo(166))
+	var subtitle := Art.heading("LES CHEMINS DU NIL", 19)
+	var lettering := FontVariation.new()
+	lettering.base_font = KemetTheme.get_title_font()
+	lettering.spacing_glyph = 3
+	subtitle.add_theme_font_override("font", lettering)
+	stack.add_child(subtitle)
+	stack.add_spacer(false).custom_minimum_size.y = 12
 
 	_menu_card = PanelContainer.new()
-	_menu_card.custom_minimum_size = Vector2(360, 0)
-	_menu_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.16, 0.11, 0.08, 0.94), Color(0.90, 0.73, 0.35), 14, 28, 24))
-	center.add_child(_menu_card)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	_menu_card.add_child(vbox)
-
-	# Title & subtitle.
-	var title := Label.new()
-	title.text = "KEMET"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_color_override("font_color", Color(0.98, 0.82, 0.34))
-	title.add_theme_color_override("font_shadow_color", Color(0.08, 0.04, 0.02, 0.85))
-	title.add_theme_constant_override("shadow_offset_x", 2)
-	title.add_theme_constant_override("shadow_offset_y", 3)
-	title.add_theme_font_size_override("font_size", 46)
-	vbox.add_child(title)
-
-	var subtitle := Label.new()
-	subtitle.text = "Les Chemins du Nil"
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_color_override("font_color", Color(0.92, 0.85, 0.69))
-	subtitle.add_theme_font_size_override("font_size", 16)
-	vbox.add_child(subtitle)
-
-	var sep := HSeparator.new()
-	var sep_sb := StyleBoxFlat.new()
-	sep_sb.bg_color = Color(0.76, 0.60, 0.30, 0.65)
-	sep_sb.content_margin_top = 2
-	sep_sb.content_margin_bottom = 2
-	sep.add_theme_stylebox_override("separator", sep_sb)
-	vbox.add_child(sep)
-
+	_menu_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_menu_card.custom_minimum_size.x = 354
+	Art.frame(_menu_card)
+	stack.add_child(_menu_card)
+	var content := VBoxContainer.new()
+	_menu_card.add_child(content)
 	_status_label = Label.new()
-	_status_label.visible = false
+	_status_label.hide()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.add_theme_font_size_override("font_size", 13)
-	vbox.add_child(_status_label)
+	content.add_child(_status_label)
 
-	_continue_btn = _add_btn(vbox, "Continuer", _style_cta, continue_or_load_game)
-	_new_game_btn = _add_btn(vbox, "Nouvelle partie", _style_btn, start_new_game)
+	_home = VBoxContainer.new()
+	_home.add_theme_constant_override("separation", 8)
+	content.add_child(_home)
+	_continue_btn = Art.action(_home, "Continuer", continue_or_load_game, "gold", 48)
+	_new_game_btn = Art.action(_home, "Nouvelle partie", _toggle_setup.bind(true))
+	Art.action(_home, "Options", open_options, "lapis", 48)
+	_home.add_child(KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM))
+	Art.action(_home, "Quitter", get_tree().quit, "clay", 44)
 
-	# Phase 11 Game Mode preset selector (Paisible / Standard / Difficile)
+	_setup = VBoxContainer.new()
+	_setup.hide()
+	_setup.add_theme_constant_override("separation", 10)
+	content.add_child(_setup)
+	_setup.add_child(Art.heading("Nouvelle partie", 21))
+	_setup.add_child(KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM))
 	var mode_row := HBoxContainer.new()
 	mode_row.add_theme_constant_override("separation", 6)
-	vbox.add_child(mode_row)
+	_setup.add_child(mode_row)
 	for pair in [[&"peaceful", "Paisible"], [&"standard", "Standard"], [&"hard", "Difficile"]]:
 		var mb := Button.new()
 		mb.text = str(pair[1])
@@ -173,7 +163,7 @@ func _build_ui() -> void:
 	# Optional World Seed selector for reproducible procedural worlds
 	var seed_row := HBoxContainer.new()
 	seed_row.add_theme_constant_override("separation", 6)
-	vbox.add_child(seed_row)
+	_setup.add_child(seed_row)
 
 	_seed_input = LineEdit.new()
 	_seed_input.placeholder_text = "Graine du monde (aléatoire)"
@@ -196,47 +186,15 @@ func _build_ui() -> void:
 	)
 	seed_row.add_child(rand_seed_btn)
 
-	_add_btn(vbox, "Charger", _style_btn, continue_or_load_game)
-	_add_btn(vbox, "Options", _style_btn, open_options)
-	_add_btn(vbox, "Quitter", _style_danger, func() -> void:
-		get_tree().quit()
-	)
+	Art.action(_setup, "Fonder la cité", start_new_game, "gold")
+	Art.action(_setup, "Retour", _toggle_setup.bind(false), "lapis", 40)
 
-	# Bottom subtle footer.
-	var footer := Label.new()
-	footer.text = "Kemet • Prototype d'automatisation en Égypte antique"
-	footer.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	footer.offset_top = -34
-	footer.offset_bottom = -10
-	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	footer.add_theme_color_override("font_color", Color("ffe9b9"))
-	footer.add_theme_color_override("font_outline_color", KemetTheme.LAPIS_DARK)
-	footer.add_theme_constant_override("outline_size", 4)
-	footer.add_theme_font_size_override("font_size", 12)
-	add_child(footer)
-
-	# Reusable OptionsMenu overlay.
 	_options_menu = OPTIONS_SCENE.instantiate() as OptionsMenu
 	_options_menu.visible = false
 	_options_menu.closed.connect(func() -> void:
-		_menu_card.visible = true
+		_menu_card.get_parent().show()
 	)
 	add_child(_options_menu)
-
-
-func _add_btn(parent: VBoxContainer, text: String, normal_style: StyleBoxFlat, callback: Callable) -> Button:
-	var btn := Button.new()
-	btn.text = text
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_size_override("font_size", 16)
-	btn.add_theme_color_override("font_color", Color(0.98, 0.94, 0.84))
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.90))
-	btn.add_theme_stylebox_override("normal", normal_style)
-	btn.add_theme_stylebox_override("hover", _style_btn_hover)
-	btn.add_theme_stylebox_override("pressed", _style_cta)
-	btn.pressed.connect(callback)
-	parent.add_child(btn)
-	return btn
 
 
 func _draw() -> void:
@@ -245,7 +203,3 @@ func _draw() -> void:
 	var scaled := native * maxf(size.x / native.x, size.y / native.y)
 	var origin := (size - scaled) * Vector2(0.5, 0.1)
 	draw_texture_rect(BACKGROUND, Rect2(origin, scaled), false)
-
-
-func _make_panel_style(_bg: Color, border: Color, radius: int, pad_x: int, pad_y: int) -> StyleBoxFlat:
-	return KemetTheme.make_box(KemetTheme.LAPIS_DARK, border, radius, 2, pad_x, pad_y, 20, Vector2(0, 8))

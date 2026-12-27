@@ -1,0 +1,56 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+Map 1337 start 0
+0 clay_extractor {  }
+30 water_pump {  }
+50 brick_workshop {  }
+60 worker_hut { &"brick": 6 }
+160 reed_harvester { &"brick": 5 }
+300 reed_harvester { &"brick": 5 } tech  {  }
+490 scribe_workshop { &"brick": 14 }
+600 scribe_workshop { &"brick": 7 } tech  {  }
+900 scribe_workshop { &"brick": 14 } tech  {  }
+1030 tablet_workshop { &"brick": 12 }
+1200 tablet_workshop { &"brick": 10 } tech  {  }
+1390 house_of_life { &"brick": 12 }
+1500 house_of_life { &"brick": 3 } tech  {  }
+1800 house_of_life { &"brick": 12 } tech masonry { &"masonry": { &"science_tablet": 5 } }
+First tech 1850
+Last site house_of_life true paid { &"brick": 12 }
+1337 first 90 production { &"clay": 139, &"water": 155, &"brick": 102, &"papyrus_reed": 92, &"papyrus_scroll": 38, &"science_tablet": 23 } tech { &"masonry": true } tier 0
+Map 4242 start 0
+0 clay_extractor {  }
+10 water_pump {  }
+40 brick_workshop {  }
+50 worker_hut { &"brick": 6 }
+170 reed_harvester { &"brick": 5 }
+300 reed_harvester { &"brick": 5 } tech  {  }
+560 scribe_workshop { &"brick": 14 }
+600 scribe_workshop { &"brick": 2 } tech  {  }
+900 scribe_workshop { &"brick": 14 } tech  {  }
+1200 scribe_workshop { &"brick": 14 } tech  {  }
+1350 tablet_workshop { &"brick": 12 }
+1500 tablet_workshop { &"brick": 6 } tech  {  }
+1750 house_of_life { &"brick": 12 }
+1800 house_of_life { &"brick": 1 } tech  {  }
+2100 house_of_life { &"brick": 12 } tech masonry {  }
+First tech 2260
+Last site house_of_life true paid { &"brick": 12 }
+4242 first 90 production { &"clay": 185, &"water": 138, &"brick": 99, &"papyrus_reed": 95, &"papyrus_scroll": 26, &"science_tablet": 26 } tech { &"masonry": true } tier 0
+Map 9001 start 0
+0 clay_extractor {  }
+10 water_pump {  }
+20 brick_workshop {  }
+30 worker_hut { &"brick": 6 }
+100 reed_harvester { &"brick": 5 }
+300 reed_harvester { &"brick": 5 } tech  {  }
+350 scribe_workshop { &"brick": 14 }
+600 scribe_workshop { &"brick": 14 } tech  {  }
+730 tablet_workshop { &"brick": 12 }
+900 tablet_workshop { &"brick": 12 } tech  {  }
+1020 house_of_life { &"brick": 12 }
+Relier la route isolée house_of_life
+1200 house_of_life { &"brick": 9 } tech  {  }
+First tech 1410
+Last site house_of_life true paid { &"brick": 12 }
+9001 first 60 production { &"clay": 139, &"water": 156, &"brick": 107, &"papyrus_reed": 75, &"papyrus_scroll": 31, &"science_tablet": 20 } tech { &"masonry": true } tier 0

@@ -1,0 +1,5 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+Warehouse at start { 2: { &"brick": 59, &"clay": 100, &"papyrus_reed": 45, &"papyrus_scroll": 8 } }
+Warehouse trips incl. ongoing { "brick -> 1": 8, "papyrus_reed -> 11": 8 }
+Stock after 120s { &"brick": 57, &"clay": 100, &"papyrus_reed": 40, &"papyrus_scroll": 13 }

@@ -125,5 +125,7 @@ L'ambition de profondeur est comparable à celle de *Factorio*, tout en conserva
 ## Phase 1 (v0.9.2) — Rythme des 30 premières minutes & Apprentissage naturel
 
 - **Réserve de construction initiale** : l'entrepôt royal de départ protège par défaut 30 briques (modifiable par le joueur) afin d'éviter que le Mastaba n'absorbe tout le stock initial.
-- **Ouvertures parallèles dès l'Ère I** : `Logistique` (Entrepôts & Comptoir commercial), `Maçonnerie` (Taille de pierre & Routes pavées) et `Tressage` sont accessibles en parallèle sans goulot unique.
+- **Premier village** — Argile, eau, briques, roseaux et logement sont disponibles dès le départ. La première cabane d’extraction et le premier atelier de briques sont gratuits, même après démolition du dernier exemplaire. Les pompes et routes en terre restent gratuites.
+- **Apprentissage** — 30 briques produites ouvrent l’atelier de scribe, 10 rouleaux ouvrent les tablettes et 6 tablettes ouvrent la Maison de Vie. Les compteurs de production cumulée sont sauvegardés. La première recherche se choisit entre Logistique et Maçonnerie.
+- **Défense** — Logistique mène à Exploitation du bois, puis Garde du village. Cette dernière donne accès aux postes de garde et à l’armurerie. Les raids naturels attendent cette technologie et les conditions de prospérité habituelles.
 - **Jalons industriels facultatifs (`IndustrialMilestoneSystem`)** : 6 jalons progressifs (briqueterie automatisée, main-d'œuvre ≥ 16, chaîne scientifique, première technologie, première commande royale, fondations du Mastaba) affichés discrètement dans le Tableau de bord sans fenêtres intrusives ni tâches forcées.

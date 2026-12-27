@@ -19,8 +19,8 @@ var _status_dot: ColorRect
 var _lock_overlay: Label
 var _accent_bar: ColorRect
 
-var _sb_normal: StyleBoxFlat
-var _sb_hover: StyleBoxFlat
+var _sb_normal: StyleBoxTexture
+var _sb_hover: StyleBoxTexture
 var _sb_selected: StyleBoxFlat
 var _sb_danger_selected: StyleBoxFlat
 var _sb_unaffordable: StyleBoxFlat
@@ -46,8 +46,8 @@ func _init(p_tool_id: StringName, label_fr: String, hotkey_text: String, icon_te
 
 
 func _build_styles() -> void:
-	_sb_normal = KemetTheme.make_box(KemetTheme.IVORY_LIGHT, KemetTheme.GOLD_BASE, 11, 2, 6, 5, 5, Vector2(0, 2))
-	_sb_hover = KemetTheme.make_box(KemetTheme.IVORY_HOVER, KemetTheme.GOLD_BRIGHT, 11, 2, 6, 5, 9, Vector2(0, 4))
+	_sb_normal = KemetTheme.hud_box("papyrus", 6, 5)
+	_sb_hover = KemetTheme.hud_box("gold", 6, 5)
 	_sb_selected = KemetTheme.make_box(KemetTheme.IVORY_HOVER, KemetTheme.TURQUOISE, 11, 3, 5, 4, 10, Vector2(0, 3))
 	_sb_danger_selected = KemetTheme.make_box(Color(1.0, 0.92, 0.89, 1.0), KemetTheme.CRIMSON, 11, 3, 5, 4, 10, Vector2(0, 3))
 	_sb_unaffordable = KemetTheme.make_box(Color(0.95, 0.88, 0.78, 0.96), KemetTheme.TERRACOTTA, 11, 2, 6, 5, 4, Vector2(0, 2))

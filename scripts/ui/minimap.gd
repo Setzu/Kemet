@@ -85,7 +85,7 @@ var _hint_markers: Array[Dictionary] = []
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	theme = KemetTheme.get_theme()
-	add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.LAPIS_DEEP, KemetTheme.GOLD_BASE, 12, 2, 10, 8, 12, Vector2(0, 4)))
+	add_theme_stylebox_override("panel", KemetTheme.hud_box("panel", 10, 8))
 
 	_title_label.add_theme_font_override("font", KemetTheme.get_title_font())
 	_title_label.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
@@ -94,9 +94,9 @@ func _ready() -> void:
 	_collapse_button.focus_mode = Control.FOCUS_NONE
 	_collapse_button.add_theme_font_size_override("font_size", 11)
 	_collapse_button.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
-	_collapse_button.add_theme_stylebox_override("normal", KemetTheme.make_box(KemetTheme.LAPIS_BASE, KemetTheme.GOLD_DIM, 6, 1, 6, 1, 0))
-	_collapse_button.add_theme_stylebox_override("hover", KemetTheme.make_box(KemetTheme.LAPIS_LIGHT, KemetTheme.GOLD_BRIGHT, 6, 1, 6, 1, 0))
-	_collapse_button.add_theme_stylebox_override("pressed", KemetTheme.make_box(KemetTheme.GOLD_BASE, KemetTheme.GOLD_BRIGHT, 6, 1, 6, 1, 0))
+	_collapse_button.add_theme_stylebox_override("normal", KemetTheme.hud_box("lapis", 6, 1))
+	_collapse_button.add_theme_stylebox_override("hover", KemetTheme.hud_box("bright", 6, 1))
+	_collapse_button.add_theme_stylebox_override("pressed", KemetTheme.hud_box("panel", 6, 1))
 	KemetTheme.bind_button_feel(_collapse_button)
 	_collapse_button.pressed.connect(toggle_collapsed)
 

@@ -25,23 +25,24 @@ extends Resource
 @export var copper_min_dist: float = 22.0
 @export var tin_min_dist: float = 42.0
 @export var gold_min_dist: float = 64.0
-@export var richness_distance_scale: float = 0.018
+@export var richness_distance_scale: float = 0.025
 
 @export_group("Base Deposit Tile Capacities")
-@export var base_capacity_clay: int = 260
-@export var base_capacity_limestone: int = 280
-@export var base_capacity_reed: int = 220
-@export var base_capacity_copper: int = 320
-@export var base_capacity_tin: int = 360
-@export var base_capacity_gold: int = 440
+@export var base_capacity_wood: int = 70
+@export var base_capacity_clay: int = 140
+@export var base_capacity_limestone: int = 150
+@export var base_capacity_reed: int = 120
+@export var base_capacity_copper: int = 170
+@export var base_capacity_tin: int = 190
+@export var base_capacity_gold: int = 230
 
 @export_group("Macro Vein Counts")
-@export var extra_clay_veins: int = 8
-@export var extra_reed_veins: int = 8
-@export var limestone_veins: int = 11
-@export var copper_veins: int = 9
-@export var tin_veins: int = 7
-@export var gold_veins: int = 5
+@export var extra_clay_veins: int = 10
+@export var extra_reed_veins: int = 10
+@export var limestone_veins: int = 14
+@export var copper_veins: int = 11
+@export var tin_veins: int = 8
+@export var gold_veins: int = 6
 
 @export_group("Starter Area Guarantees")
 @export var starter_clearing_radius: float = 7.5
@@ -62,6 +63,8 @@ func get_base_capacity(item_id: StringName) -> int:
 	match item_id:
 		DataRegistry.ITEM_CLAY:
 			return base_capacity_clay
+		&"raw_wood":
+			return base_capacity_wood
 		DataRegistry.ITEM_LIMESTONE:
 			return base_capacity_limestone
 		DataRegistry.ITEM_PAPYRUS_REED:

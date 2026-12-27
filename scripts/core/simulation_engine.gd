@@ -41,12 +41,10 @@ const IndustrialMilestoneSystemScript := preload("res://scripts/core/systems/ind
 const LANE_OFFSET_PX: float = 7.5
 const SIM_TICK_DT: float = 0.05 # 20 Hz centralized fixed simulation tick
 const DEFAULT_BOUNDS := Rect2i(0, 0, 70, 42)
-const WAREHOUSE_ROUTE_PENALTY: int = 55
-const PRIORITY_SCORE_STEP: int = 10000
 const MAX_BUILDERS_PER_SITE: int = 2
 const MIN_STARTER_BRICKS_RESERVE: int = 25
 const STATUS_UPDATE_INTERVAL_TICKS: int = 5
-const MAX_ASTAR_CANDIDATES_PER_DISPATCH: int = 12
+enum DeliveryTier { SITE, PRODUCTION, SERVICE, BUFFER, STORAGE }
 
 var registry: DataRegistry
 var balance: GameBalance
@@ -357,7 +355,7 @@ func take_manual_item_from_building(building_id: int, item_id: StringName, reque
 		taken = mini(requested, building.get_stored_count(item_id))
 		if taken > 0 and not building.take_stored(item_id, taken):
 			return 0
-	elif building.data.output_items.has(item_id):
+	elif building.get_output_count(item_id) > 0:
 		taken = mini(requested, building.get_output_count(item_id))
 		if taken > 0 and not building.take_output(item_id, taken):
 			return 0
@@ -825,10 +823,47 @@ func get_era_unlocked_count(era: int) -> int:
 	return count
 
 
+# Production milestones use the saved cumulative counters, never current inventory.
+const OPENING_STEPS := [
+	[&"brick", 30, &"scribe_workshop", "Scribe", "Reliez argile, eau et atelier par des routes. Le premier extracteur et le premier atelier sont gratuits."],
+	[&"papyrus_scroll", 10, &"tablet_workshop", "Tablettes", "Livrez deux roseaux et une eau par rouleau au scribe."],
+	[&"science_tablet", 6, &"house_of_life", "Maison de Vie", "Livrez un rouleau et une argile par tablette. Prévoyez une seconde pompe si nécessaire."],
+]
+
+
+func next_opening_goal() -> Dictionary:
+	for step in OPENING_STEPS:
+		if not is_building_unlocked(step[2]):
+			return {"title_fr": step[3], "progress_text": "%d/%d %s" % [int(lifetime_produced.get(step[0], 0)), step[1], registry.get_item_display_name(step[0])], "hint_fr": step[4], "done_count": OPENING_STEPS.find(step), "total_count": OPENING_STEPS.size()}
+	return {}
+
+
+func has_brick_route(site: BuildingInstance) -> bool:
+	for source: BuildingInstance in buildings.values():
+		if source.is_under_construction or source.is_paused or source.id == site.id:
+			continue
+		if source.data.output_items.has(&"brick") or (source.data.category == BuildingData.Category.STORAGE and source.get_exportable_count(&"brick") > 0):
+			if road_network.are_buildings_reachable(source, site):
+				return true
+	return false
+
+
+func building_cost(id: StringName) -> Dictionary:
+	var bd := registry.get_building(id)
+	if bd == null:
+		return {}
+	if id in [&"clay_extractor", &"brick_workshop"] and get_building_count(id) == 0:
+		return {}
+	return bd.build_cost
+
+
 func is_building_unlocked(building_id: StringName) -> bool:
 	var b_data := registry.get_building(building_id)
 	if b_data == null:
 		return false
+	for step in OPENING_STEPS:
+		if step[2] == building_id:
+			return int(lifetime_produced.get(step[0], 0)) >= int(step[1]) or get_unlocked_tech_count() > 0 or get_building_count(building_id) > 0
 	return is_tech_unlocked(b_data.required_tech_id)
 
 
@@ -1458,6 +1493,7 @@ func upgrade_building(building_id: int) -> bool:
 	# Physical upgrade: creates a logistics demand; workers deliver materials while building keeps producing,
 	# then builders suspend production and perform the upgrade!
 	b.is_upgrading = true
+	b.upgrade_started_at = sim_time
 	b.upgrade_target_id = target_data.id
 	b.upgrade_cost = cost.duplicate()
 	b.upgrade_paid = {}
@@ -2084,6 +2120,9 @@ func can_place_building(building_id: StringName, origin: Vector2i, check_economy
 	if b_data == null:
 		return {"ok": false, "reason_fr": "Bâtiment inconnu", "cant_afford": false}
 	if check_economy and not is_building_unlocked(building_id):
+		for step in OPENING_STEPS:
+			if step[2] == building_id:
+				return {"ok": false, "reason_fr": "Produisez %d × %s" % [step[1], registry.get_item_display_name(step[0])], "cant_afford": false}
 		return {"ok": false, "reason_fr": "Recherche requise : %s" % registry.get_tech_display_name(b_data.required_tech_id), "cant_afford": false}
 
 	var dep_name := ""
@@ -2095,13 +2134,13 @@ func can_place_building(building_id: StringName, origin: Vector2i, check_economy
 		grid_check["cant_afford"] = false
 		return grid_check
 
-	if check_economy and not can_afford(b_data.build_cost):
+	if check_economy and not can_afford(building_cost(building_id)):
 		# Foundations can always be laid even without full materials; construction finishes once funded!
 		if b_data.requires_worker_construction():
 			grid_check["cant_afford"] = true
-			grid_check["missing_cost"] = _compute_missing_cost(b_data.build_cost)
+			grid_check["missing_cost"] = _compute_missing_cost(building_cost(building_id))
 			return grid_check
-		return {"ok": false, "reason_fr": "Coût insuffisant : %s" % format_cost_fr(b_data.build_cost), "cant_afford": true}
+		return {"ok": false, "reason_fr": "Coût insuffisant : %s" % format_cost_fr(building_cost(building_id)), "cant_afford": true}
 
 	grid_check["cant_afford"] = false
 	grid_check["missing_cost"] = {}
@@ -2127,7 +2166,7 @@ func place_building(building_id: StringName, origin: Vector2i, animate_pop: bool
 	var b_data := registry.get_building(building_id)
 	var use_construction := (not instant_build) and b_data.requires_worker_construction()
 	# Authorized exception: instant_build=true is only used by world initialization & automated tests.
-	if not use_construction and charge_cost and not spend_cost(b_data.build_cost):
+	if not use_construction and charge_cost and not spend_cost(building_cost(building_id)):
 		return null
 
 	var b := BuildingInstance.new(_next_building_id, b_data, origin, sim_time)
@@ -2139,15 +2178,15 @@ func place_building(building_id: StringName, origin: Vector2i, animate_pop: bool
 		b.is_under_construction = true
 		b.construction_progress = 0.0
 		b.construction_time = maxf(1.5, b_data.build_time)
-		b.construction_cost = b_data.build_cost.duplicate()
+		b.construction_cost = building_cost(building_id).duplicate()
 		b.construction_paid = {}
-		if not charge_cost or b_data.build_cost.is_empty():
-			b.construction_paid = b_data.build_cost.duplicate()
+		if not charge_cost or building_cost(building_id).is_empty():
+			b.construction_paid = building_cost(building_id).duplicate()
 	else:
 		b.is_under_construction = false
 		b.construction_progress = 1.0
-		b.construction_cost = b_data.build_cost.duplicate()
-		b.construction_paid = b_data.build_cost.duplicate()
+		b.construction_cost = building_cost(building_id).duplicate()
+		b.construction_paid = building_cost(building_id).duplicate()
 
 	if b_data.category == BuildingData.Category.MONUMENT and not b_data.buildable_directly:
 		b.delivered_items = persisted_monument_delivered.duplicate()
@@ -2226,9 +2265,9 @@ func get_building_dismantle_recovery(b: BuildingInstance) -> Dictionary:
 				out[iid] = int(out.get(iid, 0)) + qty
 	else:
 		var ratio_b := clampf(balance.finished_building_recovery_ratio, 0.0, 1.0)
-		for k in b.data.build_cost:
+		for k in b.construction_cost:
 			var iid := StringName(k)
-			var qty := int(floor(float(int(b.data.build_cost[k])) * ratio_b))
+			var qty := int(floor(float(int(b.construction_cost[k])) * ratio_b))
 			if qty > 0:
 				out[iid] = int(out.get(iid, 0)) + qty
 		# Internal physical stocks are always 100% recoverable!
@@ -2489,7 +2528,10 @@ func _run_simulation_tick(step_dt: float) -> void:
 			elif b.is_upgrading and b.is_upgrade_funded():
 				_try_dispatch_builders(b)
 
-	# Phase 2: Step active buildings & dispatch haulers in strict priority order.
+	_grow_saplings(step_dt)
+
+	# Keep a free hauler for deliveries before sending surplus to storage.
+	var deferred_storage: Array[BuildingInstance] = []
 	for b_id in ordered_ids:
 		var b: BuildingInstance = buildings[b_id]
 		if b.is_paused or b.is_under_construction:
@@ -2498,10 +2540,15 @@ func _run_simulation_tick(step_dt: float) -> void:
 		if not (b.is_upgrading and b.is_upgrade_funded()):
 			if b.data.category == BuildingData.Category.RESEARCH:
 				_step_research_building(b, step_dt)
+			elif b.data.id == &"tree_nursery":
+				_step_nursery(b, step_dt)
 			else:
 				_step_building_production(b, step_dt)
 		if b.data.worker_capacity > 0 and b.road_connected:
-			_try_dispatch_workers(b)
+			_try_dispatch_workers(b, deferred_storage)
+	for source in deferred_storage:
+		if get_available_worker_count() == 0: break
+		_try_dispatch_workers(source)
 
 	stats.tick(step_dt, self)
 	prosperity.tick(step_dt, self)
@@ -2580,6 +2627,73 @@ func _tick_visual_timers(delta: float) -> void:
 		if b.is_working and not b.is_paused:
 			var speed_mult := 6.5 if not b.data.input_items.is_empty() else 5.0
 			b.work_anim_phase += delta * speed_mult
+
+
+const NURSERY_RADIUS := 8
+const MAX_CAMP_TREES := 3
+
+
+func nursery_target(nursery: BuildingInstance) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var lowest := MAX_CAMP_TREES
+	for camp: BuildingInstance in buildings.values():
+		if camp.data.id != &"timber_camp" or camp.is_under_construction:
+			continue
+		if nursery.origin.distance_squared_to(camp.origin) > NURSERY_RADIUS * NURSERY_RADIUS:
+			continue
+		var count := 0
+		var candidate := Vector2i(-1, -1)
+		for tile in camp.occupied_cells:
+			for dir in WorldGrid.CARDINAL_DIRS:
+				var cell := tile + dir
+				if grid.saplings.has(cell) or grid.get_deposit(cell) == &"raw_wood":
+					count += 1
+				elif candidate.x < 0 and not grid.has_road(cell) and grid.can_place_road(cell)["ok"] and get_salvage_pile_at_cell(cell).is_empty():
+					candidate = cell
+		if count < lowest and candidate.x >= 0:
+			lowest = count
+			best = candidate
+			if lowest == 0:
+				break
+	return best
+
+
+func _step_nursery(b: BuildingInstance, dt: float) -> void:
+	b.time_tracked_sec += dt
+	if b.work_timer > 0.0:
+		b.time_working_sec += dt
+		b.work_timer = maxf(0.0, b.work_timer - dt * get_building_production_speed_multiplier(b))
+		b.work_progress = 1.0 - b.work_timer / b.data.craft_time
+		if b.work_timer > 0.0:
+			return
+	b.is_working = false
+	b.work_progress = 0.0
+	if not b.has_all_required_inputs():
+		return
+	var target := nursery_target(b)
+	if target.x < 0 or not b.consume_required_inputs():
+		return
+	stats.record_consumed(DataRegistry.ITEM_WATER, b.data.input_items[DataRegistry.ITEM_WATER])
+	grid.saplings[target] = WorldGrid.TREE_GROWTH_SECONDS
+	b.is_working = true
+	b.work_timer = b.data.craft_time
+	map_changed.emit()
+	economy_changed.emit()
+
+
+func _grow_saplings(dt: float) -> void:
+	if grid.saplings.is_empty():
+		return
+	for cell in grid.saplings.keys():
+		grid.saplings[cell] -= dt
+		if grid.saplings[cell] > 0.0001:
+			continue
+		grid.saplings.erase(cell)
+		var amount := world_gen_config.base_capacity_wood
+		grid.set_deposit(cell, &"raw_wood", amount, amount)
+		sim_index.invalidate_deposit_cache()
+		_status_dirty = true
+		map_changed.emit()
 
 
 func _step_building_production(b: BuildingInstance, step_dt: float) -> void:
@@ -2771,7 +2885,13 @@ func _compute_dispatch_amount(home_b: BuildingInstance, target_b: BuildingInstan
 	return amt
 
 
-func _try_dispatch_workers(home_b: BuildingInstance) -> void:
+func _is_default_storage_job(home_b: BuildingInstance, job: Dictionary) -> bool:
+	if not job.has("rank") or home_b.priority != BuildingInstance.Priority.NORMAL:
+		return false
+	return job.rank[1] == DeliveryTier.STORAGE and job.rank[0] == -BuildingInstance.Priority.NORMAL and home_b.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.AUTO
+
+
+func _try_dispatch_workers(home_b: BuildingInstance, deferred_storage: Variant = null) -> void:
 	if int(_dispatch_backoff.get(home_b.id, 0)) > tick_count:
 		return
 	var is_storage := home_b.data.category == BuildingData.Category.STORAGE
@@ -2789,7 +2909,12 @@ func _try_dispatch_workers(home_b: BuildingInstance) -> void:
 	var dispatched_any := false
 
 	while active_count < home_b.data.worker_capacity and get_active_worker_count() < get_total_population():
+		var cursor := home_b.dispatch_cursor
 		var match_result := _pick_next_dispatch_job(home_b)
+		if deferred_storage != null and _is_default_storage_job(home_b, match_result):
+			home_b.dispatch_cursor = cursor
+			deferred_storage.append(home_b)
+			break
 		if match_result.is_empty():
 			if not dispatched_any:
 				_dispatch_backoff[home_b.id] = tick_count + 4
@@ -2919,7 +3044,7 @@ func _pick_route_dispatch_job(home_b: BuildingInstance) -> Dictionary:
 	return best_match
 
 
-func _pick_next_dispatch_job(home_b: BuildingInstance) -> Dictionary:
+func _pick_next_dispatch_job(home_b: BuildingInstance, commit_cursor := true) -> Dictionary:
 	# 1. Dedicated configured logistics routes always take priority.
 	var route_match := _pick_route_dispatch_job(home_b)
 	if not route_match.is_empty():
@@ -2943,29 +3068,22 @@ func _pick_next_dispatch_job(home_b: BuildingInstance) -> Dictionary:
 
 	var start_idx := home_b.dispatch_cursor % item_count
 	var best_match: Dictionary = {}
-	var best_prio: int = -1
-	var best_idx: int = -1
+	var best_idx := -1
 	for offset in range(item_count):
 		var idx := (start_idx + offset) % item_count
 		var item_id := candidate_items[idx]
 		if home_b.get_exportable_count(item_id) < 1:
 			continue
-		var target_match := _find_best_delivery_target(home_b, item_id)
-		if target_match.is_empty():
+		var job := _find_best_delivery_target(home_b, item_id)
+		if job.is_empty():
 			continue
-		var tgt: BuildingInstance = target_match["target"]
-		var eff_prio := tgt.priority
-		if tgt.data.category == BuildingData.Category.STORAGE:
-			eff_prio = maxi(eff_prio, tgt.logistics.receive_priority)
-		if eff_prio > best_prio:
-			best_prio = eff_prio
-			best_match = target_match
+		# Compare needs across all items in the warehouse, preserving rotation on ties.
+		if best_match.is_empty() or job.rank < best_match.rank:
+			best_match = job
 			best_match["item_id"] = item_id
 			best_idx = idx
-			if best_prio == BuildingInstance.Priority.HIGH:
-				break
-	if not best_match.is_empty():
-		home_b.dispatch_cursor = (best_idx + 1) % maxi(item_count, 1)
+	if commit_cursor and best_idx >= 0:
+		home_b.dispatch_cursor = (best_idx + 1) % item_count
 	return best_match
 
 
@@ -3281,7 +3399,11 @@ func _try_worker_immediate_redispatch(w: WorkerAgent) -> bool:
 	if get_active_worker_count() >= get_total_population() and _has_higher_priority_worker_need(home_b):
 		return false
 
+	var cursor := home_b.dispatch_cursor
 	var match_result := _pick_next_dispatch_job(home_b)
+	if get_available_worker_count() == 0 and _is_default_storage_job(home_b,match_result):
+		home_b.dispatch_cursor = cursor
+		return false
 	if match_result.is_empty():
 		return false
 
@@ -3289,8 +3411,8 @@ func _try_worker_immediate_redispatch(w: WorkerAgent) -> bool:
 	var target_b: BuildingInstance = match_result["target"]
 	var road_path: Array[Vector2i] = match_result["path"]
 
-	var is_cart := home_b.use_carts and are_carts_unlocked()
-	var amount := _compute_dispatch_amount(home_b, target_b, item_id, is_cart)
+	var is_cart := bool(match_result.get("use_cart", home_b.use_carts and are_carts_unlocked()))
+	var amount := _compute_dispatch_amount(home_b, target_b, item_id, is_cart, int(match_result.get("max_amount", -1)))
 	if amount < 1:
 		return false
 
@@ -3326,7 +3448,7 @@ func _has_higher_priority_worker_need(current_home: BuildingInstance) -> bool:
 		if cand.is_under_construction and cand.is_construction_funded() and _count_builders_for_site(cand.id) < MAX_BUILDERS_PER_SITE:
 			return true
 		if not cand.is_under_construction and cand.priority > current_home.priority and cand.road_connected and cand.data.worker_capacity > 0:
-			if _count_workers_for_home(cand.id) < cand.data.worker_capacity and not _pick_next_dispatch_job(cand).is_empty():
+			if _count_workers_for_home(cand.id) < cand.data.worker_capacity and not _pick_next_dispatch_job(cand, false).is_empty():
 				return true
 	return false
 
@@ -3702,112 +3824,69 @@ func _has_any_reachable_consumer_for_item(source_b: BuildingInstance, item_id: S
 	return false
 
 
+# Smaller rank wins. Never mix road cost and priority into a single score:
+# no distance or stock level should let a newer foundation jump the queue.
+func _delivery_rank(dest: BuildingInstance, item: StringName) -> Array:
+	var priority := dest.priority
+	var held := dest.get_input_count(item) + dest.get_reserved_count(item)
+	if dest.is_under_construction:
+		return [-priority, DeliveryTier.SITE, dest.created_at_time, dest.id]
+	if dest.needs_upgrade_item(item) and dest.get_upgrade_delivered(item) + dest.get_reserved_count(item) < int(dest.upgrade_cost[item]):
+		return [-priority, DeliveryTier.SITE, dest.upgrade_started_at, dest.id]
+	var tier := DeliveryTier.SERVICE
+	match dest.data.category:
+		BuildingData.Category.STORAGE:
+			# Only actual storage is a fallback. Contract depots have real demand;
+			# their built-in receive_priority must not override a player's settings.
+			if dest.data.id not in [DataRegistry.BUILDING_ROYAL_DEPOT, DataRegistry.BUILDING_TRADING_POST]:
+				tier = DeliveryTier.STORAGE
+				if priority == BuildingInstance.Priority.NORMAL:
+					priority = dest.logistics.receive_priority
+					if dest.logistics.is_warehouse_below_desired(item,held):
+						priority = BuildingInstance.Priority.HIGH
+		BuildingData.Category.RESEARCH:
+			tier = DeliveryTier.PRODUCTION
+		BuildingData.Category.PRODUCTION, BuildingData.Category.EXTRACTION:
+			# Supply a missing recipe before refilling another workshop's buffer.
+			var needed := int(dest.get_active_inputs().get(item,0))
+			tier = DeliveryTier.PRODUCTION if held < needed else DeliveryTier.BUFFER
+	return [-priority, tier, 0.0, 0]
+
+
 func _find_best_delivery_target(source_b: BuildingInstance, item_id: StringName) -> Dictionary:
 	var source_is_storage := source_b.data.category == BuildingData.Category.STORAGE
 	var storage_mult := get_workshop_storage_multiplier()
-	var src_orig := source_b.origin
-
-	var is_custom_src := source_b.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM
-	var pref_dests := source_b.logistics.preferred_destinations
-
-	# Gather reachable candidates with free space from O(1) component-partitioned index!
-	var candidates: Array[BuildingInstance] = []
-	var best_prio := -1
-	var consumer_ids := sim_index.get_reachable_consumers_for_item(buildings, road_network, source_b, item_id)
-	for b_id in consumer_ids:
-		if b_id == source_b.id:
-			continue
-		if is_custom_src and not pref_dests.has(b_id):
-			continue
-		var cand: BuildingInstance = buildings.get(b_id, null)
-		if cand == null:
-			continue
-		if cand.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM and not cand.logistics.preferred_suppliers.is_empty() and not cand.logistics.preferred_suppliers.has(source_b.id):
-			continue
-		if cand.priority < best_prio:
-			continue
-		if cand.get_free_input_space(item_id, storage_mult) <= 0:
-			continue
-		if cand.priority > best_prio:
-			best_prio = cand.priority
-			candidates.clear()
-		candidates.append(cand)
-
-	for b_id in sim_index.get_reachable_storages(buildings, road_network, source_b):
-		if b_id == source_b.id:
-			continue
-		if is_custom_src and not pref_dests.has(b_id):
-			continue
-		var cand: BuildingInstance = buildings.get(b_id, null)
-		if cand == null:
-			continue
-		# Anti-loop: normal warehouses never auto-send to another warehouse, EXCEPT dedicated import sinks (e.g. Royal Depot)!
-		if source_is_storage and cand.data.id != DataRegistry.BUILDING_ROYAL_DEPOT and cand.data.id != DataRegistry.BUILDING_TRADING_POST:
-			continue
-		if cand.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM and not cand.logistics.preferred_suppliers.is_empty() and not cand.logistics.preferred_suppliers.has(source_b.id):
-			continue
-		var eff_prio := maxi(cand.priority, cand.logistics.receive_priority)
-		if cand.logistics.is_warehouse_below_desired(item_id, cand.get_input_count(item_id) + cand.get_reserved_count(item_id)):
-			eff_prio = maxi(eff_prio, BuildingInstance.Priority.HIGH)
-		if eff_prio < best_prio:
-			continue
-		if cand.get_free_input_space(item_id, storage_mult) <= 0:
-			continue
-		if eff_prio > best_prio:
-			best_prio = eff_prio
-			candidates.clear()
-		candidates.append(cand)
-
-	if candidates.is_empty():
-		return {}
-
-	# When many candidates exist at the same priority, pre-sort by Manhattan distance and cap A* calls!
-	if candidates.size() > MAX_ASTAR_CANDIDATES_PER_DISPATCH:
-		candidates.sort_custom(func(a: BuildingInstance, b_inst: BuildingInstance) -> bool:
-			var da := absi(a.origin.x - src_orig.x) + absi(a.origin.y - src_orig.y)
-			var db := absi(b_inst.origin.x - src_orig.x) + absi(b_inst.origin.y - src_orig.y)
-			return da < db
-		)
-		candidates.resize(MAX_ASTAR_CANDIDATES_PER_DISPATCH)
-
-	var best_target: BuildingInstance = null
-	var best_path: Array[Vector2i] = []
-	var best_score: int = 9999999
-
-	for candidate in candidates:
-		var path := road_network.find_path(source_b, candidate)
-		if path.is_empty():
-			continue
-
-		var travel_cost := road_network.get_path_cost(source_b, candidate)
-		var eff_prio := candidate.priority
-		if candidate.data.category == BuildingData.Category.STORAGE:
-			eff_prio = maxi(eff_prio, candidate.logistics.receive_priority)
-		var priority_penalty := (BuildingInstance.Priority.HIGH - eff_prio) * PRIORITY_SCORE_STEP
-		var score := priority_penalty + travel_cost
-		if pref_dests.has(candidate.id):
-			score -= 500
-		if candidate.logistics.preferred_suppliers.has(source_b.id):
-			score -= 500
-		if candidate.data.category == BuildingData.Category.STORAGE:
-			score += WAREHOUSE_ROUTE_PENALTY
-		else:
-			var load := (candidate.get_construction_delivered(item_id) if candidate.is_under_construction else candidate.get_input_count(item_id)) + candidate.get_reserved_count(item_id)
-			# Anti-starvation fair balancing: empty consumers at the same priority get fed before closer full-buffer workshops!
-			score += load * 120
-			if load == 0:
-				score -= 450
-			elif load == 1:
-				score -= 180
-
-		if score < best_score:
-			best_score = score
-			best_target = candidate
-			best_path = path
-
-	if best_target == null:
-		return {}
-	return {"target": best_target, "path": best_path}
+	var custom := source_b.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM
+	var destinations := source_b.logistics.preferred_destinations
+	var consumers := sim_index.get_reachable_consumers_for_item(buildings, road_network, source_b, item_id)
+	var stores := sim_index.get_reachable_storages(buildings, road_network, source_b)
+	var best: Dictionary = {}
+	for ids: Array in [consumers, stores]:
+		for id in ids:
+			if id == source_b.id or (custom and not destinations.has(id)):
+				continue
+			var dest: BuildingInstance = buildings.get(id)
+			if dest == null or dest.is_paused:
+				continue
+			var suppliers := dest.logistics.preferred_suppliers
+			if dest.logistics.distribution_mode == LogisticsConfigScript.DistributionMode.CUSTOM and not suppliers.is_empty() and not suppliers.has(source_b.id):
+				continue
+			if dest.get_free_input_space(item_id, storage_mult) < 1:
+				continue
+			var rank := _delivery_rank(dest,item_id)
+			# No automatic warehouse-to-warehouse ping-pong. A warehouse foundation
+			# is still a site, and dedicated player routes are handled separately.
+			if source_is_storage and rank[1] == DeliveryTier.STORAGE:
+				continue
+			if not best.is_empty() and rank > best.base:
+				continue
+			var path := road_network.find_path(source_b,dest)
+			if path.is_empty():
+				continue
+			var full_rank := rank + [road_network.get_path_cost(source_b,dest)]
+			if best.is_empty() or full_rank < best.rank or (full_rank == best.rank and id < best.target.id):
+				best = {"target":dest, "path":path, "rank":full_rank, "base":rank}
+	return best
 
 
 func _find_nearest_waypoint_index(pos: Vector2, waypoints: Array[Vector2]) -> int:

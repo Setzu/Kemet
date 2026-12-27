@@ -14,7 +14,7 @@ config/name="Kemet"
 config/description="Prototype de jeu d'automatisation 2D dans l'Egypte antique."
 run/main_scene="res://scenes/ui/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
 
 [autoload]
 

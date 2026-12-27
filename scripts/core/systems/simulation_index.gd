@@ -141,6 +141,14 @@ func ensure_consumers(buildings: Dictionary, road_network: RoadNetwork = null) -
 						_add_consumer(iid, b.id, site_comps)
 			continue
 		var comps: Array[int] = road_network.get_building_components(b) if (road_network != null and b.road_connected) else ([] as Array[int])
+		# Research and storage have dedicated branches below. Index upgrades first.
+		if b.is_upgrading:
+			active_construction_ids.append(b.id)
+			if b.road_connected and not b.is_upgrade_funded():
+				for key in b.upgrade_cost:
+					var iid := StringName(key)
+					if b.get_upgrade_delivered(iid) < int(b.upgrade_cost[key]):
+						_add_consumer(iid, b.id, comps)
 		if b.data.category == BuildingData.Category.STORAGE:
 			storage_ids.append(b.id)
 			for cid in comps:
@@ -167,13 +175,6 @@ func ensure_consumers(buildings: Dictionary, road_network: RoadNetwork = null) -
 				if int(b.research_requirements[key]) > 0:
 					_add_consumer(StringName(key), b.id, comps)
 			continue
-		if b.is_upgrading:
-			active_construction_ids.append(b.id)
-			if b.road_connected and not b.is_upgrade_funded():
-				for key in b.upgrade_cost:
-					var iid := StringName(key)
-					if b.get_upgrade_delivered(iid) < int(b.upgrade_cost[key]):
-						_add_consumer(iid, b.id, comps)
 		for key in b.get_active_inputs():
 			if not (b.is_upgrading and b.is_upgrade_funded()):
 				_add_consumer(StringName(key), b.id, comps)

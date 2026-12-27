@@ -54,6 +54,7 @@ var upgrade_cost: Dictionary = {} # StringName -> int
 var upgrade_paid: Dictionary = {} # StringName -> int
 var upgrade_progress: float = 0.0
 var upgrade_time: float = 4.0
+var upgrade_started_at: float = 0.0
 
 var road_connected: bool = false
 var has_reachable_target: bool = false
@@ -305,10 +306,9 @@ func get_free_input_space(item_id: StringName, storage_mult: float = 1.0) -> int
 		return maxi(0, req_qty - used_ob)
 	if data.category == BuildingData.Category.RESEARCH:
 		var req_res := int(research_requirements.get(item_id, 0))
-		if req_res <= 0:
-			return 0
 		var lab_cap := mini(maxi(1, data.max_input_storage), req_res)
-		return maxi(0, lab_cap - get_input_count(item_id) - get_reserved_count(item_id))
+		var lab_free := maxi(0, lab_cap - get_input_count(item_id))
+		return maxi(0, lab_free + upgrade_rem - get_reserved_count(item_id))
 	if data.category == BuildingData.Category.STORAGE:
 		var wh_free := 0
 		if logistics.can_warehouse_receive(item_id):

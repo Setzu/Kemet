@@ -40,6 +40,8 @@ var _right_press_screen_pos: Vector2 = Vector2.ZERO
 var _right_last_screen_pos: Vector2 = Vector2.ZERO
 var _last_drag_cell: Vector2i = Vector2i(-1, -1)
 var _copied_building_template: Dictionary = {}
+var _active_blueprint: Dictionary = {}
+var _bp_drag_start_cell: Vector2i = Vector2i(-1, -1)
 var _last_placed_building_id: int = -1
 var _last_placed_time: float = -999.0
 
@@ -96,6 +98,9 @@ func _ready() -> void:
 	hud.victory_continue_requested.connect(_on_victory_continue_requested)
 	hud.pause_menu_requested.connect(open_pause_menu)
 	hud.pause_resume_requested.connect(close_pause_menu)
+	hud.transfer_withdraw_requested.connect(_on_transfer_withdraw_requested)
+	hud.transfer_deposit_requested.connect(_on_transfer_deposit_requested)
+	hud.transfer_deposit_all_requested.connect(_on_transfer_deposit_all_requested)
 	hud.save_requested.connect(_on_save_requested)
 	hud.load_requested.connect(_on_load_requested)
 	hud.new_game_requested.connect(_on_new_game_requested)
@@ -199,6 +204,10 @@ func _process(delta: float) -> void:
 	if _alerts_refresh_timer >= 0.35:
 		_alerts_refresh_timer = 0.0
 		hud.refresh_alerts()
+	if hud.is_transfer_popup_open():
+		var tb_id := hud.get_transfer_building_id()
+		if not simulation.buildings.has(tb_id) or not player.can_interact_with_cell(simulation.buildings[tb_id].origin):
+			hud.close_building_transfer_popup()
 	world_renderer.player_world_pos = player.global_position
 	var p_cell := simulation.grid.world_to_cell(player.global_position)
 	if p_cell != _last_player_reveal_cell:
@@ -229,11 +238,11 @@ func close_pause_menu() -> void:
 
 func set_simulation_speed(scale_val: float) -> void:
 	var previous := sim_speed_scale
-	sim_speed_scale = clampf(scale_val, 0.0, 3.0)
+	sim_speed_scale = 0.0 if scale_val <= 0.0 else 1.0
 	if previous != sim_speed_scale:
-		UiAudio.play(&"pause" if sim_speed_scale == 0.0 else (&"resume" if previous == 0.0 else &"speed"))
+		UiAudio.play(&"pause" if sim_speed_scale == 0.0 else &"resume")
 	if sim_speed_scale > 0.0:
-		_last_nonzero_speed = sim_speed_scale
+		_last_nonzero_speed = 1.0
 	hud.set_speed_indicator(sim_speed_scale)
 
 
@@ -298,6 +307,108 @@ func _resolve_buildable_pipette_id(b_data: BuildingData) -> StringName:
 	return b_data.id
 
 
+func capture_blueprint_in_rect(sel_rect: Rect2i) -> Dictionary:
+	var buildings_out: Array[Dictionary] = []
+	var roads_out: Array[Dictionary] = []
+	var seen_ids: Dictionary = {}
+	var min_x := 999999
+	var min_y := 999999
+	var max_x := -999999
+	var max_y := -999999
+
+	for y in range(sel_rect.position.y, sel_rect.end.y):
+		for x in range(sel_rect.position.x, sel_rect.end.x):
+			var c := Vector2i(x, y)
+			if not simulation.grid.is_in_bounds(c):
+				continue
+			if simulation.grid.has_road(c):
+				roads_out.append({
+					"cell": c,
+					"road_type": simulation.grid.get_road_type(c),
+				})
+				min_x = mini(min_x, c.x)
+				min_y = mini(min_y, c.y)
+				max_x = maxi(max_x, c.x)
+				max_y = maxi(max_y, c.y)
+			var b_id := simulation.grid.get_building_id_at(c)
+			if b_id != -1 and not seen_ids.has(b_id) and simulation.buildings.has(b_id):
+				seen_ids[b_id] = true
+				var b: BuildingInstance = simulation.buildings[b_id]
+				if b.data.category == BuildingData.Category.MONUMENT or b.data.max_count == 1:
+					continue
+				var build_id := _resolve_buildable_pipette_id(b.data)
+				if not simulation.is_building_unlocked(build_id):
+					continue
+				buildings_out.append({
+					"origin": b.origin,
+					"building_id": build_id,
+					"template": simulation.export_building_template(b),
+					"footprint": b.data.footprint,
+				})
+				min_x = mini(min_x, b.origin.x)
+				min_y = mini(min_y, b.origin.y)
+				max_x = maxi(max_x, b.origin.x + b.data.footprint.x - 1)
+				max_y = maxi(max_y, b.origin.y + b.data.footprint.y - 1)
+
+	if buildings_out.is_empty() and roads_out.is_empty():
+		return {"buildings": [], "roads": [], "size": Vector2i.ZERO}
+
+	var anchor := Vector2i(min_x, min_y)
+	var rel_blds: Array[Dictionary] = []
+	for b_e in buildings_out:
+		rel_blds.append({
+			"offset": (b_e["origin"] as Vector2i) - anchor,
+			"building_id": b_e["building_id"],
+			"template": b_e["template"],
+		})
+	var rel_roads: Array[Dictionary] = []
+	for r_e in roads_out:
+		rel_roads.append({
+			"offset": (r_e["cell"] as Vector2i) - anchor,
+			"road_type": r_e["road_type"],
+		})
+	return {
+		"buildings": rel_blds,
+		"roads": rel_roads,
+		"size": Vector2i(max_x - min_x + 1, max_y - min_y + 1),
+	}
+
+
+func stamp_blueprint_at(anchor_cell: Vector2i) -> Dictionary:
+	var placed_roads := 0
+	var placed_buildings := 0
+	if _active_blueprint.is_empty():
+		return {"buildings": 0, "roads": 0}
+
+	for r_entry in _active_blueprint.get("roads", []):
+		var rc: Vector2i = anchor_cell + (r_entry["offset"] as Vector2i)
+		var rtype: StringName = r_entry["road_type"]
+		if not simulation.is_road_unlocked(rtype):
+			continue
+		if simulation.place_road(rc, rtype):
+			placed_roads += 1
+
+	var remote_ok := simulation.is_remote_planning_unlocked()
+	for b_entry in _active_blueprint.get("buildings", []):
+		var bid: StringName = b_entry["building_id"]
+		var target_c: Vector2i = anchor_cell + (b_entry["offset"] as Vector2i)
+		var bd := simulation.registry.get_building(bid)
+		if bd == null or not simulation.is_building_unlocked(bid):
+			continue
+		if player != null and player.is_building_placement_overlapping_player(target_c, bd):
+			continue
+		if not remote_ok and player != null and not player.is_building_placement_in_reach(target_c, bd):
+			continue
+		var placed := simulation.place_building(bid, target_c, true)
+		if placed != null:
+			placed_buildings += 1
+			var tpl: Dictionary = b_entry.get("template", {})
+			if not tpl.is_empty():
+				simulation.apply_building_template(placed, tpl)
+
+	return {"buildings": placed_buildings, "roads": placed_roads}
+
+
 func handle_escape_key() -> void:
 	if _victory_screen_open:
 		_on_victory_continue_requested()
@@ -307,6 +418,9 @@ func handle_escape_key() -> void:
 		return
 	if hud.is_delete_confirm_open():
 		hud.hide_delete_confirmation()
+		return
+	if hud.is_transfer_popup_open():
+		hud.close_building_transfer_popup()
 		return
 	if hud.is_help_open():
 		hud.set_help_open(false)
@@ -391,6 +505,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		if ke.keycode == KEY_Z and ke.ctrl_pressed:
 			_try_quick_undo_last_placement()
 			return
+		if ke.keycode == KEY_C and ke.ctrl_pressed:
+			_set_tool(HudController.TOOL_BLUEPRINT_COPY)
+			hud.show_toast("Glissez pour copier une zone (bâtiments + routes).", 2.4)
+			return
+		if ke.keycode == KEY_V and ke.ctrl_pressed:
+			if _active_blueprint.is_empty():
+				hud.show_toast("Aucun plan copié — utilisez Ctrl+C pour copier une zone.", 2.2)
+				UiAudio.play(&"denied")
+			else:
+				_set_tool(HudController.TOOL_BLUEPRINT_PASTE)
+				hud.show_toast("Plan prêt — Clic gauche pour poser.", 2.0)
+			return
 		if ke.keycode == KEY_F and ke.ctrl_pressed:
 			hud.toggle_dock_search()
 			return
@@ -466,8 +592,27 @@ func _unhandled_input(event: InputEvent) -> void:
 					return
 				_is_left_dragging = true
 				_last_drag_cell = cell
-				_apply_primary_tool_at(cell)
+				if _active_tool == HudController.TOOL_BLUEPRINT_COPY:
+					_bp_drag_start_cell = cell
+					world_renderer.blueprint_select_rect = Rect2i(cell, Vector2i.ONE)
+				else:
+					_apply_primary_tool_at(cell)
 			else:
+				if _active_tool == HudController.TOOL_BLUEPRINT_COPY and _bp_drag_start_cell != Vector2i(-1, -1):
+					var min_c := Vector2i(mini(_bp_drag_start_cell.x, cell.x), mini(_bp_drag_start_cell.y, cell.y))
+					var max_c := Vector2i(maxi(_bp_drag_start_cell.x, cell.x), maxi(_bp_drag_start_cell.y, cell.y))
+					var sel_rect := Rect2i(min_c, max_c - min_c + Vector2i.ONE)
+					_bp_drag_start_cell = Vector2i(-1, -1)
+					world_renderer.blueprint_select_rect = Rect2i()
+					var bp := capture_blueprint_in_rect(sel_rect)
+					if bp["buildings"].is_empty() and bp["roads"].is_empty():
+						hud.show_toast("Aucun bâtiment ou route copiable dans cette zone.", 2.0)
+						UiAudio.play(&"denied")
+					else:
+						_active_blueprint = bp
+						_set_tool(HudController.TOOL_BLUEPRINT_PASTE)
+						UiAudio.play(&"confirm")
+						hud.show_toast("Plan copié : %d bât., %d route(s) — Clic gauche pour poser" % [bp["buildings"].size(), bp["roads"].size()], 2.6)
 				_is_left_dragging = false
 				_last_drag_cell = Vector2i(-1, -1)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
@@ -512,7 +657,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 		if _is_left_dragging and cell != _last_drag_cell:
-			if _active_tool == HudController.TOOL_ROAD:
+			if _active_tool == HudController.TOOL_BLUEPRINT_COPY and _bp_drag_start_cell != Vector2i(-1, -1):
+				var min_c := Vector2i(mini(_bp_drag_start_cell.x, cell.x), mini(_bp_drag_start_cell.y, cell.y))
+				var max_c := Vector2i(maxi(_bp_drag_start_cell.x, cell.x), maxi(_bp_drag_start_cell.y, cell.y))
+				world_renderer.blueprint_select_rect = Rect2i(min_c, max_c - min_c + Vector2i.ONE)
+			elif _active_tool == HudController.TOOL_ROAD:
 				_paint_line_cells(_last_drag_cell, cell, WorldGrid.ROAD_DIRT)
 			elif _active_tool == HudController.TOOL_PAVED_ROAD:
 				_paint_line_cells(_last_drag_cell, cell, WorldGrid.ROAD_PAVED)
@@ -898,6 +1047,10 @@ func _set_tool(tool_id: StringName, keep_copied_template: bool = false) -> void:
 	_active_tool = tool_id
 	if tool_id != HudController.TOOL_RELOCATE:
 		_relocating_building_id = -1
+	if tool_id != HudController.TOOL_BLUEPRINT_COPY:
+		_bp_drag_start_cell = Vector2i(-1, -1)
+		world_renderer.blueprint_select_rect = Rect2i()
+	world_renderer.blueprint_paste_data = _active_blueprint if tool_id == HudController.TOOL_BLUEPRINT_PASTE else {}
 	if not keep_copied_template:
 		_copied_building_template.clear()
 	hud.set_active_tool(tool_id)
@@ -978,6 +1131,19 @@ func _apply_primary_tool_at(cell: Vector2i) -> void:
 		return
 	if _active_tool == HudController.TOOL_ROYAL_ROAD:
 		simulation.place_road(cell, WorldGrid.ROAD_ROYAL)
+		return
+	if _active_tool == HudController.TOOL_BLUEPRINT_PASTE:
+		var res := stamp_blueprint_at(cell)
+		var b_cnt := int(res["buildings"])
+		var r_cnt := int(res["roads"])
+		if b_cnt > 0 or r_cnt > 0:
+			has_unsaved_changes = true
+			_sounds.play("build_place")
+			UiAudio.play(&"confirm")
+			hud.show_toast("Plan posé : %d bât., %d route(s)" % [b_cnt, r_cnt], 2.2)
+		else:
+			UiAudio.play(&"denied")
+			hud.show_toast("Impossible de poser le plan ici (terrain, portée ou technologie).", 2.2)
 		return
 	if _active_tool == HudController.TOOL_ERASE:
 		_request_erase_at_cell(cell, true)
@@ -1082,13 +1248,26 @@ func _update_hover_preview() -> void:
 			world_renderer.preview_cost_fr = "Défricher : %s" % WorldGrid.get_decor_display_name_fr(clr_check["kind"])
 		return
 
+	if _active_tool == HudController.TOOL_BLUEPRINT_PASTE:
+		var res := stamp_blueprint_at(cell)
+		var b_cnt := int(res["buildings"])
+		var r_cnt := int(res["roads"])
+		if b_cnt > 0 or r_cnt > 0:
+			has_unsaved_changes = true
+			_sounds.play("build_place")
+			UiAudio.play(&"confirm")
+			hud.show_toast("Plan posé : %d bât., %d route(s)" % [b_cnt, r_cnt], 2.2)
+		else:
+			UiAudio.play(&"denied")
+			hud.show_toast("Impossible de poser le plan ici (terrain, portée ou technologie).", 2.2)
+		return
 	if _active_tool == HudController.TOOL_ERASE:
 		world_renderer.preview_valid = true
 		world_renderer.preview_reason_fr = ""
 		var b_id := simulation.grid.get_building_id_at(cell)
 		if b_id != -1 and simulation.buildings.has(b_id):
 			var b: BuildingInstance = simulation.buildings[b_id]
-			var refund_d: Dictionary = b.construction_paid if b.is_under_construction else b.data.build_cost
+			var refund_d: Dictionary = b.construction_paid if b.is_under_construction else b.construction_cost
 			if not refund_d.is_empty():
 				world_renderer.preview_cost_fr = "Remboursement : +%s" % simulation.format_cost_fr(refund_d)
 		elif simulation.grid.has_road(cell):
@@ -1159,7 +1338,7 @@ func _update_hover_preview() -> void:
 				var miss_d: Dictionary = b_check.get("missing_cost", {})
 				world_renderer.preview_cost_fr = "Fondations — Manque : %s" % simulation.format_cost_fr(miss_d)
 			else:
-				world_renderer.preview_cost_fr = "Coût : %s" % simulation.format_cost_fr(b_data.build_cost)
+				world_renderer.preview_cost_fr = "Coût : %s" % simulation.format_cost_fr(simulation.building_cost(b_data.id))
 
 
 func _update_player_interaction_highlight(cell: Vector2i) -> void:
@@ -1174,13 +1353,59 @@ func _update_player_interaction_highlight(cell: Vector2i) -> void:
 
 
 func _try_player_interaction() -> bool:
+	if hud.is_transfer_popup_open():
+		hud.close_building_transfer_popup()
+		return true
 	if not player.controls_enabled or hud.is_research_open() or hud.is_help_open() or hud.is_delete_confirm_open():
 		return false
 	var mouse_cell := _get_mouse_grid_cell()
-	if player.can_interact_with_cell(mouse_cell) and player.interact_with_cell(mouse_cell):
-		return true
-	var nearest_cell := _find_nearest_interactable_cell()
-	return nearest_cell != PlayerController.INVALID_CELL and player.interact_with_cell(nearest_cell)
+	var target_cell := PlayerController.INVALID_CELL
+	if player.can_interact_with_cell(mouse_cell):
+		target_cell = mouse_cell
+	else:
+		target_cell = _find_nearest_interactable_cell()
+	if target_cell == PlayerController.INVALID_CELL:
+		return false
+
+	# If interacting with an operational building, open the selective Transfer Popup when appropriate!
+	var has_salvage := not simulation.get_salvage_pile_at_cell(target_cell).is_empty()
+	var has_poi := simulation.exploration_pois != null and not simulation.exploration_pois.get_poi_at_cell(target_cell).is_empty()
+	var has_gather := simulation.grid.get_gatherable_item(target_cell) != &""
+	if not has_salvage and not has_poi and not has_gather:
+		var b_id := simulation.grid.get_building_id_at(target_cell)
+		if b_id != -1 and simulation.buildings.has(b_id):
+			var b: BuildingInstance = simulation.buildings[b_id]
+			if not b.is_under_construction:
+				var withdrawable := player.get_withdrawable_items_from_building(b)
+				if b.data.category == BuildingData.Category.STORAGE:
+					hud.open_building_transfer_popup(b.id, player.pocket_inventory, player.pocket_capacity)
+					return true
+				elif not withdrawable.is_empty():
+					# For workshops/extractors: deposit matching inputs immediately if carrying any; else open picker!
+					if player.deposit_all_matching_to_building(b.id) > 0:
+						return true
+					hud.open_building_transfer_popup(b.id, player.pocket_inventory, player.pocket_capacity)
+					return true
+
+	return player.interact_with_cell(target_cell)
+
+
+func _on_transfer_withdraw_requested(building_id: int, item_id: StringName, qty: int) -> void:
+	if player.withdraw_item_from_building(building_id, item_id, qty) > 0:
+		UiAudio.play(&"click")
+	hud.refresh_building_transfer_popup(player.pocket_inventory, player.pocket_capacity)
+
+
+func _on_transfer_deposit_requested(building_id: int, item_id: StringName, qty: int) -> void:
+	if player.deposit_item_to_building(building_id, item_id, qty) > 0:
+		UiAudio.play(&"click")
+	hud.refresh_building_transfer_popup(player.pocket_inventory, player.pocket_capacity)
+
+
+func _on_transfer_deposit_all_requested(building_id: int) -> void:
+	if player.deposit_all_matching_to_building(building_id) > 0:
+		UiAudio.play(&"click")
+	hud.refresh_building_transfer_popup(player.pocket_inventory, player.pocket_capacity)
 
 
 func _find_nearest_interactable_cell() -> Vector2i:

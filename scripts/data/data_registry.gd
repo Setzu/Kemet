@@ -68,7 +68,6 @@ const BUILDING_BARRACKS: StringName = &"barracks"
 const BUILDING_FORTIFIED_WALL: StringName = &"fortified_wall"
 const BUILDING_WORKER_HUT: StringName = &"worker_hut"
 const BUILDING_ARTISAN_HOUSE: StringName = &"artisan_house"
-const BUILDING_SURVEY_OBELISK: StringName = &"survey_obelisk"
 const BUILDING_MASTABA: StringName = &"mastaba"
 const BUILDING_STEP_PYRAMID: StringName = &"step_pyramid"
 const BUILDING_GREAT_PYRAMID: StringName = &"great_pyramid"
@@ -152,7 +151,6 @@ const DEFAULT_BUILDING_PATHS: Array[String] = [
 	"res://data/buildings/warehouse.tres",
 	"res://data/buildings/worker_hut.tres",
 	"res://data/buildings/artisan_house.tres",
-	"res://data/buildings/survey_obelisk.tres",
 	"res://data/buildings/mastaba.tres",
 	"res://data/buildings/step_pyramid.tres",
 	"res://data/buildings/great_pyramid.tres",

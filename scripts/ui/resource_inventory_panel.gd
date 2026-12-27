@@ -46,7 +46,7 @@ const NATURAL_SOURCES_FR: Dictionary = {
 	&"tin_ore": "Gisement de minerai d'étain (Mine d'étain — Ère III).",
 	&"gold_ore": "Gisement de minerai d'or dans le désert profond (Mine d'or — Ère IV).",
 	&"sand": "Sable du désert (Drague à sable sur n'importe quelle case de sable).",
-	&"raw_wood": "Palmeraies / bois sauvage (Camp de bûcherons près de l'eau ou commerce).",
+	&"raw_wood": "Bosquets du Nil et des oasis. Récolte manuelle, camp de bûcherons en lisière ou commerce.",
 	&"fish": "Fleuve du Nil (Pêcherie du Nil au bord de l'eau).",
 	&"dates": "Palmeraies près du Nil (Palmeraie de dattes ou commerce avec les Oasis).",
 	&"wheat": "Berges fertiles du Nil (Champ de blé près de l'eau).",
@@ -284,7 +284,7 @@ func _build_ui() -> void:
 	_wiki_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wiki_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_wiki_panel.size_flags_stretch_ratio = 1.0
-	_wiki_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(KemetTheme.LAPIS_DEEP.darkened(0.18), KemetTheme.GOLD_DIM, 10, 1, 12, 10, 0))
+	_wiki_panel.add_theme_stylebox_override("panel", KemetTheme.hud_box("panel", 12, 10))
 	body_hb.add_child(_wiki_panel)
 
 	var wiki_vb := VBoxContainer.new()
@@ -718,7 +718,13 @@ func _render_building_wiki(building_id: StringName) -> void:
 		var unlocked := _simulation != null and _simulation.is_tech_unlocked(bd.required_tech_id)
 		_add_wiki_note("%s Technologie requise : %s" % ["✔ Débloqué —" if unlocked else "🔒 Verrouillé —", t_name])
 	else:
-		_add_wiki_note("✔ Disponible dès le début de partie.")
+		var availability := "✔ Disponible dès le début de partie."
+		for step in SimulationEngine.OPENING_STEPS:
+			if step[2] == building_id:
+				availability = "Objectif de production • %d × %s" % [step[1], _registry.get_item_display_name(step[0])]
+		_add_wiki_note(availability)
+	if building_id in [&"clay_extractor", &"brick_workshop"]:
+		_add_wiki_note("Premier exemplaire gratuit. Le coût indiqué concerne les suivants.")
 
 	# Build cost
 	if not bd.build_cost.is_empty():

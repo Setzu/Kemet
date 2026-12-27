@@ -1,0 +1,5 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+PERF_200_BLD_20_UPGRADES: avg_tick=3.00 ms (20 ticks total=60.0 ms)
+PERF_FULL_STACK_302_BLD: avg_tick=1.67 ms (40 ticks total=66.7 ms)
+ALL TESTS PASSED

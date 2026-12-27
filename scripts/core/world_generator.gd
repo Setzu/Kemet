@@ -139,15 +139,9 @@ func ensure_chunk_generated(chunk: Vector2i, grid: WorldGrid) -> bool:
 			var placed_dep := false
 			if not mastaba_rect.has_point(cell):
 				for v in local_veins:
-					var vc: Vector2 = v["center"]
-					var vr: float = float(v["radius"])
-					var d := cf.distance_to(vc)
-					var warp := _noise_vein_warp.get_noise_2d(float(x) + float(v["seed"]) * 0.13, float(y)) * (vr * 0.42)
-					if d + warp <= vr:
+					var cap := _vein_capacity(v, cf)
+					if cap > 0:
 						var item_id: StringName = v["item_id"]
-						var base_cap := config.get_base_capacity(item_id)
-						var core_bonus := clampf(1.25 - (d / maxf(vr, 1.0)) * 0.45, 0.75, 1.30)
-						var cap := maxi(80, int(round(float(base_cap) * float(v["richness"]) * core_bonus)))
 						grid.set_deposit(cell, item_id, cap, cap)
 						placed_dep = true
 						break
@@ -184,12 +178,8 @@ func add_wild_resources(grid: WorldGrid, chunk: Vector2i, reserved: Dictionary =
 			var roll := posmod(hash(Vector3i(x, y, world_seed)), 1000)
 			var near_start := distance <= config.starting_reveal_radius
 			if x - bank <= 12 or near_start:
-				if roll < (34 if near_start else 14):
-					grid.set_deposit(cell, &"raw_wood", 10, 10)
-				elif roll < (60 if near_start else 24):
+				if roll >= (34 if near_start else 14) and roll < (60 if near_start else 24):
 					grid.set_deposit(cell, &"dates", 8, 8)
-			if x - bank > 4 and roll >= (975 if near_start else 995):
-				grid.set_deposit(cell, &"sand", 12, 12)
 
 
 func get_vein_macro_summary() -> Dictionary:
@@ -232,7 +222,7 @@ func validate_current_plan() -> Dictionary:
 	var summary := get_vein_macro_summary()
 	var counts: Dictionary = summary["counts"]
 	var min_dists: Dictionary = summary["min_dists"]
-	for req_start in [DataRegistry.ITEM_CLAY, DataRegistry.ITEM_PAPYRUS_REED, DataRegistry.ITEM_LIMESTONE]:
+	for req_start in [DataRegistry.ITEM_CLAY, DataRegistry.ITEM_PAPYRUS_REED, DataRegistry.ITEM_LIMESTONE, &"raw_wood"]:
 		if not min_dists.has(req_start) or float(min_dists[req_start]) > config.starter_max_resource_dist:
 			issues.append("Ressource de départ manquante : %s" % String(req_start))
 	for req_far in [DataRegistry.ITEM_COPPER_ORE, DataRegistry.ITEM_TIN_ORE, DataRegistry.ITEM_GOLD_ORE]:
@@ -331,16 +321,16 @@ func _plan_macro_world(plan_seed: int) -> void:
 			"ry": rng.randf_range(2.4, 4.0),
 		})
 
-	# 5. Guaranteed Starter Era-I Veins (organic positions around spawn, never identical!)
+	# 5. Guaranteed Starter Era-I Veins (compact early-game patches so expansion becomes necessary!)
 	_veins.clear()
 	# Starter Papyrus Reeds hugging Nile bank near spawn
 	var reed_y := clampi(start_y + (rng.randi_range(5, 9) if rng.randf() > 0.5 else -rng.randi_range(5, 9)), 12, H - 12)
-	_add_vein(Vector2(_get_nile_east_bank(reed_y) + 2.2, float(reed_y)), DataRegistry.ITEM_PAPYRUS_REED, rng.randf_range(2.3, 2.8), 1.0, rng.randi())
+	_add_vein(Vector2(_get_nile_east_bank(reed_y) + 2.2, float(reed_y)), DataRegistry.ITEM_PAPYRUS_REED, rng.randf_range(1.45, 1.75), 0.65, rng.randi())
 
 	# Starter Wet Clay on floodplain near spawn (opposite side from reeds)
 	var clay_sign := -1 if reed_y > start_y else 1
 	var clay_y := clampi(start_y + clay_sign * rng.randi_range(5, 8), 12, H - 12)
-	_add_vein(Vector2(_get_nile_east_bank(clay_y) + 5.8, float(clay_y)), DataRegistry.ITEM_CLAY, rng.randf_range(2.8, 3.3), 1.0, rng.randi())
+	_add_vein(Vector2(_get_nile_east_bank(clay_y) + 5.8, float(clay_y)), DataRegistry.ITEM_CLAY, rng.randf_range(1.55, 1.85), 0.65, rng.randi())
 
 	# Starter Limestone outcrop east/north-east of Mastaba
 	var lime_ang := rng.randf_range(-1.1, 1.1)
@@ -349,34 +339,79 @@ func _plan_macro_world(plan_seed: int) -> void:
 		clampf(spawn_f.x + cos(lime_ang) * lime_dist, float(east_bank + 10), float(W - 14)),
 		clampf(spawn_f.y + sin(lime_ang) * lime_dist, 14.0, float(H - 14))
 	)
-	_add_vein(lime_c, DataRegistry.ITEM_LIMESTONE, rng.randf_range(2.5, 3.0), 1.0, rng.randi())
+	_add_vein(lime_c, DataRegistry.ITEM_LIMESTONE, rng.randf_range(1.50, 1.80), 0.65, rng.randi())
 
-	# 6. Macro World Resource Veins (Geography + Progressive Distance + Varying Size/Richness!)
+	# 6. Macro World Resource Veins (Compact footprints + Strong distance richness scaling!)
 	# 6a. Wetlands: Extra Reeds & Clay along Nile banks, secondary branches, and oases
 	for _i in range(config.extra_reed_veins):
 		var ry := rng.randi_range(10, H - 10)
 		var rc := Vector2(_get_nile_east_bank(ry) + rng.randf_range(1.8, 3.4), float(ry))
-		if rc.distance_to(spawn_f) > 15.0:
-			_try_add_vein(rc, DataRegistry.ITEM_PAPYRUS_REED, rng.randf_range(2.1, 3.2), spawn_f, rng)
+		if rc.distance_to(spawn_f) > 22.0:
+			_try_add_vein(rc, DataRegistry.ITEM_PAPYRUS_REED, rng.randf_range(1.55, 2.25), spawn_f, rng)
 	for _i in range(config.extra_clay_veins):
 		var cy := rng.randi_range(10, H - 10)
 		var cc := Vector2(_get_nile_east_bank(cy) + rng.randf_range(4.5, 10.5), float(cy))
-		if cc.distance_to(spawn_f) > 16.0:
-			_try_add_vein(cc, DataRegistry.ITEM_CLAY, rng.randf_range(2.5, 4.0), spawn_f, rng)
+		if cc.distance_to(spawn_f) > 22.0:
+			_try_add_vein(cc, DataRegistry.ITEM_CLAY, rng.randf_range(1.65, 2.40), spawn_f, rng)
 	for oa in _oases:
 		var oc: Vector2 = oa["center"]
 		var ang1 := rng.randf_range(0.0, TAU)
-		_try_add_vein(oc + Vector2(cos(ang1), sin(ang1)) * (float(oa["rx"]) + 2.4), DataRegistry.ITEM_PAPYRUS_REED, rng.randf_range(1.9, 2.6), spawn_f, rng)
-		_try_add_vein(oc - Vector2(cos(ang1), sin(ang1)) * (float(oa["rx"]) + 3.2), DataRegistry.ITEM_CLAY, rng.randf_range(2.3, 3.2), spawn_f, rng)
+		_try_add_vein(oc + Vector2(cos(ang1), sin(ang1)) * (float(oa["rx"]) + 2.4), DataRegistry.ITEM_PAPYRUS_REED, rng.randf_range(1.50, 2.05), spawn_f, rng)
+		_try_add_vein(oc - Vector2(cos(ang1), sin(ang1)) * (float(oa["rx"]) + 3.2), DataRegistry.ITEM_CLAY, rng.randf_range(1.60, 2.25), spawn_f, rng)
 
 	# 6b. Limestone in rocky regions across the whole desert
-	_scatter_biome_veins(DataRegistry.ITEM_LIMESTONE, config.limestone_veins, 22.0, float(W), 0.05, 2.6, 4.2, spawn_f, rng)
+	_scatter_biome_veins(DataRegistry.ITEM_LIMESTONE, config.limestone_veins, 22.0, float(W), 0.05, 1.70, 2.55, spawn_f, rng)
 	# 6c. Copper requiring first exploration wave
-	_scatter_biome_veins(DataRegistry.ITEM_COPPER_ORE, config.copper_veins, config.copper_min_dist, float(W), -0.15, 2.5, 4.4, spawn_f, rng)
+	_scatter_biome_veins(DataRegistry.ITEM_COPPER_ORE, config.copper_veins, config.copper_min_dist, float(W), -0.15, 1.65, 2.50, spawn_f, rng)
 	# 6d. Tin rarer and deeper
-	_scatter_biome_veins(DataRegistry.ITEM_TIN_ORE, config.tin_veins, config.tin_min_dist, float(W), -0.10, 2.4, 4.2, spawn_f, rng)
-	# 6e. Gold rare & distant — huge rich veins rewarding expansion!
-	_scatter_biome_veins(DataRegistry.ITEM_GOLD_ORE, config.gold_veins, config.gold_min_dist, float(W), -0.05, 2.4, 4.0, spawn_f, rng)
+	_scatter_biome_veins(DataRegistry.ITEM_TIN_ORE, config.tin_veins, config.tin_min_dist, float(W), -0.10, 1.60, 2.40, spawn_f, rng)
+	# 6e. Gold rare & distant — compact but ultra-rich veins rewarding expansion!
+	_scatter_biome_veins(DataRegistry.ITEM_GOLD_ORE, config.gold_veins, config.gold_min_dist, float(W), -0.05, 1.55, 2.30, spawn_f, rng)
+
+	# Plan wood last so existing seeds keep their terrain and mineral deposits.
+	var sign_y := -1.0 if lime_c.y > spawn_f.y else 1.0
+	_add_vein(spawn_f + Vector2(4.0, sign_y * 10.0), &"raw_wood", 1.85, 0.85, rng.randi())
+	for y in range(8, H - 6, 13):
+		var bank := Vector2(_get_nile_east_bank(y) + rng.randf_range(3.0, 7.0), y)
+		if bank.distance_to(spawn_f) > 16.0:
+			_add_vein(bank, &"raw_wood", rng.randf_range(1.50, 2.10), 1.05, rng.randi())
+	for oasis in _oases:
+		var center: Vector2 = oasis["center"]
+		for side in [-1, 1]:
+			var edge := center + Vector2(0, side * (float(oasis["ry"]) + 1.4))
+			_add_vein(edge, &"raw_wood", 1.95, 1.25, rng.randi())
+
+
+func _vein_capacity(v: Dictionary, cf: Vector2) -> int:
+	var radius := float(v["radius"])
+	var d := cf.distance_to(v["center"])
+	if d > radius * 1.42:
+		return 0
+	var warp := _noise_vein_warp.get_noise_2d(floorf(cf.x) + float(v["seed"]) * 0.13, floorf(cf.y)) * (radius * 0.42)
+	if d + warp > radius:
+		return 0
+	var bonus := clampf(1.25 - d / maxf(radius, 1.0) * 0.45, 0.75, 1.30)
+	return maxi(45, roundi(config.get_base_capacity(v["item_id"]) * float(v["richness"]) * bonus))
+
+
+func restore_legacy_groves(grid: WorldGrid, reserved: Dictionary) -> void:
+	for vein in _veins:
+		if vein["item_id"] != &"raw_wood":
+			continue
+		var center := Vector2i(vein["center"])
+		var reach := ceili(float(vein["radius"]) * 1.42)
+		for y in range(center.y - reach, center.y + reach + 1):
+			for x in range(center.x - reach, center.x + reach + 1):
+				var cell := Vector2i(x, y)
+				if not grid.is_in_bounds(cell) or not generated_chunks.has(cell_to_chunk(cell)):
+					continue
+				if reserved.has(cell) or grid.is_water(cell) or grid.has_road(cell) or grid.has_building(cell):
+					continue
+				if grid.has_decor(cell) or grid.get_deposit(cell) != &"":
+					continue
+				var cap := _vein_capacity(vein, Vector2(cell) + Vector2.ONE * 0.5)
+				if cap > 0:
+					grid.set_deposit(cell, &"raw_wood", cap, cap)
 
 
 func _scatter_biome_veins(item_id: StringName, target_count: int, min_dist: float, max_dist: float, min_rock: float, r_min: float, r_max: float, spawn_f: Vector2, rng: RandomNumberGenerator) -> void:

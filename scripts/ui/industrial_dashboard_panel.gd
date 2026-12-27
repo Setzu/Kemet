@@ -182,7 +182,7 @@ func _build_tab_charts(parent: VBoxContainer) -> void:
 
 	var chart_frame := PanelContainer.new()
 	chart_frame.custom_minimum_size = Vector2(0, 140)
-	chart_frame.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.04, 0.10, 0.16, 0.96), KemetTheme.GOLD_DIM, 8, 1, 8, 6, 0))
+	chart_frame.add_theme_stylebox_override("panel", KemetTheme.hud_box("panel", 12, 10))
 	vb.add_child(chart_frame)
 
 	_chart_canvas = _HistoryChartControl.new()

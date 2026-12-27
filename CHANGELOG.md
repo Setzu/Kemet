@@ -2,6 +2,25 @@
 
 Toutes les modifications notables de la refonte majeure de Kemet sont consignées dans ce fichier, phase par phase.
 
+## [0.9.10] — Polissage visuel (Argile, Sable, POI, Gardes, Poissons animés) & Équilibrage `×1`
+- **Atmosphère vivante & Vie industrielle (`Main`, `WorldRenderer`, `HudController`)** :
+  - **Traces de pas du personnage** (`footprint_sandal.png`) alternées gauche/droite, adaptées au sable et aux chemins de terre, s'effaçant doucement en 8 s.
+  - **Vols d'ibis sacrés du Nil** survolant périodiquement la carte avec battement d'ailes et ombre projetée au sol, **ombres de nuages dérivantes** ultra-douces sur le désert, **reflets scintillants** sur le Nil, **sillage d'écume en V** derrière les bateaux en navigation et **poussières/étincelles de chantier** pendant les travaux.
+  - **Plans de zone (`Ctrl+C` / `Ctrl+V`)** : glissez pour copier une zone entière de bâtiments (hors monuments) et de routes avec leurs recettes, priorités et configurations d'entrepôts, puis collez-la en fondations physiques avec prévisualisation fantôme en direct (vert/rouge).
+  - **Particules d'activité diégétiques** : fumées légères sur les fours/fonderies/briqueteries/boulangeries actifs et poussières discrètes sur les extracteurs/ateliers en production.
+- **Assets & Animations (`WorldRenderer`)** :
+  - Nouveaux gisements d'**argile en relief 3D** (`rocks_clay.png` branché sur `ROCK_SHEETS`) et **sable v2** (`deposit_sand.png` normalisé `512×512`).
+  - **6 sprites dédiés pour les POI d'exploration** (`assets/sprites/pois/*.png`) avec ombre portée, état fouillé et cartouche lapis-lazuli/or lisible.
+  - **Expéditions royales animées** (`assets/sprites/guards/guard_walk.png`, cycle de marche 4 frames orienté) remplaçant définitivement le cercle cyan.
+  - **Bancs de poissons animés façon *Age of Empires*** (`assets/tiles/fish_swim.png`) : 1 à 4 poissons (selon la réserve restante) nageant en orbite fluide avec ondulation de queue, ombre sous-marine et ronds dans l'eau.
+  - **Aperçu des rayons de couverture au placement** pour les bâtiments défensifs (Poste de garde, Tour de guet, Caserne), la Pépinière et l'Obélisque de prospection.
+- **Gisements équilibrés (`WorldGenConfig`, `WorldGenerator`)** :
+  - Amas de départ compacts (`~6–12` tuiles, `~450–1 000` unités) incitant à l'exploration, avec gisements extérieurs plus compacts mais à richesse croissante avec la distance (`richness_distance_scale = 0,025`).
+- **Rythme en vitesse `×1` pure (`Main`, `HudController`, `GameBalance`, `RiverLogisticsSystem`)** :
+  - Suppression définitive des vitesses `×2` et `×3` et du bloc de boutons de vitesse en haut à droite du HUD.
+  - Ouvriers plus vifs en `×1` (`worker_base_speed` `56 → 72 px/s`, chargement/déchargement `0,75 → 0,50 s`, charrettes `1,25 → 0,85 s`).
+  - Flotte fluviale revalorisée pour la carte `160×112` (Barque `24` u. à `195 px/s`, Cargo `55` u. à `170 px/s`, Barge `110` u. à `145 px/s`).
+
 ## [0.9.9] — Réduction de la taille de la carte de 50 % & Optimisation HUD en vitesse ×3
 - **Taille de carte réduite de 50 % (`WorldGenConfig`, `SectorManager`, `WorldGenerator`, `GameBalance`)** :
   - Grille réduite de `14×10` chunks (`224×160` = `35 840` tuiles) à `10×7` chunks (`160×112` = `17 920` tuiles — exactement **−50,0 % de surface**).

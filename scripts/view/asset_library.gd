@@ -55,14 +55,10 @@ static func _load_texture_with_fallback(res_path: String) -> Texture2D:
 	return null
 
 
-const RESOURCE_ICON_FALLBACKS: Dictionary = {
-	&"science_tablet": &"papyrus_scroll",
-	&"science_manuscript": &"admin_doc",
-	&"science_instrument": &"copper_tools",
-	&"wood_shield": &"planks",
-	&"copper_weapon": &"copper_tools",
-	&"bronze_weapon": &"bronze_tools",
-	&"bow_arrows": &"rope",
+const BOAT_SPRITES := {
+	&"skiff": preload("res://assets/sprites/boats/nile_skiff.png"),
+	&"cargo_boat": preload("res://assets/sprites/boats/nile_cargo_boat.png"),
+	&"barge": preload("res://assets/sprites/boats/nile_barge.png"),
 }
 
 
@@ -73,9 +69,6 @@ static func get_resource_icon(item_id: StringName) -> Texture2D:
 		return _resource_icons[item_id]
 	var path := RESOURCE_ICON_DIR + String(item_id) + ".png"
 	var tex := _load_texture_with_fallback(path)
-	if tex == null and RESOURCE_ICON_FALLBACKS.has(item_id):
-		var fb_path := RESOURCE_ICON_DIR + String(RESOURCE_ICON_FALLBACKS[item_id]) + ".png"
-		tex = _load_texture_with_fallback(fb_path)
 	_resource_icons[item_id] = tex
 	return tex
 

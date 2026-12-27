@@ -3,7 +3,7 @@ extends Node
 
 # Gain in dB, leading silence to skip in seconds, priority within one UI action.
 const CUES := {
-	&"hover": Vector3(1, 0.065, 1),
+	&"hover": Vector3(-6, 0.0, 1),
 	&"click": Vector3(-9, 0.077, 2),
 	&"toggle": Vector3(5, 0.080, 3),
 	&"close": Vector3(-6, 0.105, 4),
@@ -77,7 +77,7 @@ func _flush() -> void:
 	var cue := _pending
 	_pending = &""
 	var now := Time.get_ticks_msec()
-	var cooldown := 200 if cue in [&"hover", &"focus", &"denied"] else 45
+	var cooldown := 95 if cue == &"hover" else (200 if cue in [&"focus", &"denied"] else 45)
 	if now - int(_last_played.get(cue, -1000)) < cooldown:
 		return
 	if cue == &"hover" and now - int(_last_played.get(&"action", -1000)) < 180:

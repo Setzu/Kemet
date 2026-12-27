@@ -1,0 +1,16 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+<defs>
+ <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#ffe89b"/><stop offset=".18" stop-color="#c88a38"/><stop offset=".65" stop-color="#865020"/><stop offset="1" stop-color="#eeb953"/></linearGradient>
+ <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#194764"/><stop offset=".38" stop-color="#102c43"/><stop offset=".8" stop-color="#0b2236"/><stop offset="1" stop-color="#071928"/></linearGradient>
+ <g id="corner">
+ <path fill="#d9aa50" d="M7 39V15L15 7H39L27 12H16L12 16V27Z"/>
+ <path fill="#17aeae" stroke="#f6ca75" d="M9 10L18 18L15 22L10 17Z"/>
+ <path fill="#e1ae53" d="M17 25L21 23L24 25L17 36ZM25 17L23 21L25 24L36 17Z"/>
+ </g>
+</defs>
+<path fill="#03111e" stroke="#372614" stroke-width="2" d="M17 2H223L238 17V223L223 238H17L2 223V17Z"/>
+<path fill="url(#blue)" stroke="url(#gold)" stroke-width="3" d="M17 4H223L236 17V223L223 236H17L4 223V17Z"/>
+<path fill="none" stroke="#ca9f52" stroke-width="1" d="M23 10H217L230 23V217L217 230H23L10 217V23Z"/>
+<path fill="none" stroke="#277083" stroke-width="1" d="M25 13H215L227 25V215L215 227H25L13 215V25Z"/>
+<use xlink:href="#corner"/><use xlink:href="#corner" transform="translate(240 0) scale(-1 1)"/><use xlink:href="#corner" transform="translate(0 240) scale(1 -1)"/><use xlink:href="#corner" transform="translate(240 240) scale(-1 -1)"/>
+</svg>

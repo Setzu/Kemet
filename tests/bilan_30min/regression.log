@@ -1,0 +1,107 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+SCRIPT ERROR: Invalid access to property or key 'survey_completed' on a base object of type 'Nil'.
+   at: test_survey_obelisk_placement_delivery_and_reveal (res://tests/run_tests.gd:509)
+   GDScript backtrace (most recent call first):
+       [0] test_survey_obelisk_placement_delivery_and_reveal (res://tests/run_tests.gd:509)
+       [1] _run_all_tests (res://tests/run_tests.gd:185)
+       [2] _run_async (res://tests/run_tests.gd:16)
+SCRIPT ERROR: Invalid access to property or key 'occupied_cells' on a base object of type 'Nil'.
+   at: _connect_buildings_road (res://tests/run_tests.gd:68)
+   GDScript backtrace (most recent call first):
+       [0] _connect_buildings_road (res://tests/run_tests.gd:68)
+       [1] test_new_game_zero_softlock_guarantee (res://tests/run_tests.gd:609)
+       [2] _run_all_tests (res://tests/run_tests.gd:200)
+       [3] test_player_camera_recenter_and_sprint_animation (res://tests/run_tests.gd:2843)
+SCRIPT ERROR: Invalid access to property or key 'occupied_cells' on a base object of type 'Nil'.
+   at: _connect_buildings_road (res://tests/run_tests.gd:68)
+   GDScript backtrace (most recent call first):
+       [0] _connect_buildings_road (res://tests/run_tests.gd:68)
+       [1] test_new_game_zero_softlock_guarantee (res://tests/run_tests.gd:610)
+       [2] _run_all_tests (res://tests/run_tests.gd:200)
+       [3] test_player_camera_recenter_and_sprint_animation (res://tests/run_tests.gd:2843)
+SCRIPT ERROR: Invalid access to property or key 'road_connected' on a base object of type 'Nil'.
+   at: test_new_game_zero_softlock_guarantee (res://tests/run_tests.gd:612)
+   GDScript backtrace (most recent call first):
+       [0] test_new_game_zero_softlock_guarantee (res://tests/run_tests.gd:612)
+       [1] _run_all_tests (res://tests/run_tests.gd:200)
+       [2] test_player_camera_recenter_and_sprint_animation (res://tests/run_tests.gd:2843)
+PERF_200_BLD_20_UPGRADES: avg_tick=2.11 ms (20 ticks total=42.2 ms)
+SCRIPT ERROR: Invalid access to property or key 'occupied_cells' on a base object of type 'Nil'.
+   at: _connect_buildings_road (res://tests/run_tests.gd:68)
+   GDScript backtrace (most recent call first):
+       [0] _connect_buildings_road (res://tests/run_tests.gd:68)
+       [1] test_new_game_maison_de_vie_catalog_to_first_research (res://tests/run_tests.gd:1789)
+SCRIPT ERROR: Invalid access to property or key 'is_under_construction' on a base object of type 'Nil'.
+   at: test_new_game_maison_de_vie_catalog_to_first_research (res://tests/run_tests.gd:1792)
+   GDScript backtrace (most recent call first):
+       [0] test_new_game_maison_de_vie_catalog_to_first_research (res://tests/run_tests.gd:1792)
+PERF_FULL_STACK_302_BLD: avg_tick=1.43 ms (40 ticks total=57.2 ms)
+ERROR: TEST FAILURE: Obelisk should place cleanly on open sand
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Cancelling foundation must return 100% of actually delivered bricks as physical salvage
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Foundation must place with 0 bricks delivered
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Unfunded foundation must report AWAITING_MATERIALS
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: New game must afford initial Scribe Workshop
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Survey Obelisk must be visible in ALL category at start
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Confirming deletion must physically recover configured fraction
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Worker must reserve bricks for site2
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Cancelling site must recover exactly the 4 delivered bricks
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Recovered site bricks must sit in a physical salvage pile
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: 70% build cost + 100% output stock must be recovered
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Maison de Vie must be immediately visible in the Savoirs tab at game start
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Maison de Vie foundation must be placed from the catalog
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Guard Post must be unlocked at game start
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Watchtower must be unlocked at game start
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: Armory must be unlocked at game start
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)
+ERROR: TEST FAILURE: HUD milestone card must show next optional industrial milestone
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _run_async (res://tests/run_tests.gd:24)

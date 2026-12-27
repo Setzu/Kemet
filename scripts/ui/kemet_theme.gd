@@ -102,6 +102,29 @@ static func make_tab_box(bg: Color, border: Color, border_w: int = 2, pad_x: int
 	return sb
 
 
+static func slice_texture(tex: Texture2D, edge: int, x: int, y: int) -> StyleBoxTexture:
+	var box := StyleBoxTexture.new()
+	box.texture = tex
+	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+		box.set_texture_margin(side, edge)
+		box.set_content_margin(side, x if side in [SIDE_LEFT, SIDE_RIGHT] else y)
+	return box
+
+
+const HUD_TEXTURES := {
+	"panel": preload("res://assets/ui/hud_panel.svg"),
+	"lapis": preload("res://assets/ui/hud_lapis.svg"),
+	"bright": preload("res://assets/ui/hud_bright.svg"),
+	"gold": preload("res://assets/ui/hud_gold.svg"),
+	"clay": preload("res://assets/ui/hud_clay.svg"),
+	"papyrus": preload("res://assets/ui/hud_papyrus.svg"),
+}
+
+
+static func hud_box(face: String, x: int, y: int) -> StyleBoxTexture:
+	return slice_texture(HUD_TEXTURES[face], 12, x, y)
+
+
 static func get_theme() -> Theme:
 	if _cached_theme != null:
 		return _cached_theme
@@ -113,17 +136,19 @@ static func get_theme() -> Theme:
 	# --- PanelContainer variations ---
 	th.set_stylebox("panel", "PanelContainer", make_box(LAPIS_DEEP, GOLD_BASE, 12, 2, 14, 10, 10, Vector2(0, 4)))
 	th.set_type_variation("LapisBar", "PanelContainer")
-	th.set_stylebox("panel", "LapisBar", make_box(LAPIS_DEEP, GOLD_BASE, 10, 2, 16, 8, 10, Vector2(0, 3)))
+	th.set_stylebox("panel", "LapisBar", hud_box("panel", 16, 8))
 	th.set_type_variation("LapisDock", "PanelContainer")
-	th.set_stylebox("panel", "LapisDock", make_box(LAPIS_DEEP, GOLD_BASE, 14, 2, 12, 10, 14, Vector2(0, 5)))
+	th.set_stylebox("panel", "LapisDock", hud_box("panel", 12, 10))
 	th.set_type_variation("LapisModal", "PanelContainer")
-	th.set_stylebox("panel", "LapisModal", make_box(LAPIS_DARK, GOLD_BRIGHT, 16, 2, 22, 18, 22, Vector2(0, 8)))
+	th.set_stylebox("panel", "LapisModal", slice_texture(preload("res://assets/ui/royal_frame.svg"), 40, 24, 21))
+	th.set_type_variation("LapisPanel", "PanelContainer")
+	th.set_stylebox("panel", "LapisPanel", hud_box("panel", 14, 10))
 	th.set_type_variation("IvoryCard", "PanelContainer")
-	th.set_stylebox("panel", "IvoryCard", make_box(IVORY_LIGHT, GOLD_BASE, 12, 2, 14, 11, 10, Vector2(0, 4)))
+	th.set_stylebox("panel", "IvoryCard", hud_box("papyrus", 14, 11))
 	th.set_type_variation("IvorySubCard", "PanelContainer")
 	th.set_stylebox("panel", "IvorySubCard", make_box(IVORY_BASE, IVORY_SHADOW, 10, 1, 12, 9, 4, Vector2(0, 2)))
 	th.set_type_variation("ToastPill", "PanelContainer")
-	th.set_stylebox("panel", "ToastPill", make_box(LAPIS_DEEP, GOLD_BRIGHT, 12, 2, 18, 9, 12, Vector2(0, 4)))
+	th.set_stylebox("panel", "ToastPill", hud_box("panel", 18, 9))
 
 	# --- Global Tooltip styling (Parchment Ivory with Lapis Border!) ---
 	th.set_stylebox("panel", "TooltipPanel", make_box(IVORY_LIGHT, LAPIS_BASE, 10, 2, 12, 8, 10, Vector2(0, 4)))
@@ -132,9 +157,9 @@ static func get_theme() -> Theme:
 	th.set_font_size("font_size", "TooltipLabel", 12)
 
 	# --- Default Button (Lapis Action) ---
-	var btn_n := make_box(LAPIS_BASE, GOLD_DIM, 9, 2, 14, 8, 5, Vector2(0, 2))
-	var btn_h := make_box(LAPIS_LIGHT, GOLD_BRIGHT, 9, 2, 14, 8, 7, Vector2(0, 3))
-	var btn_p := make_box(LAPIS_PRESSED, GOLD_BRIGHT, 9, 2, 14, 8, 2, Vector2(0, 1))
+	var btn_n := hud_box("lapis", 14, 8)
+	var btn_h := hud_box("bright", 14, 8)
+	var btn_p := hud_box("panel", 14, 8)
 	var btn_d := make_box(Color(0.11, 0.16, 0.21, 0.75), Color(0.32, 0.36, 0.40, 0.65), 9, 1, 14, 8, 0)
 	var empty_focus := StyleBoxEmpty.new()
 	th.set_stylebox("normal", "Button", btn_n)
@@ -149,52 +174,56 @@ static func get_theme() -> Theme:
 
 	# --- Button Variations ---
 	th.set_type_variation("GoldAction", "Button")
-	th.set_stylebox("normal", "GoldAction", make_box(GOLD_BASE, GOLD_BRIGHT, 9, 2, 14, 8, 6, Vector2(0, 2)))
-	th.set_stylebox("hover", "GoldAction", make_box(GOLD_BRIGHT, IVORY_HOVER, 9, 2, 14, 8, 8, Vector2(0, 3)))
-	th.set_stylebox("pressed", "GoldAction", make_box(GOLD_DIM, GOLD_BRIGHT, 9, 2, 14, 8, 2, Vector2(0, 1)))
+	th.set_stylebox("normal", "GoldAction", hud_box("gold", 14, 8))
+	th.set_stylebox("hover", "GoldAction", hud_box("gold", 14, 8))
+	th.set_stylebox("pressed", "GoldAction", hud_box("lapis", 14, 8))
 	th.set_color("font_color", "GoldAction", LAPIS_DARK)
 	th.set_color("font_hover_color", "GoldAction", LAPIS_DARK)
 	th.set_color("font_pressed_color", "GoldAction", IVORY_LIGHT)
 
 	th.set_type_variation("DangerAction", "Button")
-	th.set_stylebox("normal", "DangerAction", make_box(TERRACOTTA_DARK, TERRACOTTA, 9, 2, 12, 7, 4, Vector2(0, 2)))
-	th.set_stylebox("hover", "DangerAction", make_box(TERRACOTTA, GOLD_BRIGHT, 9, 2, 12, 7, 6, Vector2(0, 2)))
-	th.set_stylebox("pressed", "DangerAction", make_box(CRIMSON, IVORY_LIGHT, 9, 2, 12, 7, 2, Vector2(0, 1)))
+	th.set_stylebox("normal", "DangerAction", hud_box("clay", 12, 7))
+	th.set_stylebox("hover", "DangerAction", hud_box("clay", 12, 7))
+	th.set_stylebox("pressed", "DangerAction", hud_box("clay", 12, 7))
 	th.set_color("font_color", "DangerAction", IVORY_LIGHT)
 	th.set_color("font_hover_color", "DangerAction", IVORY_HOVER)
 
 	th.set_type_variation("LapisTab", "Button")
-	th.set_stylebox("normal", "LapisTab", make_tab_box(LAPIS_BASE, GOLD_DIM, 2, 16, 7))
-	th.set_stylebox("hover", "LapisTab", make_tab_box(LAPIS_LIGHT, GOLD_BASE, 2, 16, 7))
-	th.set_stylebox("pressed", "LapisTab", make_tab_box(IVORY_LIGHT, GOLD_BRIGHT, 2, 16, 7))
+	th.set_stylebox("normal", "LapisTab", hud_box("lapis", 16, 7))
+	th.set_stylebox("hover", "LapisTab", hud_box("bright", 16, 7))
+	th.set_stylebox("pressed", "LapisTab", hud_box("gold", 16, 7))
+	th.set_color("font_pressed_color", "LapisTab", LAPIS_DARK)
 	th.set_color("font_color", "LapisTab", TEXT_ON_LAPIS)
 	th.set_color("font_hover_color", "LapisTab", IVORY_HOVER)
 
 	th.set_type_variation("IvoryTabActive", "Button")
-	th.set_stylebox("normal", "IvoryTabActive", make_tab_box(IVORY_LIGHT, GOLD_BRIGHT, 2, 16, 7))
-	th.set_stylebox("hover", "IvoryTabActive", make_tab_box(IVORY_HOVER, GOLD_BRIGHT, 2, 16, 7))
-	th.set_stylebox("pressed", "IvoryTabActive", make_tab_box(IVORY_BASE, GOLD_BRIGHT, 2, 16, 7))
+	th.set_stylebox("normal", "IvoryTabActive", hud_box("gold", 16, 7))
+	th.set_stylebox("hover", "IvoryTabActive", hud_box("gold", 16, 7))
+	th.set_stylebox("pressed", "IvoryTabActive", hud_box("gold", 16, 7))
+	th.set_color("font_pressed_color", "IvoryTabActive", LAPIS_DARK)
 	th.set_color("font_color", "IvoryTabActive", TEXT_ON_IVORY)
 	th.set_color("font_hover_color", "IvoryTabActive", TEXT_ON_IVORY)
 
 	th.set_type_variation("SpeedBtn", "Button")
-	th.set_stylebox("normal", "SpeedBtn", make_box(Color(0.08, 0.21, 0.33, 0.72), Color(0.45, 0.56, 0.66, 0.35), 7, 1, 9, 4, 0))
-	th.set_stylebox("hover", "SpeedBtn", make_box(LAPIS_LIGHT, GOLD_BASE, 7, 1, 9, 4, 0))
-	th.set_stylebox("pressed", "SpeedBtn", make_box(GOLD_BASE, GOLD_BRIGHT, 7, 1, 9, 4, 0))
+	th.set_stylebox("normal", "SpeedBtn", hud_box("lapis", 9, 4))
+	th.set_stylebox("hover", "SpeedBtn", hud_box("bright", 9, 4))
+	th.set_stylebox("pressed", "SpeedBtn", hud_box("gold", 9, 4))
+	th.set_color("font_pressed_color", "SpeedBtn", LAPIS_DARK)
 	th.set_color("font_color", "SpeedBtn", TEXT_ON_LAPIS_MUTED)
 	th.set_color("font_hover_color", "SpeedBtn", IVORY_LIGHT)
 
 	th.set_type_variation("SpeedBtnActive", "Button")
-	th.set_stylebox("normal", "SpeedBtnActive", make_box(GOLD_BASE, GOLD_BRIGHT, 7, 2, 9, 4, 0))
-	th.set_stylebox("hover", "SpeedBtnActive", make_box(GOLD_BRIGHT, IVORY_LIGHT, 7, 2, 9, 4, 0))
-	th.set_stylebox("pressed", "SpeedBtnActive", make_box(GOLD_BASE, GOLD_BRIGHT, 7, 2, 9, 4, 0))
+	th.set_stylebox("normal", "SpeedBtnActive", hud_box("gold", 9, 4))
+	th.set_stylebox("hover", "SpeedBtnActive", hud_box("gold", 9, 4))
+	th.set_stylebox("pressed", "SpeedBtnActive", hud_box("gold", 9, 4))
+	th.set_color("font_pressed_color", "SpeedBtnActive", LAPIS_DARK)
 	th.set_color("font_color", "SpeedBtnActive", LAPIS_DARK)
 	th.set_color("font_hover_color", "SpeedBtnActive", LAPIS_DARK)
 
 	th.set_type_variation("CloseBtn", "Button")
-	th.set_stylebox("normal", "CloseBtn", make_box(LAPIS_BASE, GOLD_DIM, 8, 1, 8, 3, 0))
-	th.set_stylebox("hover", "CloseBtn", make_box(TERRACOTTA, GOLD_BRIGHT, 8, 1, 8, 3, 0))
-	th.set_stylebox("pressed", "CloseBtn", make_box(CRIMSON, IVORY_LIGHT, 8, 1, 8, 3, 0))
+	th.set_stylebox("normal", "CloseBtn", hud_box("lapis", 8, 3))
+	th.set_stylebox("hover", "CloseBtn", hud_box("clay", 8, 3))
+	th.set_stylebox("pressed", "CloseBtn", hud_box("clay", 8, 3))
 	th.set_color("font_color", "CloseBtn", IVORY_LIGHT)
 
 	# --- ProgressBar ---
