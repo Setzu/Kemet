@@ -201,3 +201,17 @@ Dans [ElevenLabs Sound Effects](https://elevenlabs.io/docs/eleven-creative/playg
 - Comparer les variantes à volume égal. Tester vingt clics et une longue route tracée en continu.
 - Tester une zone industrielle dense près du Nil. Les commandes et les alertes doivent rester audibles sans hausser le volume.
 - Pour économiser les crédits, réutiliser les sons de matière pour les stocks, les recettes alternatives et les transports. Les quatre étapes d’un même monument partagent une ambiance de chantier.
+
+## Ambiances météo et événements du Nil
+
+Cinq boucles de 12 secondes générées avec ElevenLabs Sound Effects v3, converties en WAV stéréo 48 kHz. Les fichiers sont dans assets/audio/sfx/ambience. Le mixage utilise le bus SFX et les fondus de scripts/view/ambient_audio.gd.
+
+| Fichier | Déclenchement |
+|---|---|
+| amb_wind_01.wav | Vents favorables |
+| amb_storm_01.wav | Tempête de sable |
+| amb_flood_01.wav | Montée, crue et décrue, selon la proximité du Nil |
+| amb_harvest_01.wav | Récolte exceptionnelle |
+| amb_caravan_01.wav | Caravane de passage |
+
+Le test tests/weather_audio_test.gd vérifie la lecture, les transitions de boucle, le retour au calme et la réduction du volume en pause.

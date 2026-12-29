@@ -2,6 +2,11 @@ extends RefCounted
 
 ## Presentation only. All motion uses the simulation delta, never the game's random stream.
 const WEATHER := preload("res://assets/weather/nile_weather.png")
+const CARAVAN_COIN := preload("res://assets/vfx/caravan_coin.png")
+const WHEAT := preload("res://assets/icons/resources/wheat.png")
+const SPROUT := preload("res://assets/vfx/fertile_sprout.png")
+const SANDSTORM_VEIL := preload("res://assets/vfx/sandstorm_veil.png")
+const FAVORABLE_WIND_VEIL := preload("res://assets/vfx/favorable_wind_veil.png")
 enum Sprite { REEDS, LEAVES, SAND, BILLOW, FOAM, CHAFF }
 const Env := preload("res://scripts/core/systems/environment_system.gd")
 const Season := Env.Season
@@ -98,33 +103,45 @@ func river(canvas: CanvasItem, sim: SimulationEngine, bounds: Rect2i) -> void:
 			if not sim.grid.is_water(c): continue
 			if sim.sector_manager != null and not sim.sector_manager.is_cell_discovered(c): continue
 			var center := sim.grid.cell_to_world_center(c)
-			# Paint the shore under roads, buildings and fog. Never change walkable tiles.
+			# Paint permanent fertile Nile riverbanks ("Kemet — La Terre Noire") under roads, buildings and fog.
 			for dir: Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
 				var land := c + dir
 				if not sim.grid.is_in_bounds(land) or sim.grid.is_water(land): continue
 				var normal := Vector2(dir)
 				var tangent := normal.orthogonal()
 				var edge := center + normal*tile*0.5
+				# Permanent moist dark silt rim + warm olive-green fertile valley transition!
+				_halo(canvas, edge + normal * 5.0, Vector2.ONE * tile * 1.45, Color(0.28, 0.22, 0.12, 0.30))
+				var bank_green := clampf(0.26 + 0.36 * fertile - 0.10 * dry, 0.14, 0.62)
+				_halo(canvas, edge + normal * tile * 0.36, Vector2.ONE * tile * 2.35, Color(0.38, 0.56, 0.16, bank_green))
 				if flood+rise > 0.02:
-					_halo(canvas,edge-normal*9,Vector2.ONE*tile*2.15,Color(0.13,0.77,0.87,minf(0.48,flood*0.35+rise*0.10)))
+					_halo(canvas,edge-normal*9,Vector2.ONE*tile*2.15,Color(0.13,0.72,0.78,minf(0.42,flood*0.30+rise*0.09)))
 				if dry > 0.02:
-					_halo(canvas,edge+normal*10,Vector2.ONE*tile*1.9,Color(1.0,0.76,0.37,0.35*dry))
-				if fertile < 0.02: continue
-				_halo(canvas,edge+normal*tile*0.42,Vector2.ONE*tile*2.5,Color(0.43,0.65,0.13,0.54*fertile))
+					_halo(canvas,edge+normal*10,Vector2.ONE*tile*1.85,Color(0.96,0.74,0.36,0.24*dry))
 				if sim.grid.has_building(land) or sim.grid.has_road(land): continue
-				for j in 3:
+				# Delicate permanent riverbank grass/reeds (lusher during fertile receding season).
+				var tuft_cnt := 3 if fertile > 0.25 else (1 if (h & 3) == 0 else 0)
+				var tuft_a := clampf(0.55 + 0.40 * fertile - 0.25 * dry, 0.28, 0.92)
+				for j in tuft_cnt:
 					var root := edge+normal*(10+((h >> (j*3)) & 15))+tangent*float(((h >> (j*5)) & 31)-16)
 					var sway := sin(clock*1.8+j+float(h & 31))*1.6
 					for leaf in range(-1,2):
 						var tip := root + Vector2(leaf*4.6+sway,-9+absf(float(leaf))*3)
-						canvas.draw_line(root,tip,Color(0.24,0.46,0.11,0.9*fertile),2.3,true)
-						canvas.draw_line(root+Vector2(1,0),tip,Color(0.77,0.89,0.28,0.72*fertile),1.0,true)
-			if h % 3 != 0 or strength < 0.015: continue
-			var phase := fposmod(clock*0.46 + float(h & 255)*0.007, 1.0)
-			var k := strength * sin(PI*phase)
-			var p := center + Vector2(((h >> 8) & 15)-7.5, 10.0 - phase*20.0 + ((h >> 13) & 15)-7.5)
-			_halo(canvas,p,Vector2(96,62),Color(0.18,0.92,1.0,0.23*k))
-			_weather_sprite(canvas,Sprite.FOAM,p, tile*(0.66 + (h & 7)*0.046),k*0.79,0.12*sin(float(h & 31)))
+						canvas.draw_line(root,tip,Color(0.24,0.46,0.11,tuft_a),2.2,true)
+						canvas.draw_line(root+Vector2(1,0),tip,Color(0.72,0.84,0.28,tuft_a*0.78),1.0,true)
+			# Graceful longitudinal Nile current ribbons flowing south-to-north (no ocean foam!).
+			if h % 2 != 0: continue
+			var flow_speed := 0.28 + 0.22 * strength
+			var phase := fposmod(clock * flow_speed + float(h & 255) * 0.007, 1.0)
+			var k := (0.28 + 0.46 * strength) * sin(PI * phase)
+			var ox := float(((h >> 8) & 31) - 16)
+			var oy := 22.0 - phase * 44.0
+			var p0 := center + Vector2(ox, oy + 12.0)
+			var p1 := center + Vector2(ox + sin(clock * 1.4 + float(h & 31)) * 2.8, oy)
+			var p2 := center + Vector2(ox + sin(clock * 1.4 + float(h & 31) + 0.9) * 2.4, oy - 13.0)
+			var col_cur := Color(0.56, 0.92, 0.84, 0.34 * k)
+			canvas.draw_line(p0, p1, col_cur, 1.8, true)
+			canvas.draw_line(p1, p2, Color(0.84, 0.98, 0.88, 0.24 * k), 1.3, true)
 
 
 func atmosphere(canvas: CanvasItem, sim: SimulationEngine, bounds: Rect2i) -> void:
@@ -139,7 +156,9 @@ func atmosphere(canvas: CanvasItem, sim: SimulationEngine, bounds: Rect2i) -> vo
 		if seasons[i] > 0.01:
 			canvas.draw_rect(view, Color(LIGHT[i], LIGHT[i].a*seasons[i]))
 	if storm > 0.01:
-		canvas.draw_rect(view, Color(0.73,0.38,0.11,0.23*storm))
+		_draw_sandstorm(canvas, view, storm)
+	if wind > 0.01:
+		_draw_favorable_winds(canvas, view, wind)
 	var size := view.size + Vector2(800,400)
 	# Wrap at the padded edges, well outside the viewport.
 	for i in 34:
@@ -150,18 +169,10 @@ func atmosphere(canvas: CanvasItem, sim: SimulationEngine, bounds: Rect2i) -> vo
 			fposmod(v*size.y - view.position.y + 15.0*sin(clock*0.65+i), size.y))
 		var gust := 0.5 + 0.5*sin(clock*(0.8+u*0.4)+i*2.7)
 		var angle := -0.07 + 0.12*sin(i*1.65 + clock*0.39)
-		if storm + dry > 0.01:
-			var billow := i % 3 == 0 and storm > 0.01
+		if dry > 0.01 and storm < 0.35:
+			var dry_fade := clampf(1.0 - storm * 2.8, 0.0, 1.0)
 			var width := 365.0 + 365.0*v
-			var alpha := storm*(0.25+0.30*gust) if billow else storm*(0.34+0.32*gust)+dry*0.18*gust
-			_weather_sprite(canvas,Sprite.BILLOW if billow else Sprite.SAND,p,width,alpha,angle)
-		if i < 14 and wind > 0.01:
-			var leaf := Sprite.REEDS if i % 2 == 0 else Sprite.LEAVES
-			var span := view.size + Vector2(350,180)
-			var breeze := view.position - Vector2(175,90) + Vector2(
-				fposmod(u*span.x + drift*(0.95+0.25*v) - view.position.x,span.x),
-				fposmod((i+0.5)*span.y/14.0 - view.position.y + 21*sin(clock+i),span.y))
-			_weather_sprite(canvas,leaf,breeze,188+112*u,wind*(0.52+0.42*gust),angle)
+			_weather_sprite(canvas, Sprite.SAND, p, width, dry * 0.14 * gust * dry_fade, angle)
 		if i >= 14 and green + harvest > 0.01:
 			_weather_sprite(canvas,Sprite.CHAFF,p,115+94*u, minf(1,0.55*green+harvest)*gust,angle)
 	if green + harvest + caravan > 0.02:
@@ -181,6 +192,106 @@ func atmosphere(canvas: CanvasItem, sim: SimulationEngine, bounds: Rect2i) -> vo
 			_spark(canvas,pos+ray*radius-Vector2(0,25*t),5+3*sin(PI*t),Color(color.lightened(0.64),1-t))
 
 
+func _draw_sandstorm(canvas: CanvasItem, view: Rect2, storm: float) -> void:
+	# Soft luminous golden-amber atmospheric veil — preserves full map readability.
+	canvas.draw_rect(view, Color(0.87, 0.64, 0.29, 0.11 * storm))
+
+	# Layer 1: Distant slow sunlit sand veil, seamlessly tiled in world space.
+	var tile1 := 1024.0
+	var ox1 := fposmod(drift * 1.45, tile1)
+	var oy1 := fposmod(drift * 0.34, tile1)
+	var sx1 := floorf((view.position.x - ox1) / tile1) * tile1 + ox1
+	var sy1 := floorf((view.position.y - oy1) / tile1) * tile1 + oy1
+	var tint1 := Color(1.0, 0.90, 0.72, storm * (0.44 + 0.12 * sin(clock * 0.95)))
+	var y1 := sy1
+	while y1 < view.end.y:
+		var x1 := sx1
+		while x1 < view.end.x:
+			canvas.draw_texture_rect(SANDSTORM_VEIL, Rect2(x1, y1, tile1, tile1), false, tint1)
+			x1 += tile1
+		y1 += tile1
+
+	# Layer 2: Faster closer gusts at a different scale and phase for rich 2D parallax depth.
+	var tile2 := 720.0
+	var ox2 := fposmod(drift * 2.85 + 290.0, tile2)
+	var oy2 := fposmod(drift * 0.68 + 140.0, tile2)
+	var sx2 := floorf((view.position.x - ox2) / tile2) * tile2 + ox2
+	var sy2 := floorf((view.position.y - oy2) / tile2) * tile2 + oy2
+	var gust_wave := 0.5 + 0.5 * sin(clock * 1.85 + sin(clock * 0.63) * 1.4)
+	var tint2 := Color(1.0, 0.85, 0.58, storm * (0.28 + 0.26 * gust_wave))
+	var y2 := sy2
+	while y2 < view.end.y:
+		var x2 := sx2
+		while x2 < view.end.x:
+			canvas.draw_texture_rect(SANDSTORM_VEIL, Rect2(x2, y2, tile2, tile2), false, tint2)
+			x2 += tile2
+		y2 += tile2
+
+	# Layer 3: Crisp wind-whipped sunlit sand grain streaks for high-speed kinetic feel.
+	var span := view.size + Vector2(160.0, 160.0)
+	var dir := Vector2(1.0, 0.24).normalized()
+	for i in 36:
+		var u := fposmod(0.618034 * i + 0.07, 1.0)
+		var v := fposmod(0.381966 * i + 0.19, 1.0)
+		var speed := 3.6 + 2.4 * v
+		var px := view.position.x - 80.0 + fposmod(u * span.x + drift * speed - view.position.x, span.x)
+		var py := view.position.y - 80.0 + fposmod(v * span.y + drift * speed * 0.24 - view.position.y + 8.0 * sin(clock * 2.4 + i), span.y)
+		var seg_len := 16.0 + 24.0 * v
+		var pulse := 0.35 + 0.65 * (0.5 + 0.5 * sin(clock * 3.1 + i * 1.7))
+		var col := Color(1.0, 0.93, 0.74, storm * 0.52 * pulse)
+		canvas.draw_line(Vector2(px, py), Vector2(px, py) + dir * seg_len, col, 1.3 + 0.6 * v, true)
+
+
+func _draw_favorable_winds(canvas: CanvasItem, view: Rect2, wind: float) -> void:
+	# Subtle fresh sunlit turquoise-pearl atmospheric breeze — preserves full map clarity.
+	canvas.draw_rect(view, Color(0.76, 0.96, 0.94, 0.042 * wind))
+
+	# Layer 1: Wide airy trade-wind veil scrolling smoothly bottom-left -> top-right.
+	var tile1 := 1024.0
+	var ox1 := fposmod(drift * 1.15, tile1)
+	var oy1 := fposmod(-drift * 0.42, tile1)
+	var sx1 := floorf((view.position.x - ox1) / tile1) * tile1 + ox1
+	var sy1 := floorf((view.position.y - oy1) / tile1) * tile1 + oy1
+	var tint1 := Color(0.95, 1.0, 0.98, wind * (0.42 + 0.10 * sin(clock * 0.85)))
+	var y1 := sy1
+	while y1 < view.end.y:
+		var x1 := sx1
+		while x1 < view.end.x:
+			canvas.draw_texture_rect(FAVORABLE_WIND_VEIL, Rect2(x1, y1, tile1, tile1), false, tint1)
+			x1 += tile1
+		y1 += tile1
+
+	# Layer 2: Closer, faster parallax ribbons at a distinct scale and gentle breathing pulse.
+	var tile2 := 760.0
+	var ox2 := fposmod(drift * 2.05 + 310.0, tile2)
+	var oy2 := fposmod(-drift * 0.76 + 180.0, tile2)
+	var sx2 := floorf((view.position.x - ox2) / tile2) * tile2 + ox2
+	var sy2 := floorf((view.position.y - oy2) / tile2) * tile2 + oy2
+	var breeze_wave := 0.5 + 0.5 * sin(clock * 1.35 + sin(clock * 0.48) * 1.1)
+	var tint2 := Color(1.0, 0.98, 0.88, wind * (0.24 + 0.20 * breeze_wave))
+	var y2 := sy2
+	while y2 < view.end.y:
+		var x2 := sx2
+		while x2 < view.end.x:
+			canvas.draw_texture_rect(FAVORABLE_WIND_VEIL, Rect2(x2, y2, tile2, tile2), false, tint2)
+			x2 += tile2
+		y2 += tile2
+
+	# Layer 3: 22 fine shimmering pearl-gold breeze filaments gliding diagonally.
+	var span := view.size + Vector2(180.0, 180.0)
+	var dir := Vector2(1.0, -0.36).normalized()
+	for i in 22:
+		var u := fposmod(0.618034 * i + 0.11, 1.0)
+		var v := fposmod(0.381966 * i + 0.27, 1.0)
+		var speed := 2.4 + 1.8 * v
+		var px := view.position.x - 90.0 + fposmod(u * span.x + drift * speed - view.position.x, span.x)
+		var py := view.position.y - 90.0 + fposmod(v * span.y - drift * speed * 0.36 - view.position.y + 10.0 * sin(clock * 1.6 + i), span.y)
+		var seg_len := 22.0 + 28.0 * v
+		var pulse := 0.30 + 0.70 * (0.5 + 0.5 * sin(clock * 2.2 + i * 1.9))
+		var col := Color(0.98, 0.99, 0.86, wind * 0.46 * pulse)
+		canvas.draw_line(Vector2(px, py), Vector2(px, py) + dir * seg_len, col, 1.1 + 0.5 * v, true)
+
+
 func _draw_bonuses(canvas: CanvasItem, sim: SimulationEngine, bounds: Rect2i, green: float, harvest: float, caravan: float) -> void:
 	var count := 0
 	for b: BuildingInstance in sim.buildings.values():
@@ -193,15 +304,20 @@ func _draw_bonuses(canvas: CanvasItem, sim: SimulationEngine, bounds: Rect2i, gr
 		var pos := b.get_world_center()
 		var col := GOLD if trade or harvest > 0.5 else Color("beff72")
 		_halo(canvas,pos,Vector2(168,108),Color(col,alpha*0.26))
-		for j in 6:
-			var t := fposmod(clock*0.42+j*0.167+b.id*0.17,1)
+		var particles := 3
+		for j in particles:
+			var t := fposmod(clock*0.42+float(j)/particles+b.id*0.17,1)
 			var p := pos+Vector2(38*sin(j*4.1+t*2),14-78*t)
 			var fade := alpha*sin(PI*t)
 			if trade:
-				canvas.draw_circle(p,4.6,Color(0.56,0.28,0.05,fade))
-				canvas.draw_circle(p,3.5,Color(GOLD,fade))
-				canvas.draw_line(p+Vector2(0,-2),p+Vector2(0,2),Color(1,1,0.79,fade),1.5)
+				canvas.draw_texture_rect(CARAVAN_COIN, Rect2(p - Vector2(7, 7), Vector2(14, 14)), false, Color(1, 1, 1, fade))
 			else:
-				_spark(canvas,p,3.8,Color(col,fade))
+				# A bumper harvest takes precedence over seasonal fertility.
+				var icon_rect := Rect2(p - Vector2(9, 9), Vector2(18, 18))
+				var pulse := sin(PI*t)
+				if green > 0.01 and harvest < 1.0:
+					canvas.draw_texture_rect(SPROUT, icon_rect, false, Color(1, 1, 1, green * 0.72 * (1.0 - harvest) * pulse))
+				if harvest > 0.01:
+					canvas.draw_texture_rect(WHEAT, icon_rect, false, Color(1, 1, 1, harvest * pulse))
 		count += 1
 		if count >= 24: break

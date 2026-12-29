@@ -2,6 +2,7 @@ class_name PauseMenu
 extends Control
 
 signal resume_requested()
+signal help_requested()
 signal save_requested()
 signal load_requested()
 signal new_game_requested()
@@ -108,7 +109,7 @@ func _build_ui() -> void:
 	_main_panel.add_child(vbox)
 
 	vbox.add_child(Art.logo(73))
-	vbox.add_child(Art.heading("Partie en pause", 21))
+	vbox.add_child(Art.heading(Locale.t("Partie en pause"), 21))
 
 	_feedback_label = Label.new()
 	_feedback_label.visible = false
@@ -118,40 +119,41 @@ func _build_ui() -> void:
 
 	vbox.add_child(KemetTheme.make_ornament_divider())
 
-	Art.action(vbox, "Reprendre", resume_requested.emit, "gold", 48)
+	Art.action(vbox, Locale.t("Reprendre"), resume_requested.emit, "gold", 48)
 	var saves := HBoxContainer.new()
 	saves.add_theme_constant_override("separation", 8)
 	vbox.add_child(saves)
-	Art.action(saves, "Sauvegarder", save_requested.emit, "lapis", 42)
-	_load_button = Art.action(saves, "Charger", load_requested.emit, "lapis", 42)
-	Art.action(vbox, "Options", func() -> void:
+	Art.action(saves, Locale.t("Sauvegarder"), save_requested.emit, "lapis", 42)
+	_load_button = Art.action(saves, Locale.t("Charger"), load_requested.emit, "lapis", 42)
+	Art.action(vbox, Locale.t("Options"), func() -> void:
 		_main_panel.visible = false
 		_options_menu.open_menu()
 	)
+	Art.action(vbox, Locale.t("Aide & raccourcis (F1)"), help_requested.emit)
 
 	vbox.add_child(KemetTheme.make_ornament_divider())
 
-	Art.action(vbox, "Nouvelle partie", func() -> void:
+	Art.action(vbox, Locale.t("Nouvelle partie"), func() -> void:
 		_show_confirm(
-			"Lancer une nouvelle partie ?\nLa progression non sauvegardée sera perdue.",
+			Locale.t("Lancer une nouvelle partie ?\nLa progression non sauvegardée sera perdue."),
 			func() -> void:
 				new_game_requested.emit()
 		)
 	)
-	Art.action(vbox, "Menu principal", func() -> void:
+	Art.action(vbox, Locale.t("Menu principal"), func() -> void:
 		if has_unsaved_changes:
 			_show_confirm(
-				"Retourner au menu principal ?\nDes modifications n'ont pas été sauvegardées.",
+				Locale.t("Retourner au menu principal ?\nDes modifications n'ont pas été sauvegardées."),
 				func() -> void:
 					main_menu_requested.emit()
 			)
 		else:
 			main_menu_requested.emit()
 	)
-	Art.action(vbox, "Quitter", func() -> void:
+	Art.action(vbox, Locale.t("Quitter"), func() -> void:
 		if has_unsaved_changes:
 			_show_confirm(
-				"Quitter Kemet ?\nDes modifications n'ont pas été sauvegardées.",
+				Locale.t("Quitter Kemet ?\nDes modifications n'ont pas été sauvegardées."),
 				func() -> void:
 					quit_requested.emit()
 			)
@@ -202,7 +204,7 @@ func _build_confirm_dialog() -> void:
 	vbox.add_child(row)
 
 	var cancel_btn := Button.new()
-	cancel_btn.text = "Annuler"
+	cancel_btn.text = Locale.t("Annuler")
 	cancel_btn.focus_mode = Control.FOCUS_NONE
 	cancel_btn.custom_minimum_size = Vector2(124, 34)
 	Art.style(cancel_btn, "lapis", 42)
@@ -213,7 +215,7 @@ func _build_confirm_dialog() -> void:
 	row.add_child(cancel_btn)
 
 	var confirm_btn := Button.new()
-	confirm_btn.text = "Confirmer"
+	confirm_btn.text = Locale.t("Confirmer")
 	confirm_btn.focus_mode = Control.FOCUS_NONE
 	confirm_btn.custom_minimum_size = Vector2(124, 34)
 	Art.style(confirm_btn, "gold", 42)

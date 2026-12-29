@@ -316,6 +316,10 @@ static func build_unlocks_summary(tech: TechData, registry: DataRegistry) -> Str
 		var b := registry.get_building(bid)
 		if b != null:
 			parts.append(b.display_name)
+	for bid in tech.unlocks_upgrades:
+		parts.append("Amélioration : " + registry.get_building_display_name(bid))
+	for rid in tech.unlocks_recipes:
+		parts.append(registry.get_recipe(rid).display_name)
 	for r_id in tech.unlocks_roads:
 		if r_id == WorldGrid.ROAD_PAVED:
 			parts.append("Route pavée")
@@ -326,7 +330,7 @@ static func build_unlocks_summary(tech: TechData, registry: DataRegistry) -> Str
 		if m != null:
 			parts.append(m.display_name)
 	if tech.unlocks_carts:
-		parts.append("Charrettes (×4)")
+		parts.append("Traîneaux (×6)")
 	if tech.unlocks_tier2_upgrades:
 		parts.append("Ateliers Niv. 2")
 	if tech.global_worker_speed_bonus > 0.0:

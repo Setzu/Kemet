@@ -6,8 +6,8 @@ extends Resource
 @export var paved_road_speed_multiplier: float = 1.75
 @export var royal_road_speed_multiplier: float = 2.30
 
-@export var worker_carry_capacity: int = 1
-@export var cart_carry_capacity: int = 4
+@export var worker_carry_capacity: int = 2
+@export var cart_carry_capacity: int = 6
 @export var worker_load_duration: float = 0.50
 @export var worker_unload_duration: float = 0.50
 @export var cart_load_duration: float = 0.85
@@ -23,7 +23,7 @@ extends Resource
 # Phase 3 — Configurable Bandits & Automated Defense parameters.
 @export var bandit_camp_count: int = 5
 @export var bandit_min_distance_from_spawn: float = 26.0
-@export var bandit_raid_base_interval_sec: float = 90.0
+@export var bandit_raid_base_interval_sec: float = 135.0
 @export var bandit_raider_speed: float = 56.0
 @export var bandit_max_steal_qty: int = 3
 @export var defense_wear_per_skirmish: int = 1

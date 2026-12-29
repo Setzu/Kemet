@@ -53,7 +53,7 @@ func run() -> void:
 func test_routes() -> bool:
 	var sim := SimulationEngine.new()
 	sim.setup_starting_map(1337)
-	var base := sim.get_monument_building().origin + Vector2i(7,-4)
+	var base := sim.world_gen.mastaba_origin + Vector2i(7,-4)
 	for x in 10:
 		for y in 4:
 			var c := base+Vector2i(x,y)

@@ -7,7 +7,7 @@ script = ExtResource("1_building")
 id = &"bakery"
 display_name = "Boulangerie & Brasserie"
 short_label = "Boulangerie"
-tooltip = "Transforme 2 Blé + 1 Eau en 1 ration Pain & Bière (10 s) (+50 % vitesse des ouvriers)."
+tooltip = "Transforme 2 Blé + 1 Eau en 1 Ration + 2 Pains (10 s) (+50 % vitesse des ouvriers)."
 category = 1
 placement_mode = 0
 required_deposit_id = &""
@@ -23,7 +23,8 @@ input_items = {
 &"water": 1
 }
 output_items = {
-&"ration": 1
+&"ration": 1,
+&"bread": 2
 }
 craft_time = 10.0
 max_input_storage = 12

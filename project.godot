@@ -10,10 +10,12 @@ config_version=5
 
 [application]
 
-config/name="Kemet"
-config/description="Prototype de jeu d'automatisation 2D dans l'Egypte antique."
+config/name="Kemet: Les Chemins du Nil"
+config/description="Bâtisseur de cité et jeu d'automatisation 2D dans l'Égypte antique. Colonisez les deux rives du Nil, maîtrisez la logistique fluviale et érigez la Grande Pyramide."
+config/version="1.0.0"
 run/main_scene="res://scenes/ui/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+boot_splash/bg_color=Color(0.055, 0.11, 0.18, 1)
 config/icon="res://icon.png"
 
 [autoload]

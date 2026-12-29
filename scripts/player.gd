@@ -9,7 +9,8 @@ signal gathering_cancelled
 const INVALID_CELL := Vector2i(-1, -1)
 const PLAYER_RADIUS: float = 10.0
 const BUILDING_COLLISION_INSET: float = 13.0 # 13+13 = 26px gap between adjacent buildings (> 20px player diameter)
-const MONUMENT_COLLISION_INSET: float = 4.0
+const MONUMENT_COLLISION_INSET: float = 13.0
+const WALL_COLLISION_INSET: float = 0.0 # Solid continuous barrier between adjacent wall segments
 const DECOR_COLLISION_INSET: float = 16.0
 const CORNER_SLIDE_MAX_PX: float = 22.0
 const PASSABLE_DECOR_KINDS: Array[StringName] = [&"scrub", &"bones", &"ruins"]
@@ -26,6 +27,7 @@ const MINE_ANIMATION_FPS: float = 10.0
 const ANIMATION_FRAME_SIZE := Vector2i(128, 128)
 const DEPOSIT_COLLISION_INSET: float = 8.0
 const POI_COLLISION_HALF_EXTENT: float = 36.0
+const BANDIT_CAMP_COLLISION_HALF_EXTENT: float = 51.0
 
 @export var movement_speed: float = 210.0
 @export_range(1.0, 2.0, 0.05) var sprint_multiplier: float = 1.6
@@ -117,7 +119,11 @@ func ensure_not_overlapping_building() -> bool:
 
 func _get_building_collision_rect(building: BuildingInstance) -> Rect2:
 	var r := building.get_world_rect()
-	var inset := MONUMENT_COLLISION_INSET if building.data.category == BuildingData.Category.MONUMENT else BUILDING_COLLISION_INSET
+	var inset := BUILDING_COLLISION_INSET
+	if building.data.id == DataRegistry.BUILDING_FORTIFIED_WALL or building.data.id == DataRegistry.BUILDING_FLOOD_DIKE:
+		inset = WALL_COLLISION_INSET
+	elif building.data.category == BuildingData.Category.MONUMENT:
+		inset = MONUMENT_COLLISION_INSET
 	var max_inset := minf(r.size.x, r.size.y) * 0.35
 	return r.grow(-minf(inset, max_inset))
 
@@ -279,14 +285,25 @@ func _process(delta: float) -> void:
 
 func _get_move_direction() -> Vector2:
 	var direction := Vector2.ZERO
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_Z) or Input.is_key_pressed(KEY_UP):
-		direction.y -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-		direction.y += 1.0
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_LEFT):
-		direction.x -= 1.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
-		direction.x += 1.0
+	var sm := get_node_or_null("/root/SettingsManager")
+	if sm != null:
+		if sm.is_action_key_pressed(&"move_up"):
+			direction.y -= 1.0
+		if sm.is_action_key_pressed(&"move_down"):
+			direction.y += 1.0
+		if sm.is_action_key_pressed(&"move_left"):
+			direction.x -= 1.0
+		if sm.is_action_key_pressed(&"move_right"):
+			direction.x += 1.0
+	else:
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_Z) or Input.is_key_pressed(KEY_UP):
+			direction.y -= 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			direction.y += 1.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_LEFT):
+			direction.x -= 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+			direction.x += 1.0
 	return direction.normalized() if direction.length_squared() > 0.0 else Vector2.ZERO
 
 
@@ -341,7 +358,7 @@ func _is_position_blocked(world_position: Vector2) -> bool:
 			var cell := Vector2i(x, y)
 			if not simulation.grid.is_in_bounds(cell):
 				continue
-			if simulation.grid.is_water(cell):
+			if simulation.grid.is_water(cell) or simulation.grid.is_rock(cell):
 				var water_rect := Rect2(simulation.grid.cell_to_world_origin(cell), Vector2.ONE * tile_size)
 				if _does_circle_overlap_rect(world_position, player_radius, water_rect):
 					return true
@@ -360,7 +377,7 @@ func _is_position_blocked(world_position: Vector2) -> bool:
 				if _does_circle_overlap_rect(world_position, player_radius, dep_rect):
 					return true
 				continue
-			if simulation.grid.has_decor(cell):
+			if simulation.grid.is_blocking_decor(cell):
 				var kind := simulation.grid.get_decor_kind(cell)
 				if not PASSABLE_DECOR_KINDS.has(kind):
 					var decor_rect := Rect2(simulation.grid.cell_to_world_origin(cell), Vector2.ONE * tile_size).grow(-DECOR_COLLISION_INSET)
@@ -376,6 +393,19 @@ func _is_position_blocked(world_position: Vector2) -> bool:
 				continue
 			var poi_rect := Rect2(wp - Vector2.ONE * POI_COLLISION_HALF_EXTENT, Vector2.ONE * (POI_COLLISION_HALF_EXTENT * 2.0))
 			if _does_circle_overlap_rect(world_position, player_radius, poi_rect):
+				return true
+	if simulation.threats != null:
+		for cid in simulation.threats.bandit_camps:
+			var camp: Dictionary = simulation.threats.bandit_camps[cid]
+			if bool(camp.get("neutralized", false)):
+				continue
+			var wp: Vector2 = camp["world_pos"]
+			if absf(world_position.x - wp.x) > BANDIT_CAMP_COLLISION_HALF_EXTENT + player_radius + 4.0:
+				continue
+			if absf(world_position.y - wp.y) > BANDIT_CAMP_COLLISION_HALF_EXTENT + player_radius + 4.0:
+				continue
+			var camp_rect := Rect2(wp - Vector2.ONE * BANDIT_CAMP_COLLISION_HALF_EXTENT, Vector2.ONE * (BANDIT_CAMP_COLLISION_HALF_EXTENT * 2.0))
+			if _does_circle_overlap_rect(world_position, player_radius, camp_rect):
 				return true
 	return false
 
@@ -393,10 +423,9 @@ func _does_circle_overlap_rect(circle_center: Vector2, radius: float, rect: Rect
 	return get_closest_point_on_rect(rect, circle_center).distance_squared_to(circle_center) <= radius * radius
 
 
-func is_gatherable_cell(cell: Vector2i) -> bool:
-	if simulation == null or not simulation.grid.is_in_bounds(cell):
-		return false
-	return simulation.grid.is_water(cell) or simulation.grid.get_deposit(cell) != &""
+func is_gatherable_cell(_cell: Vector2i) -> bool:
+	# Horizon Anno: raw deposits and Nile water are harvested by extraction buildings, never by hand.
+	return false
 
 
 func is_interactable_cell(cell: Vector2i) -> bool:
@@ -463,6 +492,10 @@ func add_item(item_id: StringName, amount: int) -> int:
 	return added
 
 
+func notify_pocket_changed() -> void:
+	pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
+
+
 func get_item_count(item_id: StringName) -> int:
 	return int(pocket_inventory.get(item_id, 0))
 
@@ -501,19 +534,8 @@ func can_add(item_id: StringName, amount: int) -> bool:
 	return get_total_count() + amount <= pocket_capacity
 
 
-func try_continue_gathering_at_cell(cell: Vector2i) -> bool:
-	if not controls_enabled or gather_cell != INVALID_CELL:
-		return false
-	if not is_gatherable_cell(cell) or not is_cell_in_interaction_range(cell):
-		return false
-	var item_id := simulation.grid.get_gatherable_item(cell)
-	if item_id == &"" or not can_add(item_id, 1):
-		return false
-	gather_cell = cell
-	_gather_elapsed = 0.0
-	gather_progress = 0.0
-	queue_redraw()
-	return true
+func try_continue_gathering_at_cell(_cell: Vector2i) -> bool:
+	return false
 
 
 func interact_with_cell(cell: Vector2i) -> bool:
@@ -530,23 +552,13 @@ func interact_with_cell(cell: Vector2i) -> bool:
 		var poi := simulation.exploration_pois.get_poi_at_cell(cell)
 		if not poi.is_empty():
 			var res := simulation.exploration_pois.excavate_poi(simulation, int(poi["id"]), self)
+			if not bool(res.get("ok", false)):
+				UiAudio.play(&"denied")
 			_interaction_cooldown = 0.25
 			feedback_fr.emit(str(res.get("message_fr", "")))
 			return true
 
-	var item_id := simulation.grid.get_gatherable_item(cell)
-	if item_id != &"":
-		if not can_add(item_id, 1):
-			feedback_fr.emit("Inventaire plein.")
-			return true
-		if gather_cell == cell:
-			return true
-		gather_cell = cell
-		_gather_elapsed = 0.0
-		gather_progress = 0.0
-		queue_redraw()
-		return true
-
+	# 2. Interact with an operational building (transfer popup / manual delivery).
 	var building_id := simulation.grid.get_building_id_at(cell)
 	if building_id == -1 or not simulation.buildings.has(building_id):
 		return false
@@ -726,6 +738,13 @@ func _interact_with_building(building: BuildingInstance) -> bool:
 				picked_up_items.append("+%d %s" % [added, simulation.registry.get_item_display_name_for_qty(item_id, added)])
 
 	if picked_up <= 0:
+		if building.data.id == DataRegistry.BUILDING_RIVER_PORT and not building.is_under_construction:
+			var cross := simulation.cross_nile_from_port(building.id)
+			if bool(cross.get("ok", false)):
+				global_position = cross["world_pos"]
+				_interaction_cooldown = 0.45
+				feedback_fr.emit("Traversée du Nil vers la %s !" % str(cross.get("bank_name_fr", "rive opposée")))
+				return true
 		return false
 	pocket_inventory_changed.emit(pocket_inventory.duplicate(), pocket_capacity)
 	_interaction_cooldown = 0.2

@@ -14,7 +14,7 @@ cost = {
 &"bronze_ingot": 90,
 &"gold_bar": 45
 }
-prerequisites = Array[StringName]([&"goldsmithing", &"stewardship"])
+prerequisites = Array[StringName]([&"imperial_admin"])
 unlocks_buildings = Array[StringName]([])
 unlocks_roads = Array[StringName]([])
 unlocks_monuments = Array[StringName]([])

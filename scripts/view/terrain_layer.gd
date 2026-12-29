@@ -20,6 +20,12 @@ func _init() -> void:
 	_surface.set_shader_parameter("sand", preload("res://assets/tiles/sand_tile.png"))
 	_surface.set_shader_parameter("river", preload("res://assets/tiles/nile_water_tile.png"))
 	_surface.set_shader_parameter("earth", ROADS[WorldGrid.ROAD_DIRT])
+	var fertile_tex := AssetLibrary.get_tile_texture(&"fertile_silt_tile")
+	if fertile_tex != null:
+		_surface.set_shader_parameter("fertile", fertile_tex)
+	var dune_tex := AssetLibrary.get_tile_texture(&"desert_dune_tile")
+	if dune_tex != null:
+		_surface.set_shader_parameter("dune", dune_tex)
 	_surface.set_shader_parameter("tile_size", float(WorldGrid.TILE_SIZE))
 	material = _surface
 
@@ -28,13 +34,22 @@ func refresh(sim: SimulationEngine, cells: Rect2i) -> void:
 	if _grid != sim.grid or _terrain_count != sim.grid.terrain_tiles.size():
 		_terrain_count = sim.grid.terrain_tiles.size()
 		_grid = sim.grid
-		# Terrain is fixed for the lifetime of a generated or loaded map.
+		# Pack water (R), fertile silt (G), shifting dunes (B), and mesa rock base (A) into one RGBA8 mask.
 		var bounds := _grid.playable_bounds
-		var mask := Image.create_empty(bounds.size.x, bounds.size.y, false, Image.FORMAT_R8)
+		var mask := Image.create_empty(bounds.size.x, bounds.size.y, false, Image.FORMAT_RGBA8)
 		for cell: Vector2i in _grid.terrain_tiles:
-			if bounds.has_point(cell) and _grid.is_water(cell):
-				mask.set_pixelv(cell - bounds.position, Color.WHITE)
-		_surface.set_shader_parameter("water_mask", ImageTexture.create_from_image(mask))
+			if not bounds.has_point(cell):
+				continue
+			var t := _grid.get_terrain(cell)
+			if t == WorldGrid.TERRAIN_WATER:
+				mask.set_pixelv(cell - bounds.position, Color(1.0, 0.0, 0.0, 0.0))
+			elif t == WorldGrid.TERRAIN_FERTILE:
+				mask.set_pixelv(cell - bounds.position, Color(0.0, 1.0, 0.0, 0.0))
+			elif t == WorldGrid.TERRAIN_DUNE:
+				mask.set_pixelv(cell - bounds.position, Color(0.0, 0.0, 1.0, 0.0))
+			elif t == WorldGrid.TERRAIN_ROCK:
+				mask.set_pixelv(cell - bounds.position, Color(0.0, 0.0, 0.0, 1.0))
+		_surface.set_shader_parameter("terrain_mask", ImageTexture.create_from_image(mask))
 		_surface.set_shader_parameter("map_origin", _grid.get_world_pixel_rect().position)
 	_network = sim.road_network
 	_visible_cells = cells

@@ -11,6 +11,15 @@ const MAX_AVAILABLE: int = 3
 const MAX_ACTIVE: int = 2
 const REFRESH_INTERVAL_SEC: float = 90.0
 
+const FIRST_ORDER := {
+	"era": 1,
+	"title_fr": "Briques pour le quai royal",
+	"req": {&"brick": 12},
+	"reward": {&"cut_stone": 6, &"science_tablet": 3},
+	"prosperity_bonus": 8.0,
+	"time_limit": 0.0,
+}
+
 const TEMPLATES: Array[Dictionary] = [
 	# Era 1
 	{
@@ -74,7 +83,7 @@ const TEMPLATES: Array[Dictionary] = [
 	{
 		"era": 3,
 		"title_fr": "Gréement de la flotte royale",
-		"req": {&"rope": 24, &"sail": 10, &"planks": 30},
+		"req": {&"rope": 24, &"sails": 10, &"planks": 30},
 		"reward": {&"science_instrument": 14, &"precious_goods": 6},
 		"prosperity_bonus": 60.0,
 		"time_limit": 600.0,
@@ -128,21 +137,67 @@ func pop_alerts() -> Array[Dictionary]:
 	return out
 
 
+func _can_supply(sim: SimulationEngine, req: Dictionary) -> bool:
+	for item in req:
+		if item in [&"wood_shield", &"copper_weapon", &"bronze_weapon"] and sim.prosperity.peaceful_mode:
+			return false
+		var found := false
+		for bid in sim.registry.get_all_building_ids():
+			var b := sim.registry.get_building(bid)
+			if not b.buildable_directly or not sim.is_building_unlocked(bid):
+				continue
+			if b.output_items.has(item):
+				found = true
+				break
+			for r in sim.registry.get_recipes_for_building(bid):
+				if r.output_items.has(item) and sim.is_tech_unlocked(r.required_tech_id):
+					found = true
+					break
+			if found:
+				break
+		if not found:
+			return false
+	return true
+
+
 func ensure_available_offers(sim: SimulationEngine) -> void:
 	if sim == null:
 		return
 	var current_era := _get_current_era(sim)
+	var occupied := {}
+	var highest := 0
+	for offer in active_commissions + available_commissions:
+		occupied[offer.title_fr] = true
+		highest = maxi(highest, int(offer.era))
+	if available_commissions.size() >= MAX_AVAILABLE and highest >= current_era:
+		return
 	var pool: Array[Dictionary] = []
 	for tpl in TEMPLATES:
-		if int(tpl["era"]) <= current_era:
-			pool.append(tpl)
-	if pool.is_empty():
-		pool.append(TEMPLATES[0])
-
+		if int(tpl.era) > current_era or occupied.has(tpl.title_fr):
+			continue
+		if not _can_supply(sim, tpl.req):
+			continue
+		pool.append(tpl)
+	# Reserve a slot for a newly reachable era without replacing an accepted order.
+	var promotion := -1
+	for i in range(pool.size()):
+		if int(pool[i].era) > highest:
+			highest = int(pool[i].era)
+			promotion = i
+	if promotion >= 0 and available_commissions.size() >= MAX_AVAILABLE:
+		available_commissions.pop_back()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(sim.world_seed) ^ (_next_id * 7919) ^ int(sim.tick_count)
-	while available_commissions.size() < MAX_AVAILABLE:
-		var chosen: Dictionary = pool[rng.randi_range(0, pool.size() - 1)]
+	var starter := total_completed == 0 and not occupied.has(FIRST_ORDER.title_fr)
+	while available_commissions.size() < MAX_AVAILABLE and (starter or not pool.is_empty()):
+		var chosen: Dictionary = FIRST_ORDER
+		if not starter:
+			if promotion >= 0:
+				chosen = pool.pop_at(promotion)
+				promotion = -1
+			else:
+				chosen = pool.pop_at(rng.randi_range(0, pool.size() - 1))
+		starter = false
 		var req_copy: Dictionary = {}
 		for k in (chosen["req"] as Dictionary):
 			req_copy[StringName(k)] = int(chosen["req"][k])
@@ -169,12 +224,26 @@ func ensure_available_offers(sim: SimulationEngine) -> void:
 		})
 
 
+func migrate_offers(sim: SimulationEngine) -> void:
+	# Active contracts keep their deadlines, progress and rewards. Old offers
+	# could request a nonexistent singular "sail" instead of the produced "sails".
+	for c in active_commissions + completed_commissions:
+		for amounts in [c.req, c.delivered]:
+			if amounts.has(&"sail"):
+				amounts[&"sails"] = int(amounts.get(&"sails", 0)) + int(amounts[&"sail"])
+				amounts.erase(&"sail")
+	available_commissions.clear()
+	ensure_available_offers(sim)
+
+
 func accept_commission(sim: SimulationEngine, commission_id: int) -> bool:
 	if active_commissions.size() >= MAX_ACTIVE:
 		return false
 	for i in range(available_commissions.size()):
 		if int(available_commissions[i]["id"]) == commission_id:
 			var c: Dictionary = available_commissions[i]
+			if float(c.time_limit) > 0.0 and not has_operational_depot(sim):
+				return false
 			available_commissions.remove_at(i)
 			c["status"] = "active"
 			active_commissions.append(c)
@@ -247,7 +316,7 @@ func tick(sim: SimulationEngine, dt: float) -> void:
 	if sim == null or dt <= 0.0:
 		return
 	_refresh_accum += dt
-	if _refresh_accum >= REFRESH_INTERVAL_SEC or available_commissions.is_empty():
+	if _refresh_accum >= REFRESH_INTERVAL_SEC:
 		_refresh_accum = 0.0
 		ensure_available_offers(sim)
 
@@ -277,44 +346,30 @@ func tick(sim: SimulationEngine, dt: float) -> void:
 					changed = true
 
 	# 2. Check completion & optional deadlines (non-punitive)
-	var completed_indices: Array[int] = []
-	var expired_indices: Array[int] = []
-	for i in range(active_commissions.size()):
+	# Resolve both outcomes in a single reverse pass. Completing one order must
+	# not shift the index of another that expires on the very same tick.
+	for i in range(active_commissions.size() - 1, -1, -1):
 		var c: Dictionary = active_commissions[i]
 		if _is_commission_complete(c):
-			completed_indices.append(i)
-			continue
-		var tlim := float(c.get("time_limit", 0.0))
-		if tlim > 0.0:
-			c["time_remaining"] = maxf(0.0, float(c.get("time_remaining", 0.0)) - dt)
+			active_commissions.remove_at(i)
+			c["status"] = "completed"
+			total_completed += 1
+			completed_commissions.append(c)
+			if completed_commissions.size() > 15:
+				completed_commissions.pop_front()
+			_grant_rewards(sim, c)
+			changed = true
+		elif float(c.get("time_limit", 0.0)) > 0.0:
+			c["time_remaining"] = maxf(0.0, float(c["time_remaining"]) - dt)
 			if float(c["time_remaining"]) <= 0.0:
-				expired_indices.append(i)
-
-	# Process completions (reverse order)
-	completed_indices.reverse()
-	for idx in completed_indices:
-		var c: Dictionary = active_commissions[idx]
-		active_commissions.remove_at(idx)
-		c["status"] = "completed"
-		total_completed += 1
-		completed_commissions.append(c)
-		if completed_commissions.size() > 15:
-			completed_commissions.pop_front()
-		_grant_rewards(sim, c)
-		changed = true
-
-	# Process expirations (reverse order — zero harsh penalty)
-	expired_indices.reverse()
-	for idx in expired_indices:
-		var c: Dictionary = active_commissions[idx]
-		active_commissions.remove_at(idx)
-		total_expired += 1
-		_pending_alerts.append({
-			"kind": &"commission_expired",
-			"message_fr": "Commande royale expirée : %s (aucune pénalité)." % str(c["title_fr"]),
-			"world_pos": Vector2.ZERO,
-		})
-		changed = true
+				active_commissions.remove_at(i)
+				total_expired += 1
+				_pending_alerts.append({
+					"kind": &"commission_expired",
+					"message_fr": "Commande royale expirée · %s" % str(c["title_fr"]),
+					"world_pos": Vector2.ZERO,
+				})
+				changed = true
 
 	if changed:
 		sync_royal_depots(sim)
@@ -336,7 +391,7 @@ func _is_commission_complete(c: Dictionary) -> bool:
 func _grant_rewards(sim: SimulationEngine, c: Dictionary) -> void:
 	var bonus := float(c.get("prosperity_bonus", 15.0))
 	sim.prosperity.trade_prosperity_bonus += bonus
-	var rewards: Dictionary = c.get("reward", {})
+	var rewards := sim.kingdom_focus.rewards(c.get("reward", {}))
 	var drop_cell := sim.world_gen.spawn_cell if sim.world_gen != null else Vector2i.ZERO
 	var drop_world := Vector2.ZERO
 	for b_id in sim.buildings:

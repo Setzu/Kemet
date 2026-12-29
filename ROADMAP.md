@@ -79,3 +79,15 @@
 | 13 | Équilibrage de la boucle de gameplay | Phases 1–11 | **Terminée** | Boucle sans temps mort AFK (science industrielle en file, commandes royales, exploration POI, crues du Nil, commerce, défense auto, monuments multi-étapes), paramètres configurables dans `GameBalance` & `GameModeConfig` |
 | 14 | Architecture, performances et sauvegardes | Continue (Phases 1–13) | **Terminée** | 11 sous-systèmes découplés dans `scripts/core/systems/`, persistance `SaveManager` v9 intégrale, benchmark mesuré **302 bâtiments full-stack = 1,48 ms/tick** |
 | 15 | Tests d'intégration et validation réelle | Continue (Phases 1–14) | **Terminée** | **52/52 tests automatisés verts** (`ALL TESTS PASSED`), zéro téléportation, mode paisible viable, catalogue exhaustif vérifié, `MISSING_ASSETS.md` tenu à jour |
+
+---
+
+### Horizon Anno Antique (v1.0+ — Identité City-Builder & Logistique)
+
+| Chantier | Intitulé | Statut | Objectif |
+|---|---|---|---|
+| A1 | Entrepôts partagés façon Anno 1800 | **Terminé** | Stock commun unifié (`shared_warehouse_pool`), capacité cumulative `+100`/entrepôt, réserves minimales globales, transport physique local préservé |
+| A2 | Nécropole royale persistante & échelle monumentale | **Terminé** | Mastaba (`3×3`), Pyramide à degrés (`4×4`) et Grande Pyramide (`5×5`) librement fondés par le joueur et définitivement persistants sur la carte |
+| A3 | Besoins des citoyens & évolution des habitations | **Terminé** | `CitizenNeedsSystem` : Maisons d'ouvriers (+6 → +10 ouvr. via Dattes, Poisson, Pain) & Demeures d'artisans (+14 → +26 ouvr. via Pain, Lin, Rations, Huile, Objets précieux), jusqu'à +20 % vitesse ouvriers, zéro famine punitive, Save & Inspecteur |
+| A4 | Urbanisme, bâtiments de service & rayon d'influence | **Terminé** | **Puits urbain** (14 cases), **Bazar du Nil** (20 cases) et **Sanctuaire de Maât** (24 cases) avec BFS routier réel, aperçu vert émeraude sur les routes au placement & à la sélection, bonus main-d'œuvre & satisfaction |
+| A5 | Lisibilité des chaînes de production & ratios Anno | **Terminé** | Bilan théorique `/min` (Production vs Ateliers + Citoyens + Bilan net) dans le Codex des ressources, cadences `/min` sur chaque carte de recette et dans les infobulles du catalogue |

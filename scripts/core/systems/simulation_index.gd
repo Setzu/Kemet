@@ -18,7 +18,9 @@ var workers_heading_to: Dictionary = {} # int -> int
 var builders_by_site: Dictionary = {} # int -> int
 
 # Cached economy & population aggregates
+var active_homes := 0
 var housing_population: int = 0
+var assigned_workforce: int = 0
 var total_worker_demand: int = 0
 var building_counts_by_type: Dictionary = {} # StringName -> int
 var warehouse_stock_by_item: Dictionary = {} # StringName -> int
@@ -31,6 +33,7 @@ var extractor_has_deposit: Dictionary = {} # int -> bool
 var tech_speed_bonus: float = 0.0
 var workshop_storage_mult: float = 1.0
 var extractor_speed_mult: float = 1.0
+var production_bonus_by_id := {}
 var processor_speed_mult: float = 1.0
 var load_time_mult: float = 1.0
 var ration_bonus_upgrade: float = 0.0
@@ -294,7 +297,9 @@ func ensure_population(buildings: Dictionary) -> void:
 	if not _pop_dirty:
 		return
 	_pop_dirty = false
+	active_homes = 0
 	housing_population = 0
+	assigned_workforce = 0
 	total_worker_demand = 0
 	building_counts_by_type.clear()
 
@@ -304,9 +309,16 @@ func ensure_population(buildings: Dictionary) -> void:
 		building_counts_by_type[bid_type] = int(building_counts_by_type.get(bid_type, 0)) + 1
 		if not b.is_paused and b.data.worker_capacity > 0:
 			total_worker_demand += b.data.worker_capacity
-		if not b.is_under_construction and b.data.category == BuildingData.Category.HOUSING:
-			if b.road_connected and not b.is_paused:
+		if not b.is_under_construction and b.road_connected and not b.is_paused:
+			if b.data.category == BuildingData.Category.HOUSING:
+				if b.data.housing_capacity > 0:
+					active_homes += 1
 				housing_population += maxi(0, b.data.housing_capacity)
+			elif b.data.category == BuildingData.Category.EXTRACTION or b.data.category == BuildingData.Category.PRODUCTION or b.data.category == BuildingData.Category.RESEARCH:
+				if b.data.building_tier >= 2 or b.data.footprint.x >= 3 or b.data.category == BuildingData.Category.RESEARCH:
+					assigned_workforce += 2
+				else:
+					assigned_workforce += 1
 
 
 func ensure_stock(buildings: Dictionary) -> void:
@@ -317,11 +329,21 @@ func ensure_stock(buildings: Dictionary) -> void:
 	warehouse_stock_by_item.clear()
 	output_stock_by_item.clear()
 
+	var counted_pools: Array[Dictionary] = []
 	for b_id in buildings:
 		var b: BuildingInstance = buildings[b_id]
 		if b.is_under_construction:
 			continue
 		if b.data.category == BuildingData.Category.STORAGE:
+			if b.is_shared_warehouse():
+				var already := false
+				for cp in counted_pools:
+					if is_same(cp, b.input_storage):
+						already = true
+						break
+				if already:
+					continue
+				counted_pools.append(b.input_storage)
 			for key in b.input_storage:
 				var qty := int(b.input_storage[key])
 				if qty > 0:
@@ -348,6 +370,7 @@ func ensure_tech_bonuses(unlocked_techs: Dictionary, registry: DataRegistry) -> 
 	tech_speed_bonus = 0.0
 	var ws_storage_bonus := 0.0
 	var ext_speed_bonus := 0.0
+	production_bonus_by_id.clear()
 	var proc_speed_bonus := 0.0
 	var load_reduction := 0.0
 	ration_bonus_upgrade = 0.0
@@ -365,6 +388,8 @@ func ensure_tech_bonuses(unlocked_techs: Dictionary, registry: DataRegistry) -> 
 		ws_storage_bonus += tech.workshop_storage_multiplier_bonus
 		ext_speed_bonus += tech.extractor_speed_bonus
 		proc_speed_bonus += tech.processor_speed_bonus
+		for bid in tech.production_targets:
+			production_bonus_by_id[bid] = float(production_bonus_by_id.get(bid, 0.0)) + tech.targeted_speed_bonus
 		load_reduction += tech.load_time_reduction
 		ration_bonus_upgrade += tech.ration_bonus_upgrade
 		if tech.unlocks_carts:

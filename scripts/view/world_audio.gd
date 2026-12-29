@@ -44,14 +44,23 @@ func bind(engine: SimulationEngine, player: PlayerController, cam: Camera2D) -> 
 	sim.building_placed.connect(func(_b): play("build_place"))
 	sim.building_constructed.connect(func(_b): play("build_done"))
 	sim.building_upgraded.connect(func(_b): play("build_upgrade"))
+	sim.building_removed.connect(func(_id, _pos): play("remove_building", -9, 140))
 	sim.road_changed.connect(func(cell, placed):
 		play("road_" + str(sim.grid.get_road_type(cell)) if placed else "remove_road", -10, 140, "road"))
 	sim.decor_cleared.connect(func(_cell, kind, _pos):
 		play("clear_" + ("rock" if kind == &"dune_boulder" else str(kind)), -9, 180, "decor"))
 	sim.resource_delivered.connect(_delivery)
 	sim.tech_unlocked.connect(func(_id, _label): play("tech_unlocked", -5))
+	sim.research_started.connect(func(_id): play("research_start", -7, 300))
+	sim.research_pause_changed.connect(func(is_paused): play("research_pause" if is_paused else "research_start", -9, 300))
 	sim.sector_discovered.connect(func(_cell, _label, deposits):
 		play("sector_found" if deposits.is_empty() else "deposit_found", -8, 2000, "discovery"))
+	sim.poi_discovered.connect(func(_pid, _pos): play("poi_discovered", -6, 1500, "poi_disc"))
+	sim.poi_excavated.connect(func(_pid, _pos): play("poi_excavated", -5, 250, "poi_exc"))
+	sim.nile_crossed.connect(func(_pos, _bank): play("nile_crossing", -6, 400, "nile_cross"))
+	sim.boat_launched.connect(func(_pos): play("boat_launch", -6, 300))
+	sim.bandit_raid_alert.connect(func(_title, _pos): play("bandit_horn", -5, 2500, "threat"))
+	sim.achievement_unlocked.connect(func(_id, _t, _d): play("achievement_unlock", -4, 500))
 	sim.deposit_tile_depleted.connect(func(_cell, _item, _pos): play("deposit_empty", -12, 4000))
 	sim.monument_tier_reached.connect(func(_tier, _label, _pos): _priority(1))
 	sim.monument_upgraded.connect(func(_b): _priority(2))
@@ -188,7 +197,7 @@ func _scan() -> void:
 				if not b.is_working: continue
 		nearby[cue] = maxf(nearby.get(cue, 0.0), level)
 	surveys = active_surveys
-	if sim.get_total_worker_demand() > sim.get_total_population():
+	if sim.get_total_worker_demand() > sim.get_total_population() or (sim.citizen_needs != null and sim.citizen_needs.productivity_penalty > 0.001):
 		alert = "alert_people"
 	_alert(alert)
 	var count := sim.logistics_routes.size()

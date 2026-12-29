@@ -16,6 +16,7 @@ var _has_zoom_anchor: bool = false
 
 var _smooth_focus_active: bool = false
 var _smooth_focus_target: Vector2 = Vector2.ZERO
+var _recentering_on_parent: bool = false
 
 var _middle_down: bool = false
 var _middle_dragged: bool = false
@@ -50,22 +51,52 @@ func configure_bounds(world_rect: Rect2, initial_focus: Vector2, initial_zoom: f
 	_clamp_to_bounds()
 
 
+func is_parent_moving() -> bool:
+	var parent_body := get_parent() as CharacterBody2D
+	return parent_body != null and parent_body.velocity.length_squared() > 4.0
+
+
 func _process(delta: float) -> void:
-	if not get_parent() is CharacterBody2D:
+	var parent_body := get_parent() as CharacterBody2D
+	if parent_body == null:
 		var move_dir := Vector2.ZERO
-		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_Z) or Input.is_key_pressed(KEY_UP):
-			move_dir.y -= 1.0
-		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-			move_dir.y += 1.0
-		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_LEFT):
-			move_dir.x -= 1.0
-		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
-			move_dir.x += 1.0
+		var sm := get_node_or_null("/root/SettingsManager")
+		if sm != null:
+			if sm.is_action_key_pressed(&"move_up"):
+				move_dir.y -= 1.0
+			if sm.is_action_key_pressed(&"move_down"):
+				move_dir.y += 1.0
+			if sm.is_action_key_pressed(&"move_left"):
+				move_dir.x -= 1.0
+			if sm.is_action_key_pressed(&"move_right"):
+				move_dir.x += 1.0
+		else:
+			if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_Z) or Input.is_key_pressed(KEY_UP):
+				move_dir.y -= 1.0
+			if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+				move_dir.y += 1.0
+			if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_LEFT):
+				move_dir.x -= 1.0
+			if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+				move_dir.x += 1.0
 
 		if move_dir.length_squared() > 0.0:
 			_has_zoom_anchor = false
 			_smooth_focus_active = false
 			global_position += move_dir.normalized() * (pan_speed / zoom.x) * delta
+			_clamp_to_bounds()
+	else:
+		if parent_body.velocity.length_squared() > 4.0:
+			_has_zoom_anchor = false
+			_smooth_focus_active = false
+			_middle_dragged = false
+			if position.length_squared() > 1.0:
+				_recentering_on_parent = true
+		if _recentering_on_parent:
+			position = position.lerp(Vector2.ZERO, minf(1.0, delta * 14.0))
+			if position.length_squared() <= 2.25:
+				position = Vector2.ZERO
+				_recentering_on_parent = false
 			_clamp_to_bounds()
 
 	if _smooth_focus_active:
@@ -110,6 +141,10 @@ func handle_unhandled_input(event: InputEvent) -> bool:
 			return true
 
 	if event is InputEventMouseMotion and _middle_down:
+		if is_parent_moving():
+			_middle_dragged = false
+			_last_drag_screen_pos = (event as InputEventMouseMotion).position
+			return true
 		var mm := event as InputEventMouseMotion
 		if not _middle_dragged and mm.position.distance_to(_middle_press_pos) > 6.0:
 			_middle_dragged = true
@@ -123,8 +158,11 @@ func handle_unhandled_input(event: InputEvent) -> bool:
 
 
 func pan_by_screen_delta(delta_screen: Vector2) -> void:
+	if is_parent_moving():
+		return
 	_has_zoom_anchor = false
 	_smooth_focus_active = false
+	_recentering_on_parent = false
 	global_position -= delta_screen / maxf(zoom.x, 0.01)
 	_clamp_to_bounds()
 
@@ -133,13 +171,17 @@ func pan_by_screen_delta(delta_screen: Vector2) -> void:
 func center_on(world_pos: Vector2) -> void:
 	_has_zoom_anchor = false
 	_smooth_focus_active = false
+	_recentering_on_parent = false
 	global_position = world_pos
 	_clamp_to_bounds()
 
 
 ## Smoothly glides the camera to a target world position (used by alerts, monument focus, etc.).
 func smooth_focus_on(world_pos: Vector2) -> void:
+	if is_parent_moving():
+		return
 	_has_zoom_anchor = false
+	_recentering_on_parent = false
 	var pad := 160.0
 	_smooth_focus_target = Vector2(
 		clampf(world_pos.x, map_bounds.position.x + pad, map_bounds.end.x - pad),

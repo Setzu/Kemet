@@ -7,7 +7,7 @@ script = ExtResource("1_bdata")
 id = &"artisan_house"
 display_name = "Demeure d'artisans"
 short_label = "Demeure"
-tooltip = "Habitation de prestige (Niv. 2) : loge +14 ouvriers lorsqu'elle est reliée à une route."
+tooltip = "Habitation de prestige (Niv. 2) : loge +14 ouvriers lorsqu'elle est reliée à une route. Améliorable en Demeure de Nobles."
 category = 5
 placement_mode = 0
 required_deposit_id = &""
@@ -27,4 +27,11 @@ max_input_storage = 0
 max_output_storage = 0
 worker_capacity = 0
 housing_capacity = 14
+upgrade_to_id = &"noble_villa"
+upgrade_cost = {
+&"cut_stone": 20,
+&"planks": 12,
+&"linen_cloth": 6
+}
+upgrade_required_tech_id = &"bronze_alloy"
 visual_style = &"artisan_house"

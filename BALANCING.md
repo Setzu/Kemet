@@ -142,3 +142,68 @@ Les routes dédiées sont examinées en premier. Les priorités manuelles, les f
 Le classement s’applique au départ des ouvriers. Une livraison déjà partie poursuit son trajet. La réserve initiale de 30 briques est conservée. Le mode import uniquement interdit les sorties.
 
 Les essais de tests/run_tests.gd couvrent le retrait depuis les entrepôts, les réservations, les chantiers successifs, les distances, les priorités, les filtres et les améliorations des bâtiments de recherche.
+
+## P4 — Rythme, recherche et spécialisations
+
+Ces mesures remplacent celles de la section « Nouvelle progression du village » pour la version actuelle. La carte ne contient plus de Mastaba au départ. Le simulateur utilise le dépôt de départ, trace les routes, construit un bâtiment à la fois avec les ouvriers du jeu et fonde le Mastaba en fin de plan. Il ne crée ni gisements ni marchandises supplémentaires. Les décisions ont lieu toutes les dix secondes. Les plans restent fixes, même en cas de congestion.
+
+### Ouverture sur 30 minutes
+
+Le scribe demande désormais 20 briques produites au lieu de 30, puis l’atelier de tablettes demande 6 rouleaux au lieu de 10 et la Maison de Vie 4 tablettes au lieu de 6. Seule la production cumulée compte. Le stock de départ reste inchangé.
+
+| Mesure sur 5 profils × 3 cartes | Avant | Seuils et coûts seuls | Version finale |
+|---|---:|---:|---:|
+| Première recherche atteinte | 10/15 | 10/15 | 13/15 |
+| Médiane de première recherche | 16 min 40 | 14 min 40 | 14 min 30 |
+| Recherches terminées au total | 25 | 29 | 44 |
+| Première commande honorée | 6/15 | 5/15 | 6/15 |
+| Première étape du Mastaba | 7/15 | 7/15 | 7/15 |
+
+La médiane correspond au huitième essai ordonné sur quinze, avec les jalons non atteints après les temps observés. Les files ne contiennent que quatre ou cinq recherches. Les résultats mesurent donc surtout le démarrage. Les commandes et le Mastaba restent à surveiller. Leurs taux de réussite sont inchangés.
+
+Le moteur fait tourner les expéditeurs de même priorité lorsque les porteurs sont saturés. Les chantiers financés et les priorités explicites gardent la préséance. Les deux échecs restants se produisent pour le profil chercheur sur les cartes 1337 et 9001. Avec une route autour du dépôt reliant ses différentes entrées, les trois essais chercheur terminent une recherche en 11 min 50, 12 min et 13 min. Le guide indique désormais les stocks isolés. Sans briques initiales, le test de reconstruction atteint Maçonnerie en 16 min, 12 min 50 et 27 min 40.
+
+Les données sont dans [le relevé des essais](tests/bilan_30min/p4_progression.csv). Les séries old, new, check et connected désignent respectivement la référence, les seuls coûts et seuils, la version finale et la variante routière. Les temps sont en secondes. −1 signifie que le jalon est hors de la fenêtre. Les profils décrivent des plans de construction, sans spécialisation active.
+
+### Coûts scientifiques en mode standard
+
+| Périmètre | Tablettes | Manuscrits | Instruments | Traités | Total |
+|---|---:|---:|---:|---:|---:|
+| Grande Pyramide, 24 recherches avant | 745 | 437 | 224 | 48 | 1 454 |
+| Grande Pyramide, 24 recherches après | 434 | 270 | 174 | 48 | 926 |
+| Arbre entier avant | 1 542 | 998 | 584 | 168 | 3 292 |
+| Arbre entier après | 858 | 588 | 438 | 168 | 2 052 |
+
+Les quatre ères demandent respectivement 48, 208, 292 et 378 unités sur le chemin critique. Le volume de traités est conservé pour maintenir le rôle de l’Académie. La réduction de 36,3 % du nombre d’unités sur ce chemin ne prédit pas la durée réelle de la campagne. Les matières premières, capacités des laboratoires et transports ont des coûts distincts.
+
+### Rentabilité relative
+
+Le modèle de [balance_model.gd](tests/balance_model.gd) mesure le gain de temps sur un travail fixe par rapport à Équilibre. Chaque activité représente une part du temps initial divisée par son multiplicateur. La composante commerciale prend la moyenne des rapports de quantité des six offres, arrondis inclus. Les commandes royales, stocks pleins, transports à vide, pénuries et travaux parallèles sont exclus. Un nombre négatif indique un ralentissement.
+
+| Orientation | Activité dominante avant → après | Commerce | Alimentation | Chantiers | Fret | Mixte |
+|---|---:|---:|---:|---:|---:|---:|
+| Économie | 9,7 → 10,4 % | 10,4 % | −0,1 % | −3,4 % | −0,1 % | 0,9 % |
+| Agriculture | 12,5 → 10,2 % | 1,1 % | 10,2 % | −0,2 % | −0,2 % | 0,9 % |
+| Industrie | 10,1 → 9,1 % | 0,6 % | −9,2 % | 9,1 % | 1,5 % | 1,3 % |
+| Logistique | 8,5 → 8,8 % | 1,9 % | 1,9 % | −1,4 % | 8,8 % | 1,8 % |
+
+Les quatre choix sont les meilleurs chacun dans leur scénario. L’écart entre leurs gains spécialisés passe de 4 à 1,6 point. Ces projections ne remplacent pas un test de campagne. La durée d’engagement reste de trois minutes de simulation.
+
+### Reproduire les mesures actuelles
+
+Avec Godot 4.7.1, depuis la racine du projet, exécuter les commandes suivantes.
+
+```powershell
+godot --headless --path . --script res://tests/sim_pacing_benchmark.gd
+godot --headless --path . --script res://tests/sim_pacing_benchmark.gd -- --connected --profile researcher
+godot --headless --path . --script res://tests/zero_start.gd -- --extended
+godot --headless --path . --script res://tests/balance_model.gd
+```
+
+## Commandes royales et Mastaba
+
+La première commande facultative demande 12 briques sans délai. Elle rapporte 6 pierres taillées, 3 tablettes et 8 points de prospérité. Les contrats chronométrés attendent un Comptoir royal achevé et actif avant acceptation. Les livraisons royales passent après la construction et la production, avant le monument à priorité égale.
+
+Les fondations passent de 60 à 30 briques. Le deuxième palier reste à 150 briques et 60 pierres taillées cumulées. Le chantier complet coûte toujours 300 briques, 150 pierres taillées et 50 rouleaux. Le deuxième palier demande donc 120 briques supplémentaires au lieu de 90.
+
+Sur cinq profils et trois cartes (1337, 4242, 9001), en 30 minutes, les premières commandes terminées passent de 6 à 12 sur 15 et les fondations de 7 à 10. La première technologie reste atteinte dans 13 cas sur 15. Ces parcours automatisés ne mesurent ni la fin du chantier ni le comportement de joueurs humains. Voir [les relevés par parcours](tests/bilan_30min/royal_progression.csv), où -1 indique un jalon non atteint.

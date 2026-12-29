@@ -7,13 +7,13 @@ script = ExtResource("1_building")
 id = &"mastaba"
 display_name = "Chantier du Mastaba"
 short_label = "Chantier (Mastaba)"
-tooltip = "Destination finale des briques, blocs taillés et rouleaux de papyrus (1 exemplaire maximum)."
+tooltip = "Premier monument royal (3×3). Une fois achevé : +5 % vitesse des ouvriers dans tout le royaume."
 category = 2
 placement_mode = 0
 required_deposit_id = &""
 footprint = Vector2i(3, 3)
 max_count = 1
-buildable_directly = false
+buildable_directly = true
 build_cost = {}
 required_tech_id = &""
 input_items = {}
@@ -28,7 +28,7 @@ accepted_items = {
 &"papyrus_scroll": 1
 }
 tier_requirements = Array[Dictionary]([{
-&"brick": 60
+&"brick": 30
 }, {
 &"brick": 150,
 &"cut_stone": 60

@@ -203,7 +203,7 @@ func get_building_environment_multiplier(sim: SimulationEngine, b: BuildingInsta
 			Season.RISING:
 				mult *= 1.15
 			Season.FLOOD:
-				mult *= 1.0 + 0.45 * clampf(flood_severity, 0.5, 1.5)
+				mult *= 1.0 + 0.45 * clampf(flood_severity, 0.5, 1.0)
 			Season.RECEDING:
 				mult *= 1.55
 			Season.DRY:

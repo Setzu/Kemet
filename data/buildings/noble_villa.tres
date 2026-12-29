@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1_bdata"]
+
+[resource]
+script = ExtResource("1_bdata")
+id = &"noble_villa"
+display_name = "Demeure de Nobles"
+short_label = "Nobles"
+tooltip = "Résidence prestigieuse (Niv. 3) : loge +26 ouvriers lorsqu'elle est reliée à une route et valorise vos biens de luxe."
+category = 5
+placement_mode = 0
+required_deposit_id = &""
+footprint = Vector2i(2, 2)
+max_count = 0
+buildable_directly = false
+building_tier = 3
+build_cost = {
+&"cut_stone": 24,
+&"planks": 14,
+&"linen_cloth": 8
+}
+required_tech_id = &"bronze_alloy"
+input_items = {}
+output_items = {}
+craft_time = 0.0
+max_input_storage = 0
+max_output_storage = 0
+worker_capacity = 0
+housing_capacity = 26
+visual_style = &"noble_villa"

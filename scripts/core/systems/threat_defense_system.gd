@@ -10,7 +10,8 @@ extends RefCounted
 const TerrainPathfinderScript := preload("res://scripts/core/systems/terrain_pathfinder.gd")
 const UNIT_RADIUS: float = 10.0
 const BUILDING_COLLISION_INSET: float = 13.0
-const MONUMENT_COLLISION_INSET: float = 4.0
+const MONUMENT_COLLISION_INSET: float = 13.0
+const WALL_COLLISION_INSET: float = 0.0
 const CORNER_SLIDE_MAX_PX: float = 22.0
 
 const EQUIP_WEIGHTS: Dictionary = {
@@ -27,6 +28,9 @@ var expeditions: Dictionary = {} # int id -> Dictionary
 var total_raids_repelled: int = 0
 var total_goods_stolen: int = 0
 var total_camps_neutralized: int = 0
+var first_raid_grace_duration: float = 300.0
+var first_raid_warned: bool = false
+var first_raid_grace_remaining: float = 0.0
 
 var _next_camp_id: int = 1
 var _next_raider_id: int = 1
@@ -42,6 +46,8 @@ func reset() -> void:
 	total_raids_repelled = 0
 	total_goods_stolen = 0
 	total_camps_neutralized = 0
+	first_raid_warned = false
+	first_raid_grace_remaining = 0.0
 	_next_camp_id = 1
 	_next_raider_id = 1
 	_next_exp_id = 1
@@ -57,6 +63,16 @@ func pop_alerts() -> Array[Dictionary]:
 	return out
 
 
+const CAMP_FOOTPRINT := Vector2i(2, 2)
+const CAMP_CLEARANCE: int = 2
+
+
+static func get_camp_world_center(grid: WorldGrid, origin_cell: Vector2i) -> Vector2:
+	if grid == null:
+		return Vector2.ZERO
+	return grid.cell_to_world_origin(origin_cell) + Vector2(CAMP_FOOTPRINT) * (float(WorldGrid.TILE_SIZE) * 0.5)
+
+
 func generate_procedural_camps(sim: SimulationEngine) -> void:
 	bandit_camps.clear()
 	_next_camp_id = 1
@@ -70,15 +86,31 @@ func generate_procedural_camps(sim: SimulationEngine) -> void:
 	var min_dist := maxf(24.0, sim.balance.bandit_min_distance_from_spawn)
 	var attempts := 0
 
-	while bandit_camps.size() < target_count and attempts < 400:
+	while bandit_camps.size() < target_count and attempts < 1400:
 		attempts += 1
-		var cx := rng.randi_range(bounds.position.x + 8, bounds.end.x - 9)
-		var cy := rng.randi_range(bounds.position.y + 8, bounds.end.y - 9)
+		var cx := rng.randi_range(bounds.position.x + 8, bounds.end.x - 10)
+		var cy := rng.randi_range(bounds.position.y + 8, bounds.end.y - 10)
 		var c := Vector2i(cx, cy)
 		var dist := Vector2(c - spawn).length()
 		if dist < min_dist or dist > min_dist * 3.2:
 			continue
-		if sim.grid.is_water(c) or sim.grid.has_building(c) or sim.grid.get_deposit(c) != &"":
+		var pad_ok := true
+		for dy in range(-CAMP_CLEARANCE, CAMP_FOOTPRINT.y + CAMP_CLEARANCE):
+			for dx in range(-CAMP_CLEARANCE, CAMP_FOOTPRINT.x + CAMP_CLEARANCE):
+				var cc := c + Vector2i(dx, dy)
+				if not sim.grid.is_in_bounds(cc):
+					pad_ok = false
+					break
+				var is_core := dx >= 0 and dx < CAMP_FOOTPRINT.x and dy >= 0 and dy < CAMP_FOOTPRINT.y
+				if sim.grid.is_water(cc) or sim.grid.is_rock(cc) or sim.grid.has_building(cc) or sim.grid.get_deposit(cc) != &"" or sim.grid.is_blocking_decor(cc):
+					pad_ok = false
+					break
+				if is_core and sim.grid.is_dune(cc):
+					pad_ok = false
+					break
+			if not pad_ok:
+				break
+		if not pad_ok:
 			continue
 		# Keep camps spaced apart
 		var too_close := false
@@ -89,13 +121,16 @@ func generate_procedural_camps(sim: SimulationEngine) -> void:
 				break
 		if too_close:
 			continue
+		for dy in range(CAMP_FOOTPRINT.y):
+			for dx in range(CAMP_FOOTPRINT.x):
+				sim.grid.remove_decor(c + Vector2i(dx, dy))
 		var strength := clampf(1.0 + (dist - min_dist) * 0.025, 1.0, 3.5)
 		var camp_id := _next_camp_id
 		_next_camp_id += 1
 		bandit_camps[camp_id] = {
 			"id": camp_id,
 			"cell": c,
-			"world_pos": sim.grid.cell_to_world_center(c),
+			"world_pos": get_camp_world_center(sim.grid, c),
 			"strength": strength,
 			"max_strength": strength,
 			"discovered": sim.sector_manager.is_cell_discovered(c) if sim.sector_manager != null else false,
@@ -158,19 +193,39 @@ func tick(step_dt: float, sim: SimulationEngine) -> void:
 	sync_camp_discovery(sim)
 
 	var threat := sim.prosperity.threat_level if sim.prosperity != null else 0.0
-	if threat <= 0.0 or not sim.is_building_unlocked(&"guard_post"):
+	if threat <= 0.0:
+		return
+
+	# Fair Anno-style warning grace window before the very first raid:
+	# Gives an attentive player 2-3 minutes to research & build Guard Posts once prosperity attracts bandits!
+	if not first_raid_warned:
+		first_raid_warned = true
+		first_raid_grace_remaining = maxf(30.0, first_raid_grace_duration)
+		var mins := int(round(first_raid_grace_remaining / 60.0))
+		var warn_msg := "Éclaireurs bandits repérés ! Préparez vos Postes de garde (~%d min avant les premiers raids)." % maxi(1, mins)
+		_pending_alerts.append({
+			"title_fr": warn_msg,
+			"world_pos": sim.get_starting_spawn_world_pos(),
+		})
+		if sim.notifications != null:
+			sim.notifications.push(&"bandit_first_warning", warn_msg, NotificationManager.Severity.WARNING, sim.get_starting_spawn_world_pos(), sim.sim_time)
+		return
+
+	if first_raid_grace_remaining > 0.0:
+		first_raid_grace_remaining = maxf(0.0, first_raid_grace_remaining - dt_eval)
 		return
 
 	# Tick camp cooldowns scaled smoothly by threat level (never overwhelms small colonies!)
-	var rate_mult := clampf(threat / 40.0, 0.25, 2.2)
+	var rate_mult := clampf(threat / 45.0, 0.25, 2.0)
+	var max_active_raiders := 2 if threat < 35.0 else (3 if threat < 70.0 else 4)
 	for cid in bandit_camps:
 		var camp: Dictionary = bandit_camps[cid]
 		if bool(camp["neutralized"]):
 			continue
 		camp["raid_cooldown"] = float(camp["raid_cooldown"]) - dt_eval * rate_mult
-		if float(camp["raid_cooldown"]) <= 0.0 and bandit_raiders.size() < 4:
+		if float(camp["raid_cooldown"]) <= 0.0 and bandit_raiders.size() < max_active_raiders:
 			var spawned := _try_spawn_raid_from_camp(camp, sim, threat)
-			camp["raid_cooldown"] = sim.balance.bandit_raid_base_interval_sec * (1.2 if spawned else 0.4)
+			camp["raid_cooldown"] = sim.balance.bandit_raid_base_interval_sec * (1.25 if spawned else 0.45)
 
 
 func _try_spawn_raid_from_camp(camp: Dictionary, sim: SimulationEngine, threat: float) -> bool:
@@ -565,7 +620,11 @@ func _is_unit_position_blocked(sim: SimulationEngine, world_position: Vector2) -
 					var b: BuildingInstance = sim.buildings.get(bid, null)
 					if b != null and not b.is_under_construction:
 						var br := b.get_world_rect()
-						var inset := MONUMENT_COLLISION_INSET if b.data.category == BuildingData.Category.MONUMENT else BUILDING_COLLISION_INSET
+						var inset := BUILDING_COLLISION_INSET
+						if b.data.id == DataRegistry.BUILDING_FORTIFIED_WALL or b.data.id == DataRegistry.BUILDING_FLOOD_DIKE:
+							inset = WALL_COLLISION_INSET
+						elif b.data.category == BuildingData.Category.MONUMENT:
+							inset = MONUMENT_COLLISION_INSET
 						var clamped := minf(inset, minf(br.size.x, br.size.y) * 0.35)
 						if _circle_hits_rect(world_position, UNIT_RADIUS, br.grow(-clamped)):
 							return true
@@ -666,6 +725,8 @@ func to_dict() -> Dictionary:
 		"total_raids_repelled": total_raids_repelled,
 		"total_goods_stolen": total_goods_stolen,
 		"total_camps_neutralized": total_camps_neutralized,
+		"first_raid_warned": first_raid_warned,
+		"first_raid_grace_remaining": snappedf(first_raid_grace_remaining, 0.1),
 		"next_camp_id": _next_camp_id,
 	}
 
@@ -675,6 +736,8 @@ func from_dict(d: Dictionary, grid: WorldGrid) -> void:
 	total_raids_repelled = int(d.get("total_raids_repelled", 0))
 	total_goods_stolen = int(d.get("total_goods_stolen", 0))
 	total_camps_neutralized = int(d.get("total_camps_neutralized", 0))
+	first_raid_warned = bool(d.get("first_raid_warned", false))
+	first_raid_grace_remaining = maxf(0.0, float(d.get("first_raid_grace_remaining", 0.0)))
 	var max_id := 0
 	for entry in d.get("camps", []):
 		if typeof(entry) != TYPE_DICTIONARY:
@@ -688,7 +751,7 @@ func from_dict(d: Dictionary, grid: WorldGrid) -> void:
 		bandit_camps[cid] = {
 			"id": cid,
 			"cell": cell,
-			"world_pos": grid.cell_to_world_center(cell) if grid != null else Vector2.ZERO,
+			"world_pos": get_camp_world_center(grid, cell),
 			"strength": float(cd.get("strength", 1.0)),
 			"max_strength": float(cd.get("max_strength", 1.0)),
 			"discovered": bool(cd.get("discovered", false)),

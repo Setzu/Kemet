@@ -135,23 +135,38 @@ func ensure_chunk_generated(chunk: Vector2i, grid: WorldGrid) -> bool:
 			if grid.has_building(cell) or grid.has_road(cell):
 				continue
 
-			# 2. Deposits (never inside Mastaba pad!)
+			# 2. Deposits (never inside Mastaba pad; forests never on black fertile Nile silt!)
+			var dist_spawn := cf.distance_to(spawn_f)
+			var in_safe_start := dist_spawn < config.starter_clearing_radius or mastaba_rect.has_point(cell)
+			var in_starter_ring := dist_spawn < (config.starting_reveal_radius + 1.0) or mastaba_rect.has_point(cell)
 			var placed_dep := false
+			var near_vein := false
 			if not mastaba_rect.has_point(cell):
 				for v in local_veins:
+					var vc: Vector2 = v["center"]
+					var vr: float = float(v["radius"]) + 2.5
+					if cf.distance_squared_to(vc) <= vr * vr:
+						near_vein = true
 					var cap := _vein_capacity(v, cf)
 					if cap > 0:
 						var item_id: StringName = v["item_id"]
+						if item_id == &"raw_wood" and _classify_land_terrain(x, y, cf, local_oases, in_starter_ring, false) == WorldGrid.TERRAIN_FERTILE:
+							continue
 						grid.set_deposit(cell, item_id, cap, cap)
 						placed_dep = true
 						break
 			if placed_dep:
 				continue
 
-			# 3. Natural Biome Decor (clustered organically by coherent noise, clear around spawn!)
-			if cf.distance_to(spawn_f) < config.starter_clearing_radius or mastaba_rect.has_point(cell):
+			# 3. Soil differentiation & Natural Terrain Obstacles (Fertile Silt, Sandstone Mesas, Shifting Dunes)
+			var soil := _classify_land_terrain(x, y, cf, local_oases, in_starter_ring, near_vein)
+			if soil != WorldGrid.TERRAIN_SAND:
+				grid.set_terrain(cell, soil)
+
+			# 4. Permanent Ancient Ruins & Light Auto-Clearing Micro-Decor
+			if in_safe_start:
 				continue
-			_maybe_place_decor(cell, x, y, local_oases, grid)
+			_maybe_place_decor(cell, x, y, soil, near_vein or in_starter_ring, grid)
 
 	add_wild_resources(grid, chunk)
 	return true
@@ -161,7 +176,8 @@ func add_wild_resources(grid: WorldGrid, chunk: Vector2i, reserved: Dictionary =
 	var start := chunk * config.chunk_size
 	var pad := Rect2i(mastaba_origin - Vector2i(2, 2), Vector2i(7, 7))
 	for y in range(start.y, start.y + config.chunk_size):
-		var bank := floori(_get_nile_east_bank(y))
+		var east_bank := floori(_get_nile_east_bank(y))
+		var west_bank := ceili(_get_nile_west_bank(y))
 		for x in range(start.x, start.x + config.chunk_size):
 			var cell := Vector2i(x, y)
 			if not grid.is_in_bounds(cell) or reserved.has(cell) or pad.has_point(cell):
@@ -169,17 +185,11 @@ func add_wild_resources(grid: WorldGrid, chunk: Vector2i, reserved: Dictionary =
 			if grid.has_building(cell) or grid.has_road(cell) or grid.has_decor(cell) or grid.get_deposit(cell) != &"":
 				continue
 			if grid.is_water(cell):
-				if x == bank and (y - spawn_cell.y) % 7 == 0 and not _is_water_cell(x + 1, y, _oases):
+				if x == east_bank and (y - spawn_cell.y) % 7 == 0 and not _is_water_cell(x + 1, y, _oases):
+					grid.set_deposit(cell, &"fish", 6, 6)
+				elif x == west_bank and (y - spawn_cell.y + 3) % 7 == 0 and not _is_water_cell(x - 1, y, _oases):
 					grid.set_deposit(cell, &"fish", 6, 6)
 				continue
-			var distance := cell.distance_to(spawn_cell)
-			if distance < config.starter_clearing_radius:
-				continue
-			var roll := posmod(hash(Vector3i(x, y, world_seed)), 1000)
-			var near_start := distance <= config.starting_reveal_radius
-			if x - bank <= 12 or near_start:
-				if roll >= (34 if near_start else 14) and roll < (60 if near_start else 24):
-					grid.set_deposit(cell, &"dates", 8, 8)
 
 
 func get_vein_macro_summary() -> Dictionary:
@@ -260,13 +270,15 @@ func _plan_macro_world(plan_seed: int) -> void:
 	var W := sz.x
 	var H := sz.y
 
-	# 1. Meandering Nile River along western region
+	# 1. Meandering Nile River splitting the map into East Bank (Eras I-II) & West Bank (Eras III-IV)
 	_nile_center_by_y.resize(H)
 	_nile_hw_by_y.resize(H)
+	var min_cx := maxf(24.0, float(W) * 0.40)
+	var max_cx := minf(float(W) - 24.0, float(W) * 0.60)
 	for y in range(H):
 		var n_pos := _noise_nile.get_noise_1d(float(y) * 1.15)
 		var n_w := _noise_nile.get_noise_1d(float(y) * 2.4 + 410.0)
-		var cx := clampf(config.nile_base_x + n_pos * config.nile_meander_amp, 8.0, 28.0)
+		var cx := clampf(config.nile_base_x + n_pos * config.nile_meander_amp, min_cx, max_cx)
 		var hw := lerpf(config.nile_half_width_min, config.nile_half_width_max, clampf(n_w * 0.5 + 0.5, 0.0, 1.0))
 		_nile_center_by_y[y] = cx
 		_nile_hw_by_y[y] = hw
@@ -298,19 +310,26 @@ func _plan_macro_world(plan_seed: int) -> void:
 				break
 		_branches.append({"points": pts, "width": rng.randf_range(1.6, 2.5)})
 
-	# 4. Desert Oases scattered organically across mid-to-far desert
+	# 4. Desert Oases scattered organically across BOTH East and West banks
 	_oases.clear()
-	for _oi in range(config.oasis_count * 6):
+	for _oi in range(config.oasis_count * 8):
 		if _oases.size() >= config.oasis_count:
 			break
-		var ox := rng.randf_range(float(east_bank + 28), float(W - 16))
+		var on_west := (_oases.size() % 2 == 1)
 		var oy := rng.randf_range(14.0, float(H - 14))
+		var ox := 0.0
+		if on_west:
+			var wb := _get_nile_west_bank(int(oy))
+			ox = rng.randf_range(14.0, maxf(18.0, wb - 14.0))
+		else:
+			var eb := _get_nile_east_bank(int(oy))
+			ox = rng.randf_range(minf(float(W - 18), eb + 20.0), float(W - 14))
 		var oc := Vector2(ox, oy)
 		if oc.distance_to(spawn_f) < 28.0:
 			continue
 		var too_close := false
 		for prev in _oases:
-			if oc.distance_to(prev["center"] as Vector2) < 26.0:
+			if oc.distance_to(prev["center"] as Vector2) < 24.0:
 				too_close = true
 				break
 		if too_close:
@@ -341,53 +360,62 @@ func _plan_macro_world(plan_seed: int) -> void:
 	)
 	_add_vein(lime_c, DataRegistry.ITEM_LIMESTONE, rng.randf_range(1.50, 1.80), 0.65, rng.randi())
 
-	# 6. Macro World Resource Veins (Compact footprints + Strong distance richness scaling!)
-	# 6a. Wetlands: Extra Reeds & Clay along Nile banks, secondary branches, and oases
-	for _i in range(config.extra_reed_veins):
+	# 6. Macro World Resource Veins (Compact <= 4x4 footprints so a full 8-extractor + 4-corner ring always fits!)
+	# 6a. Wetlands: Extra Reeds & Clay along BOTH Nile banks, secondary branches, and oases
+	for i in range(config.extra_reed_veins):
 		var ry := rng.randi_range(10, H - 10)
-		var rc := Vector2(_get_nile_east_bank(ry) + rng.randf_range(1.8, 3.4), float(ry))
+		var rc := Vector2(_get_nile_west_bank(ry) - rng.randf_range(2.0, 3.6), float(ry)) if (i % 2 == 1) else Vector2(_get_nile_east_bank(ry) + rng.randf_range(1.8, 3.4), float(ry))
 		if rc.distance_to(spawn_f) > 22.0:
-			_try_add_vein(rc, DataRegistry.ITEM_PAPYRUS_REED, rng.randf_range(1.55, 2.25), spawn_f, rng)
-	for _i in range(config.extra_clay_veins):
+			_try_add_vein(rc, DataRegistry.ITEM_PAPYRUS_REED, rng.randf_range(1.45, 1.90), spawn_f, rng)
+	for i in range(config.extra_clay_veins):
 		var cy := rng.randi_range(10, H - 10)
-		var cc := Vector2(_get_nile_east_bank(cy) + rng.randf_range(4.5, 10.5), float(cy))
+		var cc := Vector2(_get_nile_west_bank(cy) - rng.randf_range(4.5, 10.5), float(cy)) if (i % 2 == 1) else Vector2(_get_nile_east_bank(cy) + rng.randf_range(4.5, 10.5), float(cy))
 		if cc.distance_to(spawn_f) > 22.0:
-			_try_add_vein(cc, DataRegistry.ITEM_CLAY, rng.randf_range(1.65, 2.40), spawn_f, rng)
+			_try_add_vein(cc, DataRegistry.ITEM_CLAY, rng.randf_range(1.50, 1.95), spawn_f, rng)
 	for oa in _oases:
 		var oc: Vector2 = oa["center"]
 		var ang1 := rng.randf_range(0.0, TAU)
-		_try_add_vein(oc + Vector2(cos(ang1), sin(ang1)) * (float(oa["rx"]) + 2.4), DataRegistry.ITEM_PAPYRUS_REED, rng.randf_range(1.50, 2.05), spawn_f, rng)
-		_try_add_vein(oc - Vector2(cos(ang1), sin(ang1)) * (float(oa["rx"]) + 3.2), DataRegistry.ITEM_CLAY, rng.randf_range(1.60, 2.25), spawn_f, rng)
+		_try_add_vein(oc + Vector2(cos(ang1), sin(ang1)) * (float(oa["rx"]) + 2.4), DataRegistry.ITEM_PAPYRUS_REED, rng.randf_range(1.45, 1.85), spawn_f, rng)
+		_try_add_vein(oc - Vector2(cos(ang1), sin(ang1)) * (float(oa["rx"]) + 3.2), DataRegistry.ITEM_CLAY, rng.randf_range(1.50, 1.90), spawn_f, rng)
 
-	# 6b. Limestone in rocky regions across the whole desert
-	_scatter_biome_veins(DataRegistry.ITEM_LIMESTONE, config.limestone_veins, 22.0, float(W), 0.05, 1.70, 2.55, spawn_f, rng)
-	# 6c. Copper requiring first exploration wave
-	_scatter_biome_veins(DataRegistry.ITEM_COPPER_ORE, config.copper_veins, config.copper_min_dist, float(W), -0.15, 1.65, 2.50, spawn_f, rng)
-	# 6d. Tin rarer and deeper
-	_scatter_biome_veins(DataRegistry.ITEM_TIN_ORE, config.tin_veins, config.tin_min_dist, float(W), -0.10, 1.60, 2.40, spawn_f, rng)
-	# 6e. Gold rare & distant — compact but ultra-rich veins rewarding expansion!
-	_scatter_biome_veins(DataRegistry.ITEM_GOLD_ORE, config.gold_veins, config.gold_min_dist, float(W), -0.05, 1.55, 2.30, spawn_f, rng)
+	# 6b. Limestone across both banks (East for Eras I-II + West for Era III-IV outposts)
+	_scatter_biome_veins(DataRegistry.ITEM_LIMESTONE, maxi(3, config.limestone_veins / 2), 20.0, float(W), 0.05, 1.55, 1.95, spawn_f, rng, 0)
+	_scatter_biome_veins(DataRegistry.ITEM_LIMESTONE, maxi(2, config.limestone_veins - config.limestone_veins / 2), 20.0, float(W), 0.05, 1.55, 1.95, spawn_f, rng, 1)
+	# 6c. Copper strictly on East Bank (Era II homeland!)
+	_scatter_biome_veins(DataRegistry.ITEM_COPPER_ORE, config.copper_veins, config.copper_min_dist, float(W), -0.15, 1.55, 1.95, spawn_f, rng, 0)
+	# 6d. Tin strictly on West Bank (Era III — requires crossing the Nile by boat!)
+	_scatter_biome_veins(DataRegistry.ITEM_TIN_ORE, config.tin_veins, config.tin_min_dist, float(W), -0.10, 1.50, 1.95, spawn_f, rng, 1)
+	# 6e. Gold strictly on West Bank (Era IV — deep western frontier across the Nile!)
+	_scatter_biome_veins(DataRegistry.ITEM_GOLD_ORE, config.gold_veins, config.gold_min_dist, float(W), -0.05, 1.50, 1.90, spawn_f, rng, 1)
 
-	# Plan wood last so existing seeds keep their terrain and mineral deposits.
+	# Plan wood on both banks so West Bank outposts can also harvest timber.
 	var sign_y := -1.0 if lime_c.y > spawn_f.y else 1.0
-	_add_vein(spawn_f + Vector2(4.0, sign_y * 10.0), &"raw_wood", 1.85, 0.85, rng.randi())
+	_add_vein(spawn_f + Vector2(4.0, sign_y * 10.0), &"raw_wood", 1.75, 0.85, rng.randi())
 	for y in range(8, H - 6, 13):
-		var bank := Vector2(_get_nile_east_bank(y) + rng.randf_range(3.0, 7.0), y)
-		if bank.distance_to(spawn_f) > 16.0:
-			_add_vein(bank, &"raw_wood", rng.randf_range(1.50, 2.10), 1.05, rng.randi())
+		var east_b := Vector2(_get_nile_east_bank(y) + rng.randf_range(6.5, 10.5), y)
+		if east_b.distance_to(spawn_f) > 16.0:
+			_add_vein(east_b, &"raw_wood", rng.randf_range(1.45, 1.90), 1.05, rng.randi())
+		var west_b := Vector2(_get_nile_west_bank(y) - rng.randf_range(6.5, 10.5), y)
+		if west_b.x > 8.0:
+			_add_vein(west_b, &"raw_wood", rng.randf_range(1.45, 1.90), 1.05, rng.randi())
 	for oasis in _oases:
 		var center: Vector2 = oasis["center"]
 		for side in [-1, 1]:
-			var edge := center + Vector2(0, side * (float(oasis["ry"]) + 1.4))
-			_add_vein(edge, &"raw_wood", 1.95, 1.25, rng.randi())
+			var edge := center + Vector2(0, side * (float(oasis["ry"]) + 3.2))
+			_add_vein(edge, &"raw_wood", 1.80, 1.25, rng.randi())
 
 
 func _vein_capacity(v: Dictionary, cf: Vector2) -> int:
+	if v.has("bounds"):
+		var cell := Vector2i(int(floorf(cf.x)), int(floorf(cf.y)))
+		var bounds: Rect2i = v["bounds"]
+		if not bounds.has_point(cell):
+			return 0
 	var radius := float(v["radius"])
 	var d := cf.distance_to(v["center"])
-	if d > radius * 1.42:
+	if d > radius * 1.32:
 		return 0
-	var warp := _noise_vein_warp.get_noise_2d(floorf(cf.x) + float(v["seed"]) * 0.13, floorf(cf.y)) * (radius * 0.42)
+	var warp := _noise_vein_warp.get_noise_2d(floorf(cf.x) + float(v["seed"]) * 0.13, floorf(cf.y)) * (radius * 0.30)
 	if d + warp > radius:
 		return 0
 	var bonus := clampf(1.25 - d / maxf(radius, 1.0) * 0.45, 0.75, 1.30)
@@ -410,18 +438,26 @@ func restore_legacy_groves(grid: WorldGrid, reserved: Dictionary) -> void:
 				if grid.has_decor(cell) or grid.get_deposit(cell) != &"":
 					continue
 				var cap := _vein_capacity(vein, Vector2(cell) + Vector2.ONE * 0.5)
-				if cap > 0:
+				if cap > 0 and grid.get_terrain(cell) != WorldGrid.TERRAIN_FERTILE:
 					grid.set_deposit(cell, &"raw_wood", cap, cap)
 
 
-func _scatter_biome_veins(item_id: StringName, target_count: int, min_dist: float, max_dist: float, min_rock: float, r_min: float, r_max: float, spawn_f: Vector2, rng: RandomNumberGenerator) -> void:
+func _scatter_biome_veins(item_id: StringName, target_count: int, min_dist: float, max_dist: float, min_rock: float, r_min: float, r_max: float, spawn_f: Vector2, rng: RandomNumberGenerator, bank_filter: int = -1) -> void:
 	var sz := config.get_map_size()
 	var placed := 0
 	var attempts := 0
-	while placed < target_count and attempts < target_count * 35:
+	while placed < target_count and attempts < target_count * 60:
 		attempts += 1
-		var cx := rng.randf_range(24.0, float(sz.x - 10))
 		var cy := rng.randf_range(10.0, float(sz.y - 10))
+		var cx := 0.0
+		if bank_filter == 0:
+			var eb := _get_nile_east_bank(int(cy))
+			cx = rng.randf_range(minf(float(sz.x - 12), eb + 6.0), float(sz.x - 10))
+		elif bank_filter == 1:
+			var wb := _get_nile_west_bank(int(cy))
+			cx = rng.randf_range(10.0, maxf(12.0, wb - 6.0))
+		else:
+			cx = rng.randf_range(10.0, float(sz.x - 10))
 		var c := Vector2(cx, cy)
 		var d := c.distance_to(spawn_f)
 		if d < min_dist or d > max_dist:
@@ -429,7 +465,7 @@ func _scatter_biome_veins(item_id: StringName, target_count: int, min_dist: floa
 		if _is_water_cell(int(cx), int(cy), _oases):
 			continue
 		# Prefer rocky regions for limestone/ores (relax on late attempts so we never fail)
-		if attempts < target_count * 22:
+		if attempts < target_count * 30:
 			var rock_val := _noise_rock.get_noise_2d(cx, cy)
 			if rock_val < min_rock:
 				continue
@@ -440,7 +476,7 @@ func _scatter_biome_veins(item_id: StringName, target_count: int, min_dist: floa
 func _try_add_vein(center: Vector2, item_id: StringName, radius: float, spawn_f: Vector2, rng: RandomNumberGenerator) -> bool:
 	for existing in _veins:
 		var ec: Vector2 = existing["center"]
-		var min_sep := float(existing["radius"]) + radius + 5.5
+		var min_sep := maxf(float(existing["radius"]) + radius + 6.5, 9.5)
 		if center.distance_to(ec) < min_sep:
 			return false
 	var dist := center.distance_to(spawn_f)
@@ -450,10 +486,16 @@ func _try_add_vein(center: Vector2, item_id: StringName, radius: float, spawn_f:
 
 
 func _add_vein(center: Vector2, item_id: StringName, radius: float, richness: float, v_seed: int) -> void:
+	# Strictly guarantee every deposit cluster fits inside a 4x4 tile box (so a symmetric 2x2 ring always fits).
+	var bx := int(floorf(center.x)) - 2
+	var by := int(floorf(center.y)) - 2
+	var bounds := Rect2i(bx, by, 4, 4)
+	var aligned_center := Vector2(float(bx) + 2.0, float(by) + 2.0)
 	_veins.append({
-		"center": center,
+		"center": aligned_center,
+		"bounds": bounds,
 		"item_id": item_id,
-		"radius": radius,
+		"radius": clampf(radius, 1.35, 1.95),
 		"richness": richness,
 		"seed": v_seed,
 	})
@@ -493,15 +535,52 @@ func _init_noises(plan_seed: int) -> void:
 
 func _get_nile_east_bank(y: int) -> float:
 	if _nile_center_by_y.is_empty():
-		return config.nile_base_x + 4.0
+		return config.nile_base_x + 3.0
 	var cy := clampi(y, 0, _nile_center_by_y.size() - 1)
 	return _nile_center_by_y[cy] + _nile_hw_by_y[cy]
 
 
+func _get_nile_west_bank(y: int) -> float:
+	if _nile_center_by_y.is_empty():
+		return config.nile_base_x - 3.0
+	var cy := clampi(y, 0, _nile_center_by_y.size() - 1)
+	return _nile_center_by_y[cy] - _nile_hw_by_y[cy]
+
+
+func get_nile_center_x(y: int) -> float:
+	if _nile_center_by_y.is_empty():
+		return config.nile_base_x
+	var cy := clampi(y, 0, _nile_center_by_y.size() - 1)
+	return _nile_center_by_y[cy]
+
+
+## Returns 0 for East Bank (starting homeland, Eras I-II) and 1 for West Bank (across the Nile, Eras III-IV).
+func get_bank_for_cell(cell: Vector2i) -> int:
+	return 0 if float(cell.x) >= get_nile_center_x(cell.y) else 1
+
+
+func find_opposite_bank_landing_cell(grid: WorldGrid, from_cell: Vector2i) -> Vector2i:
+	if grid == null:
+		return from_cell
+	var from_bank := get_bank_for_cell(from_cell)
+	var target_x := int(floor(_get_nile_west_bank(from_cell.y))) - 1 if from_bank == 0 else int(ceil(_get_nile_east_bank(from_cell.y))) + 1
+	var step_x := -1 if from_bank == 0 else 1
+	for dy: int in [0, -1, 1, -2, 2, -3, 3, -4, 4]:
+		var y: int = from_cell.y + dy
+		for off in range(0, 8):
+			var c := Vector2i(target_x + step_x * off, y)
+			if not grid.is_in_bounds(c):
+				continue
+			if not grid.is_water(c) and not grid.is_rock(c) and not grid.has_building(c) and not grid.is_blocking_decor(c) and grid.get_deposit(c) == &"":
+				return c
+	return Vector2i(target_x, from_cell.y)
+
+
 func _is_water_cell(x: int, y: int, local_oases: Array[Dictionary]) -> bool:
 	if y >= 0 and y < _nile_center_by_y.size():
-		var east_b := _nile_center_by_y[y] + _nile_hw_by_y[y]
-		if float(x) <= east_b:
+		var cx := _nile_center_by_y[y]
+		var hw := _nile_hw_by_y[y]
+		if absf(float(x) - cx) <= hw:
 			return true
 
 	var cf := Vector2(float(x) + 0.5, float(y) + 0.5)
@@ -525,6 +604,92 @@ func _is_water_cell(x: int, y: int, local_oases: Array[Dictionary]) -> bool:
 	return false
 
 
-func _maybe_place_decor(_cell: Vector2i, _x: int, _y: int, _local_oases: Array[Dictionary], _grid: WorldGrid) -> void:
-	# Clearing mechanic & clearable decor elements removed: desert terrain stays cleanly buildable.
-	return
+func _min_oasis_norm_dist(cf: Vector2, local_oases: Array[Dictionary]) -> float:
+	var best := 999.0
+	for oa in local_oases:
+		var oc: Vector2 = oa["center"]
+		var rx: float = maxf(1.0, float(oa["rx"]))
+		var ry: float = maxf(1.0, float(oa["ry"]))
+		var dx := (cf.x - oc.x) / rx
+		var dy := (cf.y - oc.y) / ry
+		var d := sqrt(dx * dx + dy * dy)
+		if d < best:
+			best = d
+	return best
+
+
+func _is_near_branch(cf: Vector2, extra_margin: float) -> bool:
+	for br in _branches:
+		var pts: PackedVector2Array = br["points"]
+		var r := float(br["width"]) + extra_margin
+		var r2 := r * r
+		for p in pts:
+			if cf.distance_squared_to(p) <= r2:
+				return true
+	return false
+
+
+func _classify_land_terrain(x: int, y: int, cf: Vector2, local_oases: Array[Dictionary], in_safe_start: bool, near_vein: bool) -> StringName:
+	var dist_nile := minf(absf(float(x) - _get_nile_east_bank(y)), absf(float(x) - _get_nile_west_bank(y)))
+	var moist_n := _noise_moisture.get_noise_2d(float(x), float(y))
+	var oasis_d := _min_oasis_norm_dist(cf, local_oases)
+
+	# 1. Fertile black Nile silt ("Kemet") along riverbanks, branches, and oasis rims (never under Mastaba pad).
+	var mastaba_rect := Rect2i(mastaba_origin - Vector2i(2, 2), Vector2i(7, 7))
+	if not mastaba_rect.has_point(Vector2i(x, y)):
+		if in_safe_start:
+			if dist_nile <= 1.1:
+				return WorldGrid.TERRAIN_FERTILE
+		else:
+			var nile_fertile_w := 3.0 + moist_n * 1.2
+			if dist_nile <= nile_fertile_w or oasis_d <= 1.45 or _is_near_branch(cf, 2.2):
+				return WorldGrid.TERRAIN_FERTILE
+
+	if in_safe_start or near_vein:
+		return WorldGrid.TERRAIN_SAND
+
+	# 2. Impassable Sandstone Mesas / Cliff Outcrops in dry inland highlands.
+	if dist_nile > 13.0 and oasis_d > 2.05 and not _is_near_branch(cf, 5.0):
+		var rock_n := _noise_rock.get_noise_2d(float(x), float(y))
+		if rock_n > 0.45:
+			return WorldGrid.TERRAIN_ROCK
+
+	# 3. Shifting Sahara Sand Dunes (Erg) in deep desert — roads allowed, buildings blocked.
+	if dist_nile > 15.0 and oasis_d > 1.95 and not _is_near_branch(cf, 4.5):
+		if moist_n < -0.33:
+			return WorldGrid.TERRAIN_DUNE
+
+	return WorldGrid.TERRAIN_SAND
+
+
+func _cell_hash(x: int, y: int) -> int:
+	var h := int(x * 73856093) ^ int(y * 19349663) ^ int(world_seed * 83492791)
+	h = ((h >> 16) ^ h) * 0x45d9f3b
+	h = ((h >> 16) ^ h) * 0x45d9f3b
+	return absi((h >> 16) ^ h)
+
+
+func _maybe_place_decor(cell: Vector2i, x: int, y: int, soil: StringName, near_vein: bool, grid: WorldGrid) -> void:
+	if soil == WorldGrid.TERRAIN_ROCK or soil == WorldGrid.TERRAIN_DUNE:
+		return
+	var h := _cell_hash(x, y)
+	var dec_n := _noise_decor.get_noise_2d(float(x), float(y))
+	var variant := h % 4
+	var ox := (float((h >> 4) % 100) / 50.0 - 1.0) * 8.0
+	var oy := (float((h >> 11) % 100) / 50.0 - 1.0) * 8.0
+	var sc := 0.86 + (float((h >> 18) % 100) / 100.0) * 0.28
+
+	# Permanent blocking Ancient Ruins landmarks (sparse, never near deposits)
+	if soil == WorldGrid.TERRAIN_SAND and not near_vein and dec_n > 0.42 and (h % 53) == 0:
+		grid.set_decor(cell, &"ruins", variant, 0.95 + (float((h >> 18) % 30) / 100.0), Vector2(ox * 0.4, oy * 0.4))
+		return
+
+	# Light auto-clearing micro-decor for visual richness (automatically vanishes on build/road!)
+	if soil == WorldGrid.TERRAIN_FERTILE:
+		if dec_n > 0.08 and (h % 9) == 0:
+			var kind := &"micro_grass" if (h % 3) != 0 else &"micro_bush"
+			grid.set_decor(cell, kind, variant, sc, Vector2(ox, oy))
+	elif soil == WorldGrid.TERRAIN_SAND:
+		if dec_n > 0.16 and (h % 14) == 0:
+			var kind := &"micro_scrub" if (h % 2) == 0 else &"micro_pebbles"
+			grid.set_decor(cell, kind, variant, sc, Vector2(ox, oy))

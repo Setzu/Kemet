@@ -13,6 +13,7 @@ enum IssueCode {
 	WORKER_SHORTAGE,
 	EXCESSIVE_DISTANCE,
 	UNBALANCED_PRODUCTION,
+	CITIZEN_NEEDS_UNMET,
 }
 
 const EXCESSIVE_DIRT_ROUTE_TILES: int = 28
@@ -23,17 +24,68 @@ static func analyze(sim: SimulationEngine, max_issues: int = 32) -> Array[Dictio
 	if sim == null:
 		return issues
 
-	# 1. Global workforce shortage check
+	# 1. Global workforce shortage check (Anno-style assigned deficit + waiting construction sites)
 	var pop := sim.get_population_snapshot()
-	if int(pop["demand"]) > int(pop["total"]):
+	var shortage := int(pop.get("shortage", 0))
+	if shortage > 0:
+		var eff_pct := int(round(float(pop.get("workforce_efficiency", 1.0)) * 100.0))
 		issues.append({
 			"code": IssueCode.WORKER_SHORTAGE,
 			"severity": 3,
 			"building_id": -1,
 			"world_pos": sim.get_starting_spawn_world_pos(),
+			"title_fr": "Pénurie de main-d'œuvre (-%d ouvriers — ateliers à %d %%)" % [shortage, eff_pct],
+			"detail_fr": "Construisez des Huttes d'ouvriers ou des Maisons d'artisans reliées à la route.",
+		})
+	elif int(pop["demand"]) > int(pop["total"]):
+		issues.append({
+			"code": IssueCode.WORKER_SHORTAGE,
+			"severity": 2,
+			"building_id": -1,
+			"world_pos": sim.get_starting_spawn_world_pos(),
 			"title_fr": "Manque d'ouvriers (%d / %d demandés)" % [int(pop["total"]), int(pop["demand"])],
 			"detail_fr": "Construisez des Huttes d'ouvriers ou des Maisons d'artisans reliées à la route.",
 		})
+
+	if int(pop.get("available", 1)) == 0:
+		var waiting_sites := 0
+		var first_site_id := -1
+		var first_site_pos := sim.get_starting_spawn_world_pos()
+		for b_id in sim.buildings:
+			var cb: BuildingInstance = sim.buildings[b_id]
+			if sim.is_construction_site_awaiting_worker(cb):
+				waiting_sites += 1
+				if first_site_id == -1:
+					first_site_id = cb.id
+					first_site_pos = cb.get_world_center()
+		if waiting_sites > 0:
+			issues.append({
+				"code": IssueCode.WORKER_SHORTAGE,
+				"severity": 2,
+				"building_id": first_site_id,
+				"world_pos": first_site_pos,
+				"title_fr": "%d chantier(s) en attente d'ouvrier disponible" % waiting_sites,
+				"detail_fr": "Tous vos porteurs et bâtisseurs sont occupés : ajoutez des habitations ou mettez un atelier en pause.",
+			})
+		var full_count := 0
+		var first_full_id := -1
+		var first_full_pos := sim.get_starting_spawn_world_pos()
+		for b_id in sim.buildings:
+			var fb: BuildingInstance = sim.buildings[b_id]
+			if not fb.is_under_construction and not fb.is_paused and fb.status_flag == BuildingInstance.StatusFlag.OUTPUT_FULL:
+				full_count += 1
+				if first_full_id == -1:
+					first_full_id = fb.id
+					first_full_pos = fb.get_world_center()
+		if full_count >= 2:
+			issues.append({
+				"code": IssueCode.INSUFFICIENT_TRANSPORT,
+				"severity": 2,
+				"building_id": first_full_id,
+				"world_pos": first_full_pos,
+				"title_fr": "Porteurs saturés (%d/%d occupés) — %d ateliers pleins" % [int(pop["active"]), int(pop["hauler_cap"]), full_count],
+				"detail_fr": "Vos porteurs ne suffisent plus à vider les ateliers vers l'Entrepôt : bâtissez des habitations ou activez les traîneaux.",
+			})
 
 	# 1b. Active research without a connected Maison de Vie
 	if sim.active_research_id != &"" and not sim.has_research_building():
@@ -45,6 +97,27 @@ static func analyze(sim: SimulationEngine, max_issues: int = 32) -> Array[Dictio
 			"title_fr": "Recherche active sans Maison de Vie",
 			"detail_fr": "Construisez une Maison de Vie reliée à la route pour y acheminer les matériaux de recherche.",
 		})
+
+	# 1c. Critically unmet essential citizen needs
+	if sim.citizen_needs != null:
+		for ess in sim.citizen_needs.get_active_unmet_essential_summary():
+			var focus_id := -1
+			var focus_pos := sim.get_starting_spawn_world_pos()
+			var target_bid: StringName = ess["building_id"]
+			for b_id in sim.buildings:
+				var hb: BuildingInstance = sim.buildings[b_id]
+				if not hb.is_under_construction and not hb.is_paused and hb.road_connected and hb.data.id == target_bid:
+					focus_id = hb.id
+					focus_pos = hb.get_world_center()
+					break
+			issues.append({
+				"code": IssueCode.CITIZEN_NEEDS_UNMET,
+				"severity": 2,
+				"building_id": focus_id,
+				"world_pos": focus_pos,
+				"title_fr": str(ess["title_fr"]),
+				"detail_fr": str(ess["detail_fr"]),
+			})
 
 	# 2. Per-building & construction-site diagnostics
 	var storage_mult := sim.get_workshop_storage_multiplier()
@@ -128,7 +201,7 @@ static func analyze(sim: SimulationEngine, max_issues: int = 32) -> Array[Dictio
 				"building_id": b.id,
 				"world_pos": b.get_world_center(),
 				"title_fr": "%s bloqué (sortie saturée)" % b.data.display_name,
-				"detail_fr": "Activez les charrettes, améliorez les routes ou ajoutez un entrepôt proche.",
+				"detail_fr": "Activez les traîneaux en bois, améliorez les routes ou ajoutez un entrepôt proche.",
 			})
 
 		# Warehouse saturation check (>= 95% full on any stored item)
@@ -136,7 +209,7 @@ static func analyze(sim: SimulationEngine, max_issues: int = 32) -> Array[Dictio
 			for key in b.input_storage:
 				var iid := StringName(key)
 				var qty := int(b.input_storage[key])
-				var cap := b.logistics.get_warehouse_max_for_item(iid, b.data.max_input_storage)
+				var cap := b.logistics.get_warehouse_max_for_item(iid, b.get_effective_storage_capacity())
 				if cap > 0 and float(qty) >= float(cap) * 0.95:
 					issues.append({
 						"code": IssueCode.STORAGE_SATURATED,
@@ -167,7 +240,7 @@ static func analyze(sim: SimulationEngine, max_issues: int = 32) -> Array[Dictio
 				"building_id": home_b.id,
 				"world_pos": home_b.get_world_center(),
 				"title_fr": "Trajet excessif depuis %s (%d tuiles)" % [home_b.data.display_name, w.road_cells.size()],
-				"detail_fr": "Pavez la route, utilisez des charrettes ou placez un entrepôt relais.",
+				"detail_fr": "Pavez la route, utilisez des traîneaux en bois ou placez un entrepôt relais.",
 			})
 
 	# 4. Unbalanced production check (consumption > production)

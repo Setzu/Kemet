@@ -45,9 +45,7 @@ const ROW_GAP_Y: float = 34.0
 const COL_GAP_X: float = 24.0
 const BOTTOM_PADDING: float = 36.0
 
-const MIN_ZOOM: float = 0.55
-const MAX_ZOOM: float = 1.35
-const ZOOM_STEP: float = 0.10
+const ICON_WARNING := preload("res://assets/icons/ui/alert_warning.png")
 
 var _simulation: SimulationEngine = null
 var _registry: DataRegistry = null
@@ -57,14 +55,22 @@ var _progress_summary_lbl: Label
 var _no_house_banner: PanelContainer
 var _queue_bar_panel: PanelContainer
 var _queue_metrics_lbl: Label
+var _queue_labs_lbl: Label
+var _queue_rate_lbl: Label
+var _queue_rate_bar: ProgressBar
+var _queue_alert_pill: PanelContainer
+var _queue_alert_lbl: Label
+var _queue_count_lbl: Label
 var _queue_pause_btn: Button
+var _queue_scroll: ScrollContainer
+var _queue_scroll_left_btn: Button
+var _queue_scroll_right_btn: Button
 var _queue_items_hbox: HBoxContainer
 var _era_jump_buttons: Dictionary = {} # int -> Button
-var _zoom_label: Button
 var _recenter_btn: Button
 var _toggle_detail_btn: Button
 var _scroll: ScrollContainer
-var _zoom_holder: Control # Scaled outer wrapper so ScrollContainer tracks zoomed bounds cleanly
+var _zoom_holder: Control # Outer wrapper so ScrollContainer centers the canvas horizontally
 var _canvas: Control
 var _lines_layer: _TechTreeLinesLayer
 var _cards: Dictionary = {} # StringName -> TechTreeCard
@@ -93,7 +99,6 @@ var _card_rects: Dictionary = {} # StringName -> Rect2 (unscaled canvas coordina
 var _era_banner_rects: Dictionary = {} # int -> Rect2
 var _edges: Array[Dictionary] = [] # { from, to, points: PackedVector2Array }
 var _canvas_size: Vector2 = Vector2(960.0, 1200.0)
-var _zoom: float = 1.0
 
 var _selected_tech_id: StringName = &""
 var _hovered_tech_id: StringName = &""
@@ -152,12 +157,7 @@ func _on_panel_resized() -> void:
 	if desired_cols != _layout_cols:
 		_rebuild_layout()
 		refresh()
-		if _canvas_size.x * _zoom > _get_tree_viewport_width():
-			fit_to_width()
-		else:
-			_apply_zoom(_zoom)
-	else:
-		_apply_zoom(_zoom)
+	_update_canvas_bounds()
 
 
 func _compute_target_columns() -> int:
@@ -181,7 +181,7 @@ func _get_tree_viewport_width() -> float:
 func _apply_open_view() -> void:
 	if _scroll == null:
 		return
-	fit_to_width()
+	_update_canvas_bounds()
 	if _saved_scroll_y >= 0:
 		_scroll.scroll_vertical = _saved_scroll_y
 	else:
@@ -199,9 +199,13 @@ func _pick_current_era() -> int:
 			return t.era
 	for era in [1, 2, 3, 4]:
 		for tid in _registry.get_tech_ids_for_era(era):
-			if not _simulation.is_tech_unlocked(tid):
+			if not _skip_peaceful_suggestion(tid) and not _simulation.is_tech_unlocked(tid):
 				return era
 	return 4
+
+
+func _skip_peaceful_suggestion(tid: StringName) -> bool:
+	return tid == &"village_guard" and _simulation.prosperity.peaceful_mode
 
 
 func _pick_focus_tech_id() -> StringName:
@@ -210,41 +214,21 @@ func _pick_focus_tech_id() -> StringName:
 	if _simulation.active_research_id != &"" and _cards.has(_simulation.active_research_id):
 		return _simulation.active_research_id
 	for tid in _registry.get_all_tech_ids():
-		if not _simulation.is_tech_unlocked(tid) and _simulation.are_tech_prerequisites_met(tid):
+		if not _skip_peaceful_suggestion(tid) and not _simulation.is_tech_unlocked(tid) and _simulation.are_tech_prerequisites_met(tid):
 			return tid
 	var all_ids := _registry.get_all_tech_ids()
 	return all_ids[0] if not all_ids.is_empty() else &""
 
 
-func set_zoom(new_zoom: float) -> void:
-	_apply_zoom(clampf(new_zoom, MIN_ZOOM, MAX_ZOOM))
-
-
-func reset_zoom() -> void:
-	set_zoom(1.0)
-
-
-func fit_to_width() -> void:
-	var avail_w := maxf(320.0, _get_tree_viewport_width() - 18.0)
-	if _canvas_size.x <= 1.0:
-		return
-	var fitted := clampf(avail_w / _canvas_size.x, MIN_ZOOM, 1.05)
-	_apply_zoom(fitted)
-
-
-func _apply_zoom(z: float) -> void:
-	_zoom = clampf(z, MIN_ZOOM, MAX_ZOOM)
+func _update_canvas_bounds() -> void:
 	if _canvas != null:
-		_canvas.scale = Vector2(_zoom, _zoom)
+		_canvas.scale = Vector2.ONE
 	if _zoom_holder != null:
-		var scaled_sz := _canvas_size * _zoom
-		var min_w := maxf(scaled_sz.x, _get_tree_viewport_width() - 16.0)
-		_zoom_holder.custom_minimum_size = Vector2(min_w, scaled_sz.y)
-		# Center canvas horizontally inside scroll viewport when narrower than viewport!
+		var min_w := maxf(_canvas_size.x, _get_tree_viewport_width() - 16.0)
+		_zoom_holder.custom_minimum_size = Vector2(min_w, _canvas_size.y)
+		# Center canvas horizontally inside scroll viewport when narrower than viewport.
 		if _canvas != null:
-			_canvas.position.x = maxf(0.0, (min_w - scaled_sz.x) * 0.5)
-	if _zoom_label != null:
-		_zoom_label.text = "%d%%" % int(round(_zoom * 100.0))
+			_canvas.position.x = maxf(0.0, (min_w - _canvas_size.x) * 0.5)
 
 
 func set_detail_collapsed(collapsed: bool) -> void:
@@ -259,7 +243,7 @@ func set_detail_collapsed(collapsed: bool) -> void:
 func scroll_to_era(era: int, animate: bool = true) -> void:
 	if not _era_banner_rects.has(era) or _scroll == null:
 		return
-	var target_y := int(maxf(0.0, (_era_banner_rects[era] as Rect2).position.y * _zoom - 10.0))
+	var target_y := int(maxf(0.0, (_era_banner_rects[era] as Rect2).position.y - 10.0))
 	_scroll_to_y(target_y, animate)
 
 
@@ -268,14 +252,14 @@ func scroll_to_tech(tid: StringName, animate: bool = true) -> void:
 		return
 	var r: Rect2 = _card_rects[tid]
 	var view_h := maxf(240.0, _scroll.size.y)
-	var target_y := int(maxf(0.0, r.get_center().y * _zoom - view_h * 0.40))
+	var target_y := int(maxf(0.0, r.get_center().y - view_h * 0.40))
 	_scroll_to_y(target_y, animate)
 
 
 func _scroll_to_y(target_y: int, animate: bool) -> void:
 	if _scroll == null:
 		return
-	var max_y := maxi(0, int(_canvas_size.y * _zoom - _scroll.size.y))
+	var max_y := maxi(0, int(_canvas_size.y - _scroll.size.y))
 	var clamped := clampi(target_y, 0, max_y)
 	if _scroll_tween != null and _scroll_tween.is_valid():
 		_scroll_tween.kill()
@@ -291,7 +275,7 @@ func get_layout_metrics() -> Dictionary:
 	return {
 		"columns": _layout_cols,
 		"canvas_size": _canvas_size,
-		"zoom": _zoom,
+		"zoom": 1.0,
 		"card_count": _cards.size(),
 		"edge_count": _edges.size(),
 		"card_rects": _card_rects,
@@ -352,51 +336,6 @@ func _build_shell() -> void:
 		jump_box.add_child(btn)
 		_era_jump_buttons[era_idx] = btn
 
-	# Zoom controls: - | 100% | + | Ajuster
-	var zoom_box := HBoxContainer.new()
-	zoom_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	zoom_box.add_theme_constant_override("separation", 3)
-	hdr.add_child(zoom_box)
-
-	var z_out := Button.new()
-	z_out.text = "−"
-	z_out.tooltip_text = "Zoom arrière (Ctrl + Molette)"
-	z_out.focus_mode = Control.FOCUS_NONE
-	z_out.custom_minimum_size = Vector2(26, 26)
-	z_out.pressed.connect(func() -> void:
-		set_zoom(_zoom - ZOOM_STEP)
-	)
-	zoom_box.add_child(z_out)
-
-	var z_reset := Button.new()
-	z_reset.text = "100%"
-	z_reset.tooltip_text = "Réinitialiser le zoom à 100 %"
-	z_reset.focus_mode = Control.FOCUS_NONE
-	z_reset.custom_minimum_size = Vector2(48, 26)
-	z_reset.add_theme_font_size_override("font_size", 10)
-	z_reset.pressed.connect(reset_zoom)
-	zoom_box.add_child(z_reset)
-	_zoom_label = z_reset
-
-	var z_in := Button.new()
-	z_in.text = "+"
-	z_in.tooltip_text = "Zoom avant (Ctrl + Molette)"
-	z_in.focus_mode = Control.FOCUS_NONE
-	z_in.custom_minimum_size = Vector2(26, 26)
-	z_in.pressed.connect(func() -> void:
-		set_zoom(_zoom + ZOOM_STEP)
-	)
-	zoom_box.add_child(z_in)
-
-	var z_fit := Button.new()
-	z_fit.text = "⇔ Ajuster"
-	z_fit.tooltip_text = "Ajuster l'arbre à la largeur disponible"
-	z_fit.focus_mode = Control.FOCUS_NONE
-	z_fit.custom_minimum_size = Vector2(72, 26)
-	z_fit.add_theme_font_size_override("font_size", 10)
-	z_fit.pressed.connect(fit_to_width)
-	zoom_box.add_child(z_fit)
-
 	_recenter_btn = Button.new()
 	_recenter_btn.text = "⌖"
 	_recenter_btn.focus_mode = Control.FOCUS_NONE
@@ -439,52 +378,184 @@ func _build_shell() -> void:
 	# Explicit alert banner when player has not yet built an operational Maison de Vie
 	_no_house_banner = PanelContainer.new()
 	_no_house_banner.visible = false
-	_no_house_banner.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.24, 0.16, 0.05, 0.95), KemetTheme.GOLD_BRIGHT, 8, 1, 10, 5, 0))
+	_no_house_banner.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.24, 0.15, 0.05, 0.96), KemetTheme.GOLD_BRIGHT, 8, 1, 12, 6, 0))
+	var nh_row := HBoxContainer.new()
+	nh_row.add_theme_constant_override("separation", 8)
+	_no_house_banner.add_child(nh_row)
+	var nh_ic := TextureRect.new()
+	nh_ic.texture = ICON_WARNING
+	nh_ic.custom_minimum_size = Vector2(18, 18)
+	nh_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	nh_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	nh_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	nh_row.add_child(nh_ic)
 	var nh_lbl := Label.new()
-	nh_lbl.text = "⚠ Aucune Maison de Vie opérationnelle — construisez-en une depuis l'onglet « Savoirs » du catalogue pour acheminer et valider vos recherches."
+	nh_lbl.text = "Aucune Maison de Vie opérationnelle — construisez-en une depuis l'onglet « Savoirs » du catalogue pour acheminer et valider vos recherches."
+	nh_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nh_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	nh_lbl.add_theme_font_size_override("font_size", 11)
 	nh_lbl.add_theme_color_override("font_color", Color(1.0, 0.93, 0.72))
-	_no_house_banner.add_child(nh_lbl)
+	nh_row.add_child(nh_lbl)
 	root_v.add_child(_no_house_banner)
 
-	# Research Queue & Science Cadence Bar (Phase 1)
+	# Research Queue & Science Cadence Command Dock (2-tier Lapis & Gold layout)
 	_queue_bar_panel = PanelContainer.new()
-	_queue_bar_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.045, 0.115, 0.185, 0.96), KemetTheme.GOLD_DIM, 8, 1, 10, 5, 0))
+	_queue_bar_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.036, 0.095, 0.162, 0.98), KemetTheme.GOLD_DIM, 10, 1, 10, 7, 0))
 	root_v.add_child(_queue_bar_panel)
-	var q_hbox := HBoxContainer.new()
-	q_hbox.add_theme_constant_override("separation", 8)
-	_queue_bar_panel.add_child(q_hbox)
+	var q_vbox := VBoxContainer.new()
+	q_vbox.add_theme_constant_override("separation", 6)
+	_queue_bar_panel.add_child(q_vbox)
+
+	# Tier 1: Controls, Science Telemetry KPIs & Bottleneck Alert
+	var q_top := HBoxContainer.new()
+	q_top.add_theme_constant_override("separation", 8)
+	q_vbox.add_child(q_top)
 
 	_queue_pause_btn = Button.new()
-	_queue_pause_btn.text = "⏸ Pause"
+	_queue_pause_btn.text = "Pause"
 	_queue_pause_btn.focus_mode = Control.FOCUS_NONE
-	_queue_pause_btn.custom_minimum_size = Vector2(78, 24)
-	_queue_pause_btn.add_theme_font_size_override("font_size", 10)
+	_queue_pause_btn.custom_minimum_size = Vector2(92, 26)
+	_queue_pause_btn.add_theme_font_size_override("font_size", 11)
 	_queue_pause_btn.tooltip_text = "Suspendre / reprendre la recherche sans perdre la progression"
 	_queue_pause_btn.pressed.connect(func() -> void:
 		if _simulation != null:
 			_simulation.set_research_paused(not _simulation.research_paused)
 			refresh()
 	)
-	q_hbox.add_child(_queue_pause_btn)
+	q_top.add_child(_queue_pause_btn)
 
-	_queue_metrics_lbl = Label.new()
-	_queue_metrics_lbl.text = "Labos : 0 • 0 packs/min"
-	_queue_metrics_lbl.add_theme_font_size_override("font_size", 11)
-	_queue_metrics_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
-	q_hbox.add_child(_queue_metrics_lbl)
+	# KPI Pill 1: Maisons de Vie
+	var labs_pill := PanelContainer.new()
+	labs_pill.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.06, 0.145, 0.23, 0.92), Color(KemetTheme.GOLD_DIM, 0.55), 6, 1, 8, 3, 0))
+	var labs_h := HBoxContainer.new()
+	labs_h.add_theme_constant_override("separation", 6)
+	labs_pill.add_child(labs_h)
+	var hol_tex := AssetLibrary.get_building_sprite(&"house_of_life")
+	if hol_tex != null:
+		var hol_ic := TextureRect.new()
+		hol_ic.texture = hol_tex
+		hol_ic.custom_minimum_size = Vector2(18, 18)
+		hol_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		hol_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		hol_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		labs_h.add_child(hol_ic)
+	_queue_labs_lbl = Label.new()
+	_queue_labs_lbl.text = "Maisons de Vie : 0/0"
+	_queue_labs_lbl.add_theme_font_size_override("font_size", 11)
+	_queue_labs_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
+	labs_h.add_child(_queue_labs_lbl)
+	q_top.add_child(labs_pill)
 
-	var q_scroll := ScrollContainer.new()
-	q_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	q_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	q_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	q_scroll.custom_minimum_size = Vector2(180, 26)
-	q_hbox.add_child(q_scroll)
+	# KPI Pill 2: Cadence (packs/min) + slim utilization gauge
+	var rate_pill := PanelContainer.new()
+	rate_pill.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.06, 0.145, 0.23, 0.92), Color(KemetTheme.GOLD_DIM, 0.55), 6, 1, 8, 3, 0))
+	var rate_h := HBoxContainer.new()
+	rate_h.add_theme_constant_override("separation", 7)
+	rate_pill.add_child(rate_h)
+	_queue_rate_lbl = Label.new()
+	_queue_rate_lbl.text = "0.0 / 0 packs/min"
+	_queue_rate_lbl.add_theme_font_size_override("font_size", 11)
+	_queue_rate_lbl.add_theme_color_override("font_color", KemetTheme.TURQUOISE)
+	rate_h.add_child(_queue_rate_lbl)
+	_queue_rate_bar = ProgressBar.new()
+	_queue_rate_bar.min_value = 0.0
+	_queue_rate_bar.max_value = 100.0
+	_queue_rate_bar.value = 0.0
+	_queue_rate_bar.show_percentage = false
+	_queue_rate_bar.custom_minimum_size = Vector2(54, 6)
+	_queue_rate_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var rb_bg := StyleBoxFlat.new()
+	rb_bg.bg_color = Color(0.025, 0.065, 0.11, 0.95)
+	rb_bg.set_corner_radius_all(3)
+	var rb_fill := StyleBoxFlat.new()
+	rb_fill.bg_color = KemetTheme.TURQUOISE
+	rb_fill.set_corner_radius_all(3)
+	_queue_rate_bar.add_theme_stylebox_override("background", rb_bg)
+	_queue_rate_bar.add_theme_stylebox_override("fill", rb_fill)
+	rate_h.add_child(_queue_rate_bar)
+	q_top.add_child(rate_pill)
+
+	# Bottleneck / Pause Status Pill (hidden when science flows smoothly)
+	_queue_alert_pill = PanelContainer.new()
+	_queue_alert_pill.visible = false
+	_queue_alert_pill.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.24, 0.13, 0.05, 0.95), Color(0.92, 0.62, 0.28, 0.85), 6, 1, 8, 3, 0))
+	var alert_h := HBoxContainer.new()
+	alert_h.add_theme_constant_override("separation", 6)
+	_queue_alert_pill.add_child(alert_h)
+	var alert_ic := TextureRect.new()
+	alert_ic.texture = ICON_WARNING
+	alert_ic.custom_minimum_size = Vector2(15, 15)
+	alert_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	alert_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	alert_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	alert_h.add_child(alert_ic)
+	_queue_alert_lbl = Label.new()
+	_queue_alert_lbl.text = ""
+	_queue_alert_lbl.add_theme_font_size_override("font_size", 11)
+	_queue_alert_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.56))
+	alert_h.add_child(_queue_alert_lbl)
+	q_top.add_child(_queue_alert_pill)
+
+	var q_spacer := Control.new()
+	q_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	q_top.add_child(q_spacer)
+
+	_queue_count_lbl = Label.new()
+	_queue_count_lbl.text = "File vide"
+	_queue_count_lbl.add_theme_font_size_override("font_size", 11)
+	_queue_count_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+	q_top.add_child(_queue_count_lbl)
+
+	# Hairline gold separator between telemetry & pipeline track
+	var q_div := ColorRect.new()
+	q_div.custom_minimum_size = Vector2(0, 1)
+	q_div.color = Color(KemetTheme.GOLD_BASE.r, KemetTheme.GOLD_BASE.g, KemetTheme.GOLD_BASE.b, 0.24)
+	q_vbox.add_child(q_div)
+
+	# Tier 2: Visual Research Pipeline Track (no ugly scrollbar — sleek ‹ › steppers + wheel scroll)
+	var q_track_h := HBoxContainer.new()
+	q_track_h.add_theme_constant_override("separation", 6)
+	q_vbox.add_child(q_track_h)
+
+	_queue_scroll_left_btn = Button.new()
+	_queue_scroll_left_btn.text = "‹"
+	_queue_scroll_left_btn.focus_mode = Control.FOCUS_NONE
+	_queue_scroll_left_btn.custom_minimum_size = Vector2(22, 44)
+	_queue_scroll_left_btn.add_theme_font_size_override("font_size", 15)
+	_queue_scroll_left_btn.tooltip_text = "Faire défiler la file vers la gauche"
+	_queue_scroll_left_btn.pressed.connect(func() -> void: _scroll_queue_by(-230))
+	q_track_h.add_child(_queue_scroll_left_btn)
+
+	_queue_scroll = ScrollContainer.new()
+	_queue_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_queue_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_queue_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_queue_scroll.custom_minimum_size = Vector2(180, 46)
+	_queue_scroll.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed:
+			var mb := ev as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_scroll_queue_by(-140)
+				_queue_scroll.accept_event()
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				_scroll_queue_by(140)
+				_queue_scroll.accept_event()
+	)
+	q_track_h.add_child(_queue_scroll)
 
 	_queue_items_hbox = HBoxContainer.new()
-	_queue_items_hbox.add_theme_constant_override("separation", 5)
-	q_scroll.add_child(_queue_items_hbox)
+	_queue_items_hbox.add_theme_constant_override("separation", 6)
+	_queue_items_hbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_queue_scroll.add_child(_queue_items_hbox)
+
+	_queue_scroll_right_btn = Button.new()
+	_queue_scroll_right_btn.text = "›"
+	_queue_scroll_right_btn.focus_mode = Control.FOCUS_NONE
+	_queue_scroll_right_btn.custom_minimum_size = Vector2(22, 44)
+	_queue_scroll_right_btn.add_theme_font_size_override("font_size", 15)
+	_queue_scroll_right_btn.tooltip_text = "Faire défiler la file vers la droite"
+	_queue_scroll_right_btn.pressed.connect(func() -> void: _scroll_queue_by(230))
+	q_track_h.add_child(_queue_scroll_right_btn)
 
 	# --- Main Content: Scrollable Vertical Tree (Left) + Collapsible Detail Sidebar (Right) ---
 	var body_h := HBoxContainer.new()
@@ -868,7 +939,7 @@ func _rebuild_layout() -> void:
 	_route_all_edges_corridors(tech_by_id, node_row_index, row_top_y, row_bottom_y, vert_corridors)
 	_lines_layer.set_geometry(_era_banner_rects, _edges, _card_rects, children_map)
 	_layout_built = true
-	_apply_zoom(_zoom)
+	_update_canvas_bounds()
 
 
 func _compute_ideal_x(tech: TechData, placed_x: Dictionary, col_x: Array[float], card_w: float) -> float:
@@ -1119,6 +1190,8 @@ func _refresh_details_panel() -> void:
 	_detail_title_lbl.text = tech.display_name
 	_detail_era_lbl.text = str(ERA_FULL_TITLES.get(tech.era, "Ère %d" % tech.era))
 	_detail_desc_lbl.text = tech.description
+	if _skip_peaceful_suggestion(tech.id):
+		_detail_desc_lbl.text = "Mode paisible · Aucun raid. Cette recherche est facultative et ne bloque aucune filière civile."
 
 	for c in _detail_prereqs_vbox.get_children():
 		c.queue_free()
@@ -1151,6 +1224,20 @@ func _refresh_details_panel() -> void:
 		var b := _registry.get_building(bid)
 		if b != null:
 			_add_unlock_row(AssetLibrary.get_building_sprite(bid), "Bâtiment : %s" % b.display_name)
+	if tech.targeted_speed_bonus > 0:
+		for target in tech.production_targets:
+			_add_unlock_row(AssetLibrary.get_building_sprite(target), "%s (+%d %%)" % [_registry.get_building_display_name(target), roundi(tech.targeted_speed_bonus * 100)])
+	if tech.id == &"logistics":
+		_add_unlock_row(null, "Spécialisation du royaume dans Empire (G)")
+	for bid in tech.unlocks_upgrades:
+		_add_unlock_row(AssetLibrary.get_building_sprite(bid), "Amélioration : " + _registry.get_building_display_name(bid))
+	for rid in tech.unlocks_recipes:
+		var recipe := _registry.get_recipe(rid)
+		var workshop := _registry.get_building(recipe.building_id)
+		var requirement := workshop.display_name
+		if workshop.required_tech_id != tech.id and not _simulation.is_tech_unlocked(workshop.required_tech_id):
+			requirement += " · " + _registry.get_tech_display_name(workshop.required_tech_id)
+		_add_unlock_row(null, "Recette : %s (%s)" % [recipe.display_name, requirement])
 	for r_id in tech.unlocks_roads:
 		if r_id == WorldGrid.ROAD_PAVED:
 			_add_unlock_row(AssetLibrary.get_tile_texture(&"road_paved"), "Infrastructure : Route pavée (×1,75)")
@@ -1165,11 +1252,13 @@ func _refresh_details_panel() -> void:
 		var it_tex: Texture2D = _item_icon_fn.call(item_d, 18) if _item_icon_fn.is_valid() else AssetLibrary.get_resource_icon(dep_id)
 		_add_unlock_row(it_tex, "Boussole : repère les gisements (%s)" % _registry.get_item_display_name(dep_id))
 	if tech.unlocks_carts:
-		_add_unlock_row(null, "Transport : Charrettes (4 unités / trajet)")
+		_add_unlock_row(null, "Transport : Traîneaux en bois (6 unités / trajet)")
 	if tech.unlocks_tier2_upgrades:
 		_add_unlock_row(null, "Évolution : Ateliers Niv. 2 (×1,8 cadence)")
 	if tech.global_worker_speed_bonus > 0.0:
 		_add_unlock_row(null, "Bonus : +%d %% vitesse sur toutes les routes" % int(round(tech.global_worker_speed_bonus * 100.0)))
+	if tech.warehouse_capacity > 0:
+		_add_unlock_row(null, "Stock partagé du royaume • %d unités par ressource" % tech.warehouse_capacity)
 	if tech.workshop_storage_multiplier_bonus > 0.0:
 		_add_unlock_row(null, "Bonus : +%d %% capacité tampon des ateliers" % int(round(tech.workshop_storage_multiplier_bonus * 100.0)))
 	if tech.extractor_speed_bonus > 0.0:
@@ -1187,9 +1276,10 @@ func _refresh_details_panel() -> void:
 		c.queue_free()
 	var unlocked := _simulation.is_tech_unlocked(tech.id)
 	var breakdown := _simulation.get_tech_supply_breakdown(tech.id)
-	for key in tech.cost:
+	var scaled_cost := _simulation.get_scaled_tech_cost(tech.id)
+	for key in scaled_cost:
 		var item_id := StringName(key)
-		var req_qty := int(tech.cost[key])
+		var req_qty := int(scaled_cost[key])
 		var info: Dictionary = breakdown.get(item_id, {})
 		var paid_qty := int(info.get("delivered", _simulation.get_tech_contributed(tech.id, item_id)))
 		var resv_qty := int(info.get("reserved", 0))
@@ -1232,10 +1322,12 @@ func _refresh_details_panel() -> void:
 			st_lbl.add_theme_color_override("font_color", KemetTheme.TURQUOISE if resv_qty > 0 else (KemetTheme.GOLD_BRIGHT if stock_qty > 0 else Color(0.86, 0.52, 0.46)))
 			row.add_child(st_lbl)
 		_detail_costs_vbox.add_child(row)
+		if not met and DataRegistry.SCIENCE_PRODUCERS.has(item_id):
+			_add_supply_hint(DataRegistry.SCIENCE_PRODUCERS[item_id])
 
 	if not unlocked and not _simulation.has_research_building():
 		var hint_hol := Label.new()
-		hint_hol.text = "Construisez une Maison de Vie reliée à une route pour livrer automatiquement les recherches." if _simulation.is_building_unlocked(&"house_of_life") else "Produisez six tablettes pour débloquer la Maison de Vie."
+		hint_hol.text = "Construisez une Maison de Vie reliée à une route pour livrer automatiquement les recherches." if _simulation.is_building_unlocked(&"house_of_life") else "Produisez quatre tablettes pour débloquer la Maison de Vie."
 		hint_hol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		hint_hol.add_theme_font_size_override("font_size", 10)
 		hint_hol.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
@@ -1314,33 +1406,105 @@ func _refresh_details_panel() -> void:
 			_detail_action_btn.theme_type_variation = &""
 
 
+func _scroll_queue_by(delta_x: int) -> void:
+	if _queue_scroll == null:
+		return
+	var target := maxi(0, _queue_scroll.scroll_horizontal + delta_x)
+	var tw := create_tween()
+	tw.set_trans(Tween.TRANS_CUBIC)
+	tw.set_ease(Tween.EASE_OUT)
+	tw.tween_property(_queue_scroll, "scroll_horizontal", target, 0.18)
+
+
+func _resolve_tech_icon(tech: TechData) -> Texture2D:
+	var tex := AssetLibrary.get_tech_icon(tech.id)
+	if tex == null:
+		if not tech.unlocks_buildings.is_empty():
+			tex = AssetLibrary.get_building_sprite(tech.unlocks_buildings[0])
+		elif not tech.unlocks_monuments.is_empty():
+			tex = AssetLibrary.get_building_sprite(tech.unlocks_monuments[0])
+		else:
+			tex = AssetLibrary.get_resource_icon(DataRegistry.ITEM_PAPYRUS_SCROLL)
+	return tex
+
+
 func _refresh_queue_bar() -> void:
 	if _simulation == null or _registry == null or _queue_items_hbox == null:
 		return
 	var m := _simulation.get_research_metrics()
+	var is_paused := bool(m["paused"])
 	if _queue_pause_btn != null:
-		_queue_pause_btn.text = "▶ Reprendre" if bool(m["paused"]) else "⏸ Pause"
-	if _queue_metrics_lbl != null:
-		var bn := str(m.get("bottleneck_fr", ""))
-		var base_txt := "Maisons de Vie : %d/%d • %.1f / %.0f packs/min" % [int(m["labs_working"]), int(m["labs_total"]), float(m["actual_per_min"]), float(m["capacity_per_min"])]
-		_queue_metrics_lbl.text = (base_txt + " • ⚠ " + bn) if not bn.is_empty() else base_txt
-		_queue_metrics_lbl.add_theme_color_override("font_color", Color(0.98, 0.72, 0.44) if not bn.is_empty() else KemetTheme.TURQUOISE)
+		_queue_pause_btn.text = "Reprendre" if is_paused else "Pause"
+		if is_paused:
+			_queue_pause_btn.add_theme_stylebox_override("normal", KemetTheme.make_box(Color(0.32, 0.21, 0.06, 0.96), KemetTheme.GOLD_BRIGHT, 6, 1, 8, 3, 0))
+			_queue_pause_btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.76))
+		else:
+			_queue_pause_btn.remove_theme_stylebox_override("normal")
+			_queue_pause_btn.remove_theme_color_override("font_color")
+
+	var labs_w := int(m["labs_working"])
+	var labs_t := int(m["labs_total"])
+	if _queue_labs_lbl != null:
+		_queue_labs_lbl.text = "Maisons de Vie : %d/%d" % [labs_w, labs_t]
+		_queue_labs_lbl.add_theme_color_override("font_color", KemetTheme.TURQUOISE if labs_w > 0 else KemetTheme.TEXT_ON_LAPIS)
+
+	var actual_pm := float(m["actual_per_min"])
+	var cap_pm := float(m["capacity_per_min"])
+	if _queue_rate_lbl != null:
+		_queue_rate_lbl.text = "%.1f / %.0f packs/min" % [actual_pm, cap_pm]
+		_queue_rate_lbl.add_theme_color_override("font_color", KemetTheme.TURQUOISE if actual_pm > 0.05 else KemetTheme.GOLD_BRIGHT)
+	if _queue_rate_bar != null:
+		var ratio := clampf(actual_pm / maxf(1.0, cap_pm), 0.0, 1.0)
+		_queue_rate_bar.value = ratio * 100.0
+
+	var bn := str(m.get("bottleneck_fr", ""))
+	if _queue_alert_pill != null and _queue_alert_lbl != null:
+		if is_paused:
+			_queue_alert_lbl.text = "Recherche en pause"
+			_queue_alert_pill.visible = true
+		elif not bn.is_empty():
+			_queue_alert_lbl.text = bn
+			_queue_alert_pill.visible = true
+		else:
+			_queue_alert_pill.visible = false
 
 	for ch in _queue_items_hbox.get_children():
 		ch.queue_free()
 
 	var act_id: StringName = m["active_id"]
+	var q: Array = m["queue"]
+	if _queue_count_lbl != null:
+		if act_id == &"" and q.is_empty():
+			_queue_count_lbl.text = "File vide"
+		elif q.is_empty():
+			_queue_count_lbl.text = "1 en cours"
+		else:
+			_queue_count_lbl.text = "1 en cours • %d en attente" % q.size()
+
 	if act_id != &"":
 		_add_queue_chip(act_id, true, -1, 0)
-	var q: Array = m["queue"]
 	for i in range(q.size()):
+		if act_id != &"" or i > 0:
+			var arrow := Label.new()
+			arrow.text = "›"
+			arrow.add_theme_font_size_override("font_size", 16)
+			arrow.add_theme_color_override("font_color", Color(KemetTheme.GOLD_DIM.r, KemetTheme.GOLD_DIM.g, KemetTheme.GOLD_DIM.b, 0.85))
+			arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			_queue_items_hbox.add_child(arrow)
 		_add_queue_chip(StringName(q[i]), false, i, q.size())
 	if act_id == &"" and q.is_empty():
 		var empty_lbl := Label.new()
-		empty_lbl.text = "File vide — cliquez sur une technologie pour l'ajouter."
-		empty_lbl.add_theme_font_size_override("font_size", 10)
+		empty_lbl.text = "Aucune recherche active — sélectionnez une technologie dans l'arbre pour lancer ou planifier la file."
+		empty_lbl.add_theme_font_size_override("font_size", 11)
 		empty_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
 		_queue_items_hbox.add_child(empty_lbl)
+
+	var total_cards := (1 if act_id != &"" else 0) + q.size()
+	var show_steppers := total_cards >= 3
+	if _queue_scroll_left_btn != null:
+		_queue_scroll_left_btn.visible = show_steppers
+	if _queue_scroll_right_btn != null:
+		_queue_scroll_right_btn.visible = show_steppers
 
 
 func _add_queue_chip(tid: StringName, is_active: bool, q_idx: int, q_len: int) -> void:
@@ -1348,57 +1512,159 @@ func _add_queue_chip(tid: StringName, is_active: bool, q_idx: int, q_len: int) -
 	if t == null:
 		return
 	var chip := PanelContainer.new()
-	var border := KemetTheme.TURQUOISE if is_active else KemetTheme.GOLD_DIM
-	chip.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.08, 0.21, 0.32, 0.96), border, 6, 1, 6, 2, 0))
+	chip.custom_minimum_size = Vector2(246, 44) if is_active else Vector2(212, 44)
+	if is_active:
+		chip.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.072, 0.215, 0.315, 0.98), KemetTheme.TURQUOISE, 8, 2, 7, 5, 0))
+	else:
+		chip.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.058, 0.140, 0.228, 0.95), Color(KemetTheme.GOLD_DIM, 0.78), 8, 1, 7, 5, 0))
+
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 3)
+	h.add_theme_constant_override("separation", 7)
 	chip.add_child(h)
 
+	# Order number medallion for queued items
+	if not is_active:
+		var num_badge := PanelContainer.new()
+		num_badge.custom_minimum_size = Vector2(20, 20)
+		num_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		num_badge.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.14, 0.19, 0.25, 0.95), KemetTheme.GOLD_DIM, 10, 1, 0, 0, 0))
+		var num_lbl := Label.new()
+		num_lbl.text = str(q_idx + 1)
+		num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		num_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		num_lbl.add_theme_font_size_override("font_size", 10)
+		num_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+		num_badge.add_child(num_lbl)
+		h.add_child(num_badge)
+
+	# Painted tech icon medallion (clickable to focus tech)
+	var icon_frame := PanelContainer.new()
+	icon_frame.custom_minimum_size = Vector2(32, 32)
+	icon_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var ic_border := KemetTheme.TURQUOISE if is_active else KemetTheme.GOLD_DIM
+	icon_frame.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.03, 0.08, 0.14, 0.96), Color(ic_border, 0.75), 6, 1, 2, 2, 0))
+	var ic_tex := _resolve_tech_icon(t)
+	if ic_tex != null:
+		var ic := TextureRect.new()
+		ic.texture = ic_tex
+		ic.custom_minimum_size = Vector2(26, 26)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_frame.add_child(ic)
+	h.add_child(icon_frame)
+
+	# Center info column (clickable title + progress bar or era subtitle)
+	var mid_v := VBoxContainer.new()
+	mid_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid_v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mid_v.add_theme_constant_override("separation", 3)
+	h.add_child(mid_v)
+
+	var top_line := HBoxContainer.new()
+	top_line.add_theme_constant_override("separation", 4)
+	mid_v.add_child(top_line)
+
 	var name_btn := Button.new()
-	var pct := int(round(_simulation.get_tech_progress_ratio(tid) * 100.0))
-	name_btn.text = ("✦ %s (%d%%)" % [t.display_name, pct]) if is_active else ("%d. %s" % [q_idx + 1, t.display_name])
+	name_btn.text = t.display_name
 	name_btn.flat = true
+	name_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	name_btn.clip_text = true
+	name_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_btn.focus_mode = Control.FOCUS_NONE
-	name_btn.add_theme_font_size_override("font_size", 10)
+	name_btn.custom_minimum_size = Vector2(72, 18)
+	name_btn.add_theme_font_size_override("font_size", 11)
+	name_btn.add_theme_color_override("font_color", Color(0.98, 0.95, 0.87) if is_active else KemetTheme.TEXT_ON_LAPIS)
+	name_btn.add_theme_color_override("font_hover_color", KemetTheme.GOLD_BRIGHT)
+	name_btn.tooltip_text = "Centrer sur « %s »" % t.display_name
 	name_btn.pressed.connect(func() -> void:
 		_select_tech(tid)
 		scroll_to_tech(tid, true)
 	)
-	h.add_child(name_btn)
+	top_line.add_child(name_btn)
+
+	var ratio := _simulation.get_tech_progress_ratio(tid)
+	if is_active:
+		var pct_lbl := Label.new()
+		pct_lbl.text = "%d%%" % int(round(ratio * 100.0))
+		pct_lbl.add_theme_font_size_override("font_size", 11)
+		pct_lbl.add_theme_color_override("font_color", KemetTheme.TURQUOISE)
+		top_line.add_child(pct_lbl)
+
+		var p_bar := ProgressBar.new()
+		p_bar.min_value = 0.0
+		p_bar.max_value = 100.0
+		p_bar.value = ratio * 100.0
+		p_bar.show_percentage = false
+		p_bar.custom_minimum_size = Vector2(0, 5)
+		var pb_bg := StyleBoxFlat.new()
+		pb_bg.bg_color = Color(0.025, 0.075, 0.13, 0.96)
+		pb_bg.set_corner_radius_all(3)
+		var pb_fill := StyleBoxFlat.new()
+		pb_fill.bg_color = KemetTheme.TURQUOISE
+		pb_fill.set_corner_radius_all(3)
+		p_bar.add_theme_stylebox_override("background", pb_bg)
+		p_bar.add_theme_stylebox_override("fill", pb_fill)
+		mid_v.add_child(p_bar)
+	else:
+		var sub_lbl := Label.new()
+		var era_short := str(ERA_SHORT_LABELS.get(t.era, "Ère %d" % t.era))
+		sub_lbl.text = ("%s • %d%%" % [era_short, int(round(ratio * 100.0))]) if ratio > 0.005 else ("%s • En attente" % era_short)
+		sub_lbl.add_theme_font_size_override("font_size", 9)
+		sub_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+		mid_v.add_child(sub_lbl)
+
+	# Compact right-side micro-actions (reorder + remove)
+	var actions_h := HBoxContainer.new()
+	actions_h.add_theme_constant_override("separation", 1)
+	actions_h.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(actions_h)
 
 	if not is_active and q_idx > 0:
 		var up_b := Button.new()
-		up_b.text = "◀"
+		up_b.text = "‹"
 		up_b.flat = true
 		up_b.focus_mode = Control.FOCUS_NONE
-		up_b.add_theme_font_size_override("font_size", 9)
+		up_b.custom_minimum_size = Vector2(18, 22)
+		up_b.add_theme_font_size_override("font_size", 13)
+		up_b.add_theme_color_override("font_color", KemetTheme.GOLD_DIM)
+		up_b.add_theme_color_override("font_hover_color", KemetTheme.GOLD_BRIGHT)
+		up_b.tooltip_text = "Avancer dans la file"
 		up_b.pressed.connect(func() -> void:
 			_simulation.move_research_in_queue(tid, -1)
 			refresh()
 		)
-		h.add_child(up_b)
+		actions_h.add_child(up_b)
 	if not is_active and q_idx < q_len - 1:
 		var dn_b := Button.new()
-		dn_b.text = "▶"
+		dn_b.text = "›"
 		dn_b.flat = true
 		dn_b.focus_mode = Control.FOCUS_NONE
-		dn_b.add_theme_font_size_override("font_size", 9)
+		dn_b.custom_minimum_size = Vector2(18, 22)
+		dn_b.add_theme_font_size_override("font_size", 13)
+		dn_b.add_theme_color_override("font_color", KemetTheme.GOLD_DIM)
+		dn_b.add_theme_color_override("font_hover_color", KemetTheme.GOLD_BRIGHT)
+		dn_b.tooltip_text = "Reculer dans la file"
 		dn_b.pressed.connect(func() -> void:
 			_simulation.move_research_in_queue(tid, 1)
 			refresh()
 		)
-		h.add_child(dn_b)
+		actions_h.add_child(dn_b)
 
 	var rm_b := Button.new()
 	rm_b.text = "✕"
 	rm_b.flat = true
 	rm_b.focus_mode = Control.FOCUS_NONE
-	rm_b.add_theme_font_size_override("font_size", 9)
+	rm_b.custom_minimum_size = Vector2(18, 22)
+	rm_b.add_theme_font_size_override("font_size", 10)
+	rm_b.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
+	rm_b.add_theme_color_override("font_hover_color", Color(0.98, 0.48, 0.44))
+	rm_b.tooltip_text = "Retirer de la file"
 	rm_b.pressed.connect(func() -> void:
 		_simulation.remove_from_research_queue(tid)
 		refresh()
 	)
-	h.add_child(rm_b)
+	actions_h.add_child(rm_b)
 	_queue_items_hbox.add_child(chip)
 
 
@@ -1423,6 +1689,27 @@ func _add_unlock_row(icon_tex: Texture2D, text_fr: String) -> void:
 
 
 # --- INTERACTION HANDLERS ---
+
+func _add_supply_hint(bid: StringName) -> void:
+	var producer := _registry.get_building(bid)
+	var gate := producer.required_tech_id
+	var hint := Label.new()
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 10)
+	hint.text = "%s · %s" % [producer.display_name, _simulation.format_cost_fr(producer.input_items)]
+	hint.tooltip_text = "Recette de base. Construction · " + _simulation.format_cost_fr(producer.build_cost)
+	hint.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
+	_detail_costs_vbox.add_child(hint)
+	if not _simulation.is_tech_unlocked(gate):
+		var link := Button.new()
+		link.text = "Voir " + _registry.get_tech_display_name(gate)
+		link.add_theme_font_size_override("font_size", 10)
+		link.pressed.connect(func() -> void:
+			_select_tech(gate)
+			scroll_to_tech(gate, true)
+		)
+		_detail_costs_vbox.add_child(link)
+
 
 func _select_tech(tid: StringName) -> void:
 	_selected_tech_id = tid
@@ -1453,11 +1740,6 @@ func _on_card_unhovered(_tid: StringName) -> void:
 func _on_canvas_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.ctrl_pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
-			var delta_z := ZOOM_STEP if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -ZOOM_STEP
-			set_zoom(_zoom + delta_z)
-			_canvas.accept_event()
-			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_is_dragging_scroll = true

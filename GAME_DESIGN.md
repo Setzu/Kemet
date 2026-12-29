@@ -2,19 +2,19 @@
 
 ## 1. Vision générale
 
-**Kemet** est un jeu d'automatisation industrielle et de gestion logistique en 2D zénithale situé dans l'Égypte antique. Le joueur démarre avec un modeste campement sur les berges du Nil, quelques briques et une poignée d'ouvriers, puis érige progressivement une immense civilisation industrielle organisée autour de complexes spécialisés, d'avant-postes miniers, de réseaux routiers, de ports fluviaux et de monuments titanesques.
+**Kemet** est un jeu de **gestion urbaine, logistique et chaînes de production inspiré d'*Anno 1800* et de *Pharaon*** en 2D zénithale dans l'Égypte antique, enrichi d'une identité unique : le joueur incarne physiquement son **Architecte Royal** sur la carte pour explorer ses terres, découvrir des vestiges anciens et bâtir son royaume.
 
-L'ambition de profondeur est comparable à celle de *Factorio*, tout en conservant une identité égyptienne propre : transport physique par ouvriers, charrettes, caravanes et navires du Nil, géographie structurante (vallée fertile, oasis, plateaux rocheux, déserts profonds), et grands chantiers monumentaux.
+Le joueur démarre avec un modeste campement sur les berges du Nil, son entrepôt royal initial et une poignée d'ouvriers, puis érige progressivement une civilisation prospère organisée autour de quartiers d'habitations évolutifs, de complexes artisanaux desservis par des **entrepôts à stock partagé**, de routes hiérarchisées, de ports fluviaux et d'une **nécropole royale monumentale** (Mastaba, Pyramide à degrés, Grande Pyramide).
 
 ---
 
 ## 2. Les cinq piliers fondamentaux
 
-1. **L'automatisation** : tout travail manuel initial (collecte, transport, construction, recherche) devient progressivement automatisable via des infrastructures spécialisées et des plans réutilisables.
-2. **La logistique** : transport physique réel de chaque unité de marchandise, gestion des flux, entrepôts configurables, routes hiérarchisées (terre, pavée, royale), relais, caravanes et transport fluvial multimodal.
-3. **L'exploration** : monde procédural à chunks, régions naturelles contrastées, gisements de richesse croissante avec la distance, obélisques d'arpentage et avant-postes éloignés.
-4. **La recherche technologique** : arbre vertical en 4 ères (*Argile et Limon*, *Cuivre*, *Bronze*, *Âge d'Or*) organisé en 8 branches interconnectées, privilégiant les changements de paradigme industriel plutôt que de simples bonus statistiques.
-5. **La construction monumentale** : projets pharaoniques à plusieurs étapes visibles dans le monde (Mastaba, Pyramide à degrés, Grande Pyramide, Temples, Obélisques monumentaux, Palais, Grands Ports), récompensant la capacité à soutenir des flux industriels massifs et simultanés.
+1. **La logistique locale façon Anno** : tous les entrepôts du royaume partagent un **stock commun unifié** (capacité cumulative `+100` / ressource par entrepôt), tandis que le transport physique local par ouvriers et charrettes sur routes hiérarchisées (terre, pavée, royale) reste le cœur de l'optimisation urbaine et industrielle.
+2. **La cité & ses habitants** : quartiers d'habitations évolutifs (Maisons d'ouvriers → Demeures d'artisans → futurs paliers de citoyens), besoins de consommation et prospérité du royaume.
+3. **L'exploration incarnée** : monde procédural à chunks (`160×112` tuiles), régions naturelles contrastées, gisements plus riches avec la distance, vestiges anciens (POI) à explorer physiquement avec son personnage, et défense automatisée contre les camps de bandits (désactivable en mode Paisible).
+4. **La recherche technologique** : arbre vertical en 4 ères (*Argile et Limon*, *Cuivre*, *Bronze*, *Âge d'Or*) alimenté physiquement par les Maisons de Vie et une file d'attente visuelle.
+5. **La nécropole monumentale persistante** : projets pharaoniques librement fondés par le joueur et définitivement persistants sur la carte — le Mastaba (`3×3`), la Pyramide à degrés (`4×4`), puis la Grande Pyramide (`5×5`), ainsi que les grands monuments régionaux.
 
 ---
 
@@ -129,3 +129,61 @@ L'ambition de profondeur est comparable à celle de *Factorio*, tout en conserva
 - **Apprentissage** — 30 briques produites ouvrent l’atelier de scribe, 10 rouleaux ouvrent les tablettes et 6 tablettes ouvrent la Maison de Vie. Les compteurs de production cumulée sont sauvegardés. La première recherche se choisit entre Logistique et Maçonnerie.
 - **Défense** — Logistique mène à Exploitation du bois, puis Garde du village. Cette dernière donne accès aux postes de garde et à l’armurerie. Les raids naturels attendent cette technologie et les conditions de prospérité habituelles.
 - **Jalons industriels facultatifs (`IndustrialMilestoneSystem`)** : 6 jalons progressifs (briqueterie automatisée, main-d'œuvre ≥ 16, chaîne scientifique, première technologie, première commande royale, fondations du Mastaba) affichés discrètement dans le Tableau de bord sans fenêtres intrusives ni tâches forcées.
+
+## P1 — Navigation et chantiers monumentaux
+
+### Choisir entre flotte et quais
+
+Navigation primitive ouvre le port et les barques. Deux voies sont ensuite possibles en ère III.
+
+- Avec Comptabilité royale, Ports commerciaux réduit de 25 % la durée des opérations à quai et fait passer le trajet nominal des convois de chantier de 4 à 3 secondes.
+- Avec Menuiserie et Bronze, Construction navale donne accès aux voiles pour les grands bateaux et ajoute 70 places aux convois de chantier.
+
+Grands navires du Nil réunit les deux voies en ère IV et augmente les capacités de 50 %. Un port ne peut envoyer qu’un convoi de chantier à la fois. Il est possible de choisir la destination parmi les chantiers actifs depuis l’inspection du port. Les cargaisons déjà en route sont déduites des besoins de la phase. Les convois survivent à la sauvegarde.
+
+| Recherches pour les convois | Capacité |
+|---|---:|
+| Navigation primitive | 24 |
+| Avec Levage seul | 40 |
+| Avec Construction navale seule | 94 |
+| Avec Levage et Construction navale | 110 |
+| Avec les deux et Grands navires du Nil | 165 |
+
+### Choisir entre nécropole et prestige
+
+La branche de la Pyramide à degrés rejoint Techniques de levage dans Chantiers monumentaux. Cette recherche ouvre l’Obélisque et deux spécialisations.
+
+- Ingénierie monumentale requiert aussi Orfèvrerie. Elle mène à la Grande Pyramide avec Administration impériale. Festins du pharaon devient facultatif.
+- Architecture sacrée requiert aussi Académies royales. Elle ouvre le Grand Temple de Rê indépendamment de la Grande Pyramide.
+
+Les monuments régionaux restent facultatifs. Les trois monuments de la nécropole conservent leur ordre physique. Les sauvegardes antérieures à la version 10 conservent les droits de construction régionaux déjà acquis. Le chargement insère les nouveaux prérequis dans la file et préserve la recherche active.
+
+## P2 — Filières de recherche et défense facultative
+
+Les coûts de recherche restent inchangés. Chaque technologie doit permettre de fabriquer toutes les fournitures scientifiques demandées avec ses seuls prérequis. Le validateur part des briques initiales, suit les coûts de construction et les recettes des bâtiments accessibles, puis vérifie les quatre fournitures. Il ne simule ni les trajets, ni la main-d’œuvre, ni les gisements d’une carte particulière.
+
+| Fourniture | Producteur | Parcours industriel |
+|---|---|---|
+| Tablettes | Atelier de tablettes | Argile et rouleaux de papyrus |
+| Manuscrits | Scriptorium | Prospection du cuivre avant Archives royales. La pierre taillée peut ensuite être remplacée par de l’encre avec Comptabilité. |
+| Instruments | Atelier d’instruments | Outils en cuivre et Navigation primitive avant Bronze. La menuiserie fournit les planches et le tressage les cordes. |
+| Traités | Académie | Administration impériale réunit notamment le polissage, l’or et la fabrication d’encre. |
+
+Dans tous les modes, la Garde du village est facultative. Le bronze donne accès à la recette des armes en bronze, dont la fabrication nécessite une armurerie. En mode paisible, les suggestions automatiques ignorent la garde. Cartographie devient une spécialisation optionnelle qui réduit de 20 % la durée des nouvelles expéditions maritimes.
+
+Les sauvegardes antérieures à la version 11 conservent leurs recherches acquises et leurs contributions. Les prérequis manquants sont insérés avant les projets concernés. En mode paisible, une garde en attente sans contribution dans une ancienne file vers le bronze est retirée. Une garde active ou déjà financée est conservée.
+
+## P3 — Spécialisation du royaume
+
+Après la recherche Logistique, ouvrir Empire (G) puis Spécialisation. Le royaume commence à l’équilibre, sans modificateur. Une seule orientation est active à la fois. Elle dure jusqu’au prochain choix. Les changements et le retour à l’équilibre sont gratuits après trois minutes de simulation. Une pause ne consomme pas ce délai. Les sauvegardes sans spécialisation démarrent à l’équilibre.
+
+| Orientation | Avantage | Contrepartie |
+|---|---|---|
+| Économie | +25 % de biens importés par contrat et de récompenses matérielles des commandes royales | −10 % de cadence pour les matériaux et la métallurgie |
+| Agriculture | +30 % de cadence pour le blé, l’orge, les dattes, la pêche, les moulins et les boulangeries | −20 % de cadence pour les mines et les carrières de calcaire |
+| Industrie | +25 % de cadence des ateliers de matériaux et de métallurgie, +20 % de vitesse de construction | −18 % de cadence pour la filière alimentaire |
+| Logistique | +25 % de vitesse de déplacement pour les ouvriers, charrettes et bateaux fluviaux, −20 % de durée de manutention terrestre | −18 % de vitesse de construction |
+
+Les effets s’appliquent aux bâtiments existants et se multiplient avec les bonus technologiques. La spécialisation économique est évaluée à la livraison, avec arrondi à l’unité et respect des plafonds d’importation. Elle ne modifie pas les récompenses de prospérité. La vitesse de construction concerne le travail sur les nouveaux bâtiments, hors améliorations et livraisons de matériaux. Les expéditions maritimes restent régies par Cartographie.
+
+Pour choisir entre Industrie et Logistique, examiner les réserves des ateliers. Si les matériaux s’accumulent en sortie, accélérer les transports peut libérer les ateliers. Si les ouvriers attendent devant des réserves vides malgré des intrants suffisants, augmenter la production est plus utile.

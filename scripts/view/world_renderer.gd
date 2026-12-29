@@ -7,6 +7,7 @@ const GUARD_WALK := preload("res://assets/sprites/guards/guard_walk.png")
 const FISH_SWIM := preload("res://assets/tiles/fish_swim.png")
 const FOOTPRINT_SANDAL := preload("res://assets/tiles/footprint_sandal.png")
 const BIRD_FLY := preload("res://assets/sprites/ambient/bird_fly.png")
+const CONSTRUCTION_STAGES := preload("res://assets/sprites/buildings/construction_stages.png")
 const POI_SPRITES := {
 	&"ancient_ruins": preload("res://assets/sprites/pois/ancient_ruins.png"),
 	&"abandoned_camp": preload("res://assets/sprites/pois/abandoned_camp.png"),
@@ -49,6 +50,7 @@ var preview_cost_fr: String = ""
 var interaction_highlight_rect: Rect2 = Rect2()
 var interaction_highlight_progress: float = 0.0
 var selected_building_id: int = -1
+var selected_worker_id: int = -1
 var active_info_overlay: int = InfoOverlay.NONE
 var blueprint_select_rect: Rect2i = Rect2i()
 var blueprint_paste_data: Dictionary = {}
@@ -59,6 +61,7 @@ func set_info_overlay(overlay_mode: int) -> void:
 	queue_redraw()
 
 var _terrain := preload("res://scripts/view/terrain_layer.gd").new()
+var _sky_layer: Node2D = null
 var _fog_texture: ImageTexture = null
 var _cloud_shadow_tex: ImageTexture = null
 var _fog_mask_image: Image = null
@@ -83,6 +86,11 @@ var _ui_font: Font = null
 func _ready() -> void:
 	_ui_font = ThemeDB.fallback_font
 	add_child(_terrain)
+	_sky_layer = Node2D.new()
+	_sky_layer.z_index = 20
+	_sky_layer.draw.connect(_draw_sky_layer)
+	add_child(_sky_layer)
+	add_child(preload("res://scripts/view/daylight.gd").new())
 	_fog_texture = _generate_sand_fog_texture(256)
 	_cloud_shadow_tex = _generate_soft_cloud_shadow_texture(128)
 
@@ -96,6 +104,10 @@ func bind_simulation(p_sim: SimulationEngine) -> void:
 		_nile.reset(simulation.environment)
 		simulation.tech_unlocked.connect(_on_science_effect)
 		simulation.building_placed.connect(_on_building_placed)
+		simulation.poi_discovered.connect(_on_poi_discovered_juice)
+		simulation.poi_excavated.connect(_on_poi_excavated_juice)
+		simulation.nile_crossed.connect(_on_nile_crossed_juice)
+		simulation.boat_launched.connect(_on_boat_launched_juice)
 		simulation.building_constructed.connect(_on_building_constructed)
 		simulation.building_upgraded.connect(_on_building_upgraded)
 		simulation.building_removed.connect(_on_building_removed)
@@ -255,14 +267,29 @@ func _draw_ambient_birds() -> void:
 		var src := Rect2(Vector2(frame % 2, frame >> 1) * frame_sz, frame_sz).grow(-1.0)
 		var bsize := Vector2(36.0, 36.0) * sc
 
-		# High-altitude soft shadow projected on the desert/Nile below
+		# High-altitude soft shadow projected on the desert/Nile below (under player & buildings)
 		draw_set_transform(pos + Vector2(48.0, 60.0), rot, Vector2.ONE)
 		draw_texture_rect_region(BIRD_FLY, Rect2(-bsize * 0.5, bsize), src, Color(0.14, 0.09, 0.05, 0.22))
-
-		# Hand-painted Sacred Nile Ibis soaring overhead
-		draw_set_transform(pos, rot, Vector2.ONE)
-		draw_texture_rect_region(BIRD_FLY, Rect2(-bsize * 0.5, bsize), src, Color.WHITE)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_sky_layer() -> void:
+	if _sky_layer == null or _ambient_birds.is_empty():
+		return
+	var frame_sz := BIRD_FLY.get_size() * 0.5
+	for bd in _ambient_birds:
+		var pos: Vector2 = bd["pos"]
+		var vel: Vector2 = bd["vel"]
+		var sc: float = float(bd["scale"])
+		var rot := vel.angle() + PI * 0.5
+		var frame := int(_visual_time * 6.5 + float(bd["wing_phase"])) % 4
+		var src := Rect2(Vector2(frame % 2, frame >> 1) * frame_sz, frame_sz).grow(-1.0)
+		var bsize := Vector2(36.0, 36.0) * sc
+
+		# Hand-painted Sacred Nile Ibis soaring overhead above player & buildings
+		_sky_layer.draw_set_transform(pos, rot, Vector2.ONE)
+		_sky_layer.draw_texture_rect_region(BIRD_FLY, Rect2(-bsize * 0.5, bsize), src, Color.WHITE)
+	_sky_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _update_footprints(delta: float) -> void:
@@ -331,22 +358,22 @@ func _update_activity_particles(delta: float) -> void:
 	if simulation == null or delta <= 0.0 or _particles.size() >= 60:
 		return
 	_activity_particle_timer += delta
-	if _activity_particle_timer < 0.42:
+	if _activity_particle_timer < 0.26:
 		return
 	_activity_particle_timer = 0.0
 	for b_id in simulation.buildings:
-		if _particles.size() >= 60:
+		if _particles.size() >= 110:
 			break
 		var b: BuildingInstance = simulation.buildings[b_id]
-		if not _vis_bounds.has_point(b.origin):
+		if not _vis_bounds.intersects(Rect2i(b.origin, b.data.footprint)):
 			continue
 		if (b.is_under_construction and b.construction_progress > 0.0) or (b.is_upgrading and b.upgrade_progress > 0.0):
-			if randf() <= 0.55:
+			if randf() <= 0.60:
 				var c_site := b.get_world_center()
 				_particles.append({
-					"pos": c_site + Vector2(randf_range(-16.0, 16.0), randf_range(-10.0, 12.0)),
+					"pos": c_site + Vector2(randf_range(-18.0, 18.0), randf_range(-12.0, 12.0)),
 					"vel": Vector2(randf_range(-16.0, 16.0), randf_range(-24.0, -10.0)),
-					"radius": randf_range(2.2, 4.0),
+					"radius": randf_range(2.4, 4.4),
 					"color": Color(0.98, 0.88, 0.58, 0.52),
 					"age": 0.0,
 					"lifetime": randf_range(0.35, 0.65),
@@ -354,29 +381,100 @@ func _update_activity_particles(delta: float) -> void:
 			continue
 		if b.is_under_construction or not b.is_working:
 			continue
-		if randf() > 0.45:
-			continue
 		var center := b.get_world_center()
 		var bid := String(b.data.id)
 		var is_furnace := (
 			bid.contains("kiln") or bid.contains("smelter") or bid.contains("foundry")
 			or bid.contains("bakery") or bid.contains("brick") or bid.contains("furnace")
+			or bid.contains("refinery") or bid.contains("glass") or bid.contains("forge")
 		)
 		if is_furnace:
-			_particles.append({
-				"pos": center + Vector2(randf_range(-10.0, 10.0), randf_range(-14.0, -4.0)),
-				"vel": Vector2(randf_range(4.0, 11.0), randf_range(-26.0, -16.0)),
-				"radius": randf_range(3.5, 6.2),
-				"color": Color(0.92, 0.88, 0.80, 0.34),
-				"age": 0.0,
-				"lifetime": randf_range(0.75, 1.25),
-			})
+			if randf() <= 0.78:
+				# Billowing warm charcoal-cream smoke rising with gentle desert breeze
+				_particles.append({
+					"pos": center + Vector2(randf_range(-12.0, 12.0), randf_range(-16.0, -6.0)),
+					"vel": Vector2(randf_range(6.0, 15.0), randf_range(-30.0, -18.0)),
+					"radius": randf_range(4.2, 7.6),
+					"color": Color(0.88, 0.83, 0.75, 0.36),
+					"age": 0.0,
+					"lifetime": randf_range(0.95, 1.55),
+				})
+			if randf() <= 0.45:
+				# Warm glowing orange-gold ember spark rising from active hearth
+				_particles.append({
+					"pos": center + Vector2(randf_range(-10.0, 10.0), randf_range(-12.0, -2.0)),
+					"vel": Vector2(randf_range(-8.0, 14.0), randf_range(-38.0, -24.0)),
+					"radius": randf_range(1.5, 2.5),
+					"color": Color(1.0, 0.64, 0.18, 0.85),
+					"age": 0.0,
+					"lifetime": randf_range(0.42, 0.78),
+				})
+		elif b.data.category == BuildingData.Category.HOUSING and b.data.service_radius <= 0 and b.road_connected and not b.is_paused:
+			# Cozy gentle hearth smoke above satisfied residences (visually quiet when unhappy!)
+			if simulation.citizen_needs != null and simulation.citizen_needs.overall_satisfaction >= 0.40 and simulation.citizen_needs.productivity_penalty <= 0.001:
+				if randf() <= 0.24:
+					_particles.append({
+						"pos": center + Vector2(randf_range(-10.0, 10.0), randf_range(-18.0, -10.0)),
+						"vel": Vector2(randf_range(4.0, 10.0), randf_range(-20.0, -12.0)),
+						"radius": randf_range(3.0, 5.2),
+						"color": Color(0.95, 0.91, 0.84, 0.26),
+						"age": 0.0,
+						"lifetime": randf_range(0.95, 1.45),
+					})
 		elif b.data.category == BuildingData.Category.EXTRACTION or b.data.category == BuildingData.Category.PRODUCTION:
+			if randf() <= 0.42:
+				_particles.append({
+					"pos": center + Vector2(randf_range(-14.0, 14.0), randf_range(-8.0, 10.0)),
+					"vel": Vector2(randf_range(-10.0, 10.0), randf_range(-18.0, -10.0)),
+					"radius": randf_range(2.2, 3.8),
+					"color": Color(0.96, 0.84, 0.56, 0.38),
+					"age": 0.0,
+					"lifetime": randf_range(0.45, 0.80),
+				})
+
+	# Animated foaming wake droplets behind sailing Nile boats
+	if simulation.river_logistics != null:
+		for bid in simulation.river_logistics.boats:
+			if _particles.size() >= 115:
+				break
+			var boat: Dictionary = simulation.river_logistics.boats[bid]
+			var b_state: int = int(boat.get("state", 0))
+			if b_state != RiverLogisticsSystem.BoatState.SAILING_TO_DEST and b_state != RiverLogisticsSystem.BoatState.SAILING_TO_ORIGIN:
+				continue
+			var bp: Vector2 = boat["world_pos"]
+			if not _vis_bounds.has_point(simulation.grid.world_to_cell(bp)):
+				continue
+			var facing: Vector2 = boat.get("facing", Vector2.UP)
+			var back := -facing.normalized()
+			var side := Vector2(-back.y, back.x)
+			for sgn in [-1.0, 1.0]:
+				_particles.append({
+					"pos": bp + back * 16.0 + side * (sgn * randf_range(3.0, 7.0)),
+					"vel": back * randf_range(8.0, 16.0) + side * (sgn * randf_range(6.0, 14.0)),
+					"radius": randf_range(2.2, 4.0),
+					"color": Color(0.90, 0.98, 1.0, 0.42),
+					"age": 0.0,
+					"lifetime": randf_range(0.45, 0.85),
+				})
+
+	# Soft golden-sand dust puffs behind moving carts on dirt roads
+	for w_id in simulation.workers:
+		if _particles.size() >= 110:
+			break
+		var w: WorkerAgent = simulation.workers[w_id]
+		if not w.is_cart() or w.is_loading() or w.is_building_on_site():
+			continue
+		var wcell := simulation.grid.world_to_cell(w.world_position)
+		if not _vis_bounds.has_point(wcell):
+			continue
+		if simulation.grid.get_road(wcell) != WorldGrid.ROAD_DIRT:
+			continue
+		if randf() <= 0.52:
 			_particles.append({
-				"pos": center + Vector2(randf_range(-14.0, 14.0), randf_range(-8.0, 10.0)),
-				"vel": Vector2(randf_range(-10.0, 10.0), randf_range(-18.0, -10.0)),
-				"radius": randf_range(2.2, 3.8),
-				"color": Color(0.96, 0.84, 0.56, 0.38),
+				"pos": w.world_position - w.facing_dir * 10.0 + Vector2(randf_range(-5.0, 5.0), randf_range(-4.0, 4.0)),
+				"vel": -w.facing_dir * randf_range(6.0, 14.0) + Vector2(randf_range(-5.0, 5.0), randf_range(-6.0, -2.0)),
+				"radius": randf_range(2.8, 5.0),
+				"color": Color(0.86, 0.72, 0.48, 0.34),
 				"age": 0.0,
 				"lifetime": randf_range(0.45, 0.80),
 			})
@@ -405,6 +503,29 @@ func _on_building_placed(building: BuildingInstance) -> void:
 	var center := building.get_world_center()
 	var radius := float(maxi(building.data.footprint.x, building.data.footprint.y)) * 22.0
 	_spawn_dust_burst(center, 14, radius, Color(0.92, 0.80, 0.56, 0.72))
+
+
+func _on_poi_discovered_juice(_poi_id: int, world_pos: Vector2) -> void:
+	_spawn_dust_burst(world_pos, 12, 34.0, Color(0.38, 0.92, 0.96, 0.80))
+
+
+func _on_poi_excavated_juice(_poi_id: int, world_pos: Vector2) -> void:
+	_spawn_dust_burst(world_pos, 18, 42.0, Color(1.0, 0.86, 0.28, 0.92))
+	_floating_popups.append({
+		"pos": world_pos + Vector2(0.0, -24.0),
+		"text": "Trésor découvert !",
+		"color": Color(1.0, 0.90, 0.42, 1.0),
+		"age": 0.0,
+		"lifetime": 1.35,
+	})
+
+
+func _on_nile_crossed_juice(world_pos: Vector2, _dest_bank: int) -> void:
+	_spawn_dust_burst(world_pos, 14, 34.0, Color(0.75, 0.95, 1.0, 0.82))
+
+
+func _on_boat_launched_juice(world_pos: Vector2) -> void:
+	_spawn_dust_burst(world_pos, 16, 38.0, Color(0.84, 0.97, 1.0, 0.85))
 
 
 func _on_building_constructed(building: BuildingInstance) -> void:
@@ -550,18 +671,21 @@ func _draw() -> void:
 	_draw_footprints()
 	_draw_clay_deposits()
 	_draw_limestone_deposits()
+	_draw_mesa_rocks()
 	_draw_reed_deposits()
 	_draw_ore_deposits()
 	_draw_wild_deposits()
 	_draw_saplings()
 	_draw_salvage_piles()
-	_draw_shadows()
+	_draw_decor_shadows()
 	_draw_buildings()
 	_draw_workers()
 	_draw_bandits_and_expeditions()
 	_draw_decor()
 	_draw_cloud_shadows()
 	_draw_ambient_birds()
+	if _sky_layer != null:
+		_sky_layer.queue_redraw()
 	_nile.atmosphere(self, simulation, _vis_bounds)
 	_draw_sand_fog()
 	_draw_placement_hints()
@@ -569,6 +693,7 @@ func _draw() -> void:
 	_draw_selection_flow_lines()
 	_draw_info_overlay()
 	_draw_selection_highlight()
+	_draw_building_progress_bars()
 	_draw_status_badges()
 	_draw_particles_and_popups()
 	_draw_tool_preview()
@@ -1141,54 +1266,8 @@ func _draw_organic_blob_tile(center: Vector2, half: float, mask: int, radius: fl
 		draw_rect(Rect2(center.x - half, center.y, half, half), color)
 
 
-func _draw_shadows() -> void:
+func _draw_decor_shadows() -> void:
 	var grid := simulation.grid
-
-	for b_id in simulation.buildings:
-		var b: BuildingInstance = simulation.buildings[b_id]
-		var rect := b.get_world_rect()
-		var scale_f := _get_building_pop_scale(b)
-		var scaled_size := rect.size * scale_f
-		var scaled_rect := Rect2(rect.get_center() - scaled_size * 0.5, scaled_size)
-
-		if b.is_under_construction:
-			var c_s := scaled_rect.grow(-8.0)
-			c_s.position += SHADOW_DIR * (5.0 + b.construction_progress * 8.0)
-			draw_rect(c_s, Color(0.28, 0.17, 0.08, 0.24))
-		elif b.data.sprite_texture != null or AssetLibrary.get_building_sprite(b.data.visual_style) != null:
-			continue
-		elif b.data.category == BuildingData.Category.MONUMENT:
-			var height_mult := 7.0 + float(b.tier) * 7.5
-			var s_rect := scaled_rect.grow(-10.0)
-			s_rect.position += SHADOW_DIR * height_mult
-			draw_rect(s_rect, SHADOW_COLOR)
-			if b.tier >= 2:
-				var upper_s := scaled_rect.grow(-30.0)
-				upper_s.position += SHADOW_DIR * (height_mult + 6.0)
-				draw_rect(upper_s, Color(0.24, 0.14, 0.07, 0.22))
-		elif b.data.category == BuildingData.Category.STORAGE:
-			var s_rect := scaled_rect.grow(-6.5)
-			s_rect.position += SHADOW_DIR * 15.0
-			draw_rect(s_rect, SHADOW_COLOR)
-		elif b.data.category == BuildingData.Category.EXPLORATION:
-			# Dramatic tall obelisk shaft shadow along late-afternoon sun direction!
-			var base_s := scaled_rect.grow(-14.0)
-			base_s.position += SHADOW_DIR * 12.0
-			draw_rect(base_s, SHADOW_COLOR)
-			var c := scaled_rect.get_center()
-			var tip := c + SHADOW_DIR * 46.0
-			var perp := Vector2(-SHADOW_DIR.y, SHADOW_DIR.x).normalized()
-			draw_colored_polygon(PackedVector2Array([
-				c + perp * 11.0,
-				c - perp * 11.0,
-				tip - perp * 3.0,
-				tip + perp * 3.0,
-			]), SHADOW_COLOR)
-		else:
-			var offset_mag := 14.0 if b.data.category == BuildingData.Category.PRODUCTION else 12.0
-			var s_rect := scaled_rect.grow(-7.5)
-			s_rect.position += SHADOW_DIR * offset_mag
-			draw_rect(s_rect, SHADOW_COLOR)
 
 	for cell_key in grid.decor:
 		var cell: Vector2i = cell_key
@@ -1238,6 +1317,9 @@ func _draw_shadows() -> void:
 			draw_circle(db_sh + Vector2(2.0, -8.0) * s, 8.0 * s, SHADOW_COLOR)
 
 
+const SPRITE_MARGIN := 6.0
+
+
 func _world_sprite(data: BuildingData, tier: int) -> Texture2D:
 	if data.sprite_texture != null:
 		return data.sprite_texture
@@ -1252,7 +1334,7 @@ func _world_sprite(data: BuildingData, tier: int) -> Texture2D:
 func _draw_buildings() -> void:
 	for b_id in simulation.buildings:
 		var b: BuildingInstance = simulation.buildings[b_id]
-		if not _vis_bounds.has_point(b.origin):
+		if not _vis_bounds.intersects(Rect2i(b.origin, b.data.footprint)):
 			continue
 		var rect := b.get_world_rect()
 		var center := rect.get_center()
@@ -1266,19 +1348,17 @@ func _draw_buildings() -> void:
 			if b.is_paused:
 				draw_rect(local_rect.grow(-4.0), Color(0.10, 0.14, 0.22, 0.30))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			_draw_construction_progress_bar(b, rect)
 			continue
 
 		var b_tex := _world_sprite(b.data, b.tier)
 		if b_tex != null:
-			draw_texture_rect(b_tex, local_rect.grow(6.0), false)
+			draw_texture_rect(b_tex, local_rect.grow(SPRITE_MARGIN), false)
 			for item_id in b.data.get_output_item_ids():
 				var visible_count := mini(b.get_output_count(item_id), 4)
 				for i in range(visible_count):
 					var offset := (float(i) - float(visible_count - 1) * 0.5) * 12.0
 					_draw_item_by_id(item_id, Vector2(local_rect.get_center().x + offset, local_rect.end.y - 17.0), 0.55)
 			if b.is_working:
-				_draw_mini_progress_bar(Rect2(local_rect.position.x + 14.0, local_rect.end.y - 8.0, local_rect.size.x - 28.0, 5.0), b.work_progress, Color(0.95, 0.78, 0.24))
 				if b.data.category == BuildingData.Category.EXTRACTION and b.data.placement_mode == BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT and not b.is_paused:
 					_draw_extractor_miner_sprite(b, local_rect)
 		else:
@@ -1338,10 +1418,28 @@ func _draw_buildings() -> void:
 
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+
+func _draw_building_progress_bars() -> void:
+	if simulation == null:
+		return
+	for b_id in simulation.buildings:
+		var b: BuildingInstance = simulation.buildings[b_id]
+		if not _vis_bounds.intersects(Rect2i(b.origin, b.data.footprint)):
+			continue
+		if not _is_cell_revealed_for_draw(b.origin):
+			continue
+		var rect := b.get_world_rect()
+		if b.is_under_construction:
+			_draw_construction_progress_bar(b, rect)
+			continue
 		if b.data.category == BuildingData.Category.MONUMENT:
 			_draw_mastaba_overlay(b, rect)
-		elif b.data.category == BuildingData.Category.EXPLORATION:
-			_draw_obelisk_overlay(b, rect)
+		elif b.is_upgrading:
+			var up_ratio := b.upgrade_progress if b.is_upgrade_funded() else b.get_upgrade_funding_ratio()
+			var up_col := Color(0.32, 0.86, 0.78) if b.is_upgrade_funded() else Color(0.92, 0.64, 0.24)
+			_draw_mini_progress_bar(Rect2(rect.position.x + 14.0, rect.position.y - 10.0, rect.size.x - 28.0, 6.0), up_ratio, up_col)
+		if b.is_working:
+			_draw_mini_progress_bar(Rect2(rect.position.x + 14.0, rect.end.y - 8.0, rect.size.x - 28.0, 5.0), b.work_progress, Color(0.95, 0.78, 0.24))
 
 
 func _get_building_pop_scale(b: BuildingInstance) -> float:
@@ -1349,9 +1447,6 @@ func _get_building_pop_scale(b: BuildingInstance) -> float:
 	if b.pop_anim_timer > 0.0:
 		var t := 1.0 - (b.pop_anim_timer / 0.30)
 		s = 1.0 + sin(t * PI) * 0.14 - (1.0 - t) * (1.0 - t) * 0.30
-	if b.delivery_flash_timer > 0.0:
-		var dt := b.delivery_flash_timer / 0.25
-		s += sin(dt * PI) * 0.035
 	return s
 
 
@@ -1366,44 +1461,53 @@ func _draw_generic_building(b: BuildingInstance, r: Rect2) -> void:
 func _draw_construction_site(b: BuildingInstance, r: Rect2) -> void:
 	var funded := b.is_construction_funded()
 	var p := clampf(b.construction_progress, 0.0, 1.0)
-	var pad := r.grow(-6.0)
+	var draw_r := r.grow(5.0)
+	var frame_sz := CONSTRUCTION_STAGES.get_size() * 0.5
+	var target_tex := _world_sprite(b.data, b.tier)
+
+	# Subtle lively hammer-tap micro-pulse when builders are actively raising the site!
+	if funded and p > 0.0 and not b.is_paused:
+		var pulse := 1.0 + sin(_visual_time * 10.5 + float(b.id) * 1.7) * 0.012
+		var ps := draw_r.size * pulse
+		draw_r = Rect2(draw_r.get_center() - ps * 0.5, ps)
+
+	var draw_stage := func(stage_idx: int, alpha: float) -> void:
+		if alpha <= 0.01:
+			return
+		var src := Rect2(Vector2(stage_idx % 2, stage_idx >> 1) * frame_sz, frame_sz).grow(-2.0)
+		draw_texture_rect_region(CONSTRUCTION_STAGES, draw_r, src, Color(1.0, 1.0, 1.0, alpha))
+
 	if not funded:
-		# Unfunded foundation blueprint: staked sand pad + crisp golden outline awaiting materials!
-		draw_rect(pad, Color(0.84, 0.73, 0.50, 0.50))
-		draw_rect(pad, Color(0.92, 0.68, 0.28, 0.85), false, 2.0)
-		draw_rect(pad.grow(-6.0), Color(0.98, 0.92, 0.74, 0.65), false, 1.4)
-		for corner in [pad.position + Vector2(4, 4), Vector2(pad.end.x - 4, pad.position.y + 4), Vector2(pad.position.x + 4, pad.end.y - 4), pad.end - Vector2(4, 4)]:
-			draw_circle(corner, 3.8, Color(0.56, 0.38, 0.18))
-			draw_circle(corner, 2.0, Color(0.94, 0.78, 0.36))
-		if b.get_construction_funding_ratio() > 0.0:
-			_draw_brick_item(pad.position + Vector2(20.0, pad.size.y * 0.5), 12.0, 7.5)
+		# Unfunded foundation: faint blueprint ghost of the target building inside the staked rope yard!
+		if target_tex != null:
+			draw_texture_rect(target_tex, draw_r.grow(-4.0), false, Color(0.95, 0.90, 0.78, 0.24))
+		draw_stage.call(0, 0.96)
+		var rim_a := 0.50 + 0.25 * sin(_visual_time * 3.2 + float(b.id))
+		draw_rect(r.grow(-5.0), Color(0.95, 0.76, 0.30, rim_a), false, 1.8)
 		return
 
-	# Compacted earthen foundation yard with rope boundary.
-	draw_rect(pad, Color(0.80, 0.68, 0.46, 0.85))
-	draw_rect(pad, Color(0.62, 0.48, 0.28), false, 2.0)
-	draw_rect(pad.grow(-5.0), Color(0.96, 0.90, 0.72, 0.72), false, 1.4)
-
-	# Rising mudbrick/stone walls scaling smoothly with construction_progress!
-	if p > 0.05:
-		var inner := pad.grow(-10.0)
-		var wall_h := inner.size.y * clampf(p, 0.12, 1.0)
-		var wall_rect := Rect2(Vector2(inner.position.x, inner.end.y - wall_h), Vector2(inner.size.x, wall_h))
-		draw_rect(wall_rect, Color(0.84, 0.71, 0.50, 0.55 + 0.45 * p))
-		draw_rect(wall_rect, Color(0.54, 0.38, 0.20, 0.85), false, 1.8)
-		if p > 0.45:
-			draw_rect(wall_rect.grow(-5.0), Color(0.92, 0.83, 0.64, 0.65 * p))
-
-	# Wooden scaffolding planks & corner stakes.
-	draw_rect(Rect2(pad.position + Vector2(8.0, 10.0), Vector2(pad.size.x - 16.0, 6.0)), Color(0.64, 0.44, 0.22))
-	draw_rect(Rect2(pad.position + Vector2(8.0, pad.size.y - 16.0), Vector2(pad.size.x - 16.0, 6.0)), Color(0.64, 0.44, 0.22))
-	for corner in [pad.position + Vector2(4, 4), Vector2(pad.end.x - 4, pad.position.y + 4), Vector2(pad.position.x + 4, pad.end.y - 4), pad.end - Vector2(4, 4)]:
-		draw_circle(corner, 4.2, Color(0.45, 0.28, 0.14))
-		draw_circle(corner, 2.4, Color(0.76, 0.56, 0.30))
-
-	# Stacked brick pile waiting on site.
-	_draw_brick_item(pad.position + Vector2(20.0, pad.size.y * 0.5), 13.0, 8.0)
-	_draw_brick_item(pad.position + Vector2(24.0, pad.size.y * 0.5 + 8.0), 13.0, 8.0)
+	# Funded & actively building: smooth 4-stage progression -> reveals the real finished building!
+	if p < 0.32:
+		var t := clampf(p / 0.32, 0.0, 1.0)
+		if target_tex != null:
+			draw_texture_rect(target_tex, draw_r.grow(-4.0), false, Color(1.0, 1.0, 1.0, lerpf(0.24, 0.14, t)))
+		draw_stage.call(0, 1.0 - t * 0.85)
+		draw_stage.call(1, t)
+	elif p < 0.65:
+		var t := clampf((p - 0.32) / 0.33, 0.0, 1.0)
+		draw_stage.call(1, 1.0 - t * 0.85)
+		draw_stage.call(2, t)
+	elif p < 0.88:
+		var t := clampf((p - 0.65) / 0.23, 0.0, 1.0)
+		draw_stage.call(2, 1.0 - t * 0.85)
+		draw_stage.call(3, t)
+	else:
+		var t := clampf((p - 0.88) / 0.12, 0.0, 1.0)
+		if target_tex != null:
+			draw_texture_rect(target_tex, draw_r, false, Color(1.0, 1.0, 1.0, t))
+			draw_stage.call(3, 1.0 - t * 0.85)
+		else:
+			draw_stage.call(3, 1.0)
 
 
 func _draw_construction_progress_bar(b: BuildingInstance, rect: Rect2) -> void:
@@ -1562,7 +1666,7 @@ func _draw_water_pump(b: BuildingInstance, r: Rect2) -> void:
 	var pivot := Vector2(basin.end.x + 4.0, basin_c.y)
 	var bucket_pt := Vector2(basin_c.x - 4.0, basin_c.y + swing)
 	var weight_pt := Vector2(pivot.x + 14.0, basin_c.y - swing * 0.5)
-	draw_line(bucket_pt + Vector2(3, 4), weight_pt + Vector2(3, 4), SHADOW_COLOR, 4.0)
+
 	draw_line(bucket_pt, weight_pt, Color(0.50, 0.32, 0.16), 4.0)
 	draw_circle(pivot, 5.0, Color(0.42, 0.26, 0.13))
 	draw_circle(bucket_pt, 5.5, Color(0.16, 0.48, 0.68))
@@ -1615,7 +1719,7 @@ func _draw_limestone_quarry(b: BuildingInstance, r: Rect2) -> void:
 	var pivot := Vector2(pit.end.x + 4.0, pit.get_center().y - 10.0)
 	var swing := sin(b.work_anim_phase) * 5.0 if b.is_working else 0.0
 	var tip := Vector2(pit.get_center().x - 2.0 + swing, pit.get_center().y + 10.0)
-	draw_line(pivot + Vector2(3, 4), tip + Vector2(3, 4), SHADOW_COLOR, 4.5)
+
 	draw_line(pivot, tip, Color(0.48, 0.32, 0.17), 4.5)
 	draw_circle(pivot, 5.5, Color(0.40, 0.25, 0.12))
 	_draw_limestone_chunk(tip, 0.78)
@@ -2006,7 +2110,7 @@ func _draw_bakery(b: BuildingInstance, r: Rect2) -> void:
 
 	# Round domed mudbrick bread oven (top-left).
 	var oven_c := Vector2(r.position.x + 38.0, r.position.y + 38.0)
-	draw_circle(oven_c + Vector2(4, 5), 22.0, SHADOW_COLOR)
+
 	draw_circle(oven_c, 22.0, Color(0.66, 0.36, 0.20))
 	draw_circle(oven_c + Vector2(-2, -2), 16.0, Color(0.80, 0.48, 0.28))
 	if b.is_working:
@@ -2112,7 +2216,7 @@ func _draw_foundry(
 
 	# Left half: Stone smelting furnace & crucible dome.
 	var kiln_c := Vector2(r.position.x + 38.0, r.position.y + 38.0)
-	draw_circle(kiln_c + Vector2(4, 5), 22.0, SHADOW_COLOR)
+
 	draw_circle(kiln_c, 22.0, Color(0.45, 0.36, 0.28))
 	draw_circle(kiln_c, 16.5, Color(0.60, 0.48, 0.38))
 	if b.is_working:
@@ -2283,29 +2387,29 @@ func _draw_step_pyramid(b: BuildingInstance, r: Rect2) -> void:
 
 	elif tier == 1:
 		# Step 1 + Step 2 broad limestone base!
-		_draw_pyramid_step_layer(terrace.grow(-6.0), Color(0.78, 0.70, 0.52), Color(0.91, 0.86, 0.71), 4.0)
-		_draw_pyramid_step_layer(terrace.grow(-24.0), Color(0.76, 0.67, 0.49), Color(0.93, 0.88, 0.74), 5.0)
+		_draw_pyramid_step_layer(terrace.grow(-6.0), Color(0.78, 0.70, 0.52), Color(0.91, 0.86, 0.71))
+		_draw_pyramid_step_layer(terrace.grow(-24.0), Color(0.76, 0.67, 0.49), Color(0.93, 0.88, 0.74))
 		# Construction ramp on south face.
 		draw_rect(Rect2(-18, terrace.end.y - 16, 36, 16), Color(0.79, 0.64, 0.42))
 		draw_rect(Rect2(-18, terrace.end.y - 16, 36, 16), Color(0.48, 0.35, 0.19), false, 1.5)
 
 	elif tier == 2:
 		# 4 majestic rising limestone pyramid steps with lapis-gold frieze!
-		_draw_pyramid_step_layer(terrace.grow(-4.0), Color(0.78, 0.70, 0.52), Color(0.92, 0.87, 0.73), 4.0)
+		_draw_pyramid_step_layer(terrace.grow(-4.0), Color(0.78, 0.70, 0.52), Color(0.92, 0.87, 0.73))
 		draw_rect(terrace.grow(-14.0), Color(0.16, 0.45, 0.56), false, 3.5)
-		_draw_pyramid_step_layer(terrace.grow(-22.0), Color(0.77, 0.68, 0.50), Color(0.94, 0.89, 0.76), 5.5)
-		_draw_pyramid_step_layer(terrace.grow(-40.0), Color(0.75, 0.66, 0.48), Color(0.96, 0.91, 0.79), 6.0)
-		_draw_pyramid_step_layer(terrace.grow(-58.0), Color(0.80, 0.68, 0.44), Color(0.98, 0.94, 0.82), 6.5)
+		_draw_pyramid_step_layer(terrace.grow(-22.0), Color(0.77, 0.68, 0.50), Color(0.94, 0.89, 0.76))
+		_draw_pyramid_step_layer(terrace.grow(-40.0), Color(0.75, 0.66, 0.48), Color(0.96, 0.91, 0.79))
+		_draw_pyramid_step_layer(terrace.grow(-58.0), Color(0.80, 0.68, 0.44), Color(0.98, 0.94, 0.82))
 
 	else:
 		# Completed 6-step Royal Step Pyramid of Saqqara with gilded pyramidion & ceremonial colonnade!
-		_draw_pyramid_step_layer(terrace.grow(-2.0), Color(0.81, 0.73, 0.55), Color(0.95, 0.91, 0.78), 4.0)
+		_draw_pyramid_step_layer(terrace.grow(-2.0), Color(0.81, 0.73, 0.55), Color(0.95, 0.91, 0.78))
 		draw_rect(terrace.grow(-11.0), Color(0.15, 0.50, 0.54), false, 4.0)
 		draw_rect(terrace.grow(-15.0), Color(0.94, 0.75, 0.25), false, 1.8)
-		_draw_pyramid_step_layer(terrace.grow(-20.0), Color(0.80, 0.72, 0.54), Color(0.96, 0.92, 0.80), 5.0)
-		_draw_pyramid_step_layer(terrace.grow(-36.0), Color(0.79, 0.71, 0.53), Color(0.97, 0.94, 0.83), 5.5)
-		_draw_pyramid_step_layer(terrace.grow(-52.0), Color(0.78, 0.70, 0.52), Color(0.98, 0.95, 0.86), 6.0)
-		_draw_pyramid_step_layer(terrace.grow(-68.0), Color(0.84, 0.70, 0.34), Color(0.99, 0.90, 0.48), 6.5)
+		_draw_pyramid_step_layer(terrace.grow(-20.0), Color(0.80, 0.72, 0.54), Color(0.96, 0.92, 0.80))
+		_draw_pyramid_step_layer(terrace.grow(-36.0), Color(0.79, 0.71, 0.53), Color(0.97, 0.94, 0.83))
+		_draw_pyramid_step_layer(terrace.grow(-52.0), Color(0.78, 0.70, 0.52), Color(0.98, 0.95, 0.86))
+		_draw_pyramid_step_layer(terrace.grow(-68.0), Color(0.84, 0.70, 0.34), Color(0.99, 0.90, 0.48))
 		# Gleaming golden royal apex pyramidion!
 		var apex := terrace.grow(-80.0)
 		draw_rect(apex, Color(0.99, 0.84, 0.26))
@@ -2317,8 +2421,8 @@ func _draw_step_pyramid(b: BuildingInstance, r: Rect2) -> void:
 			draw_circle(Vector2(cx, terrace.end.y - 5.0), 3.0, Color(0.94, 0.75, 0.25))
 
 
-func _draw_pyramid_step_layer(rect: Rect2, bevel_col: Color, top_col: Color, shadow_mag: float) -> void:
-	draw_rect(Rect2(rect.position + SHADOW_DIR * shadow_mag, rect.size), Color(0.26, 0.16, 0.08, 0.28))
+func _draw_pyramid_step_layer(rect: Rect2, bevel_col: Color, top_col: Color) -> void:
+
 	draw_rect(rect, bevel_col)
 	draw_rect(rect.grow(-6.0), top_col)
 	draw_rect(rect, Color(0.49, 0.39, 0.25), false, 1.8)
@@ -2367,7 +2471,7 @@ func _draw_mastaba(b: BuildingInstance, r: Rect2) -> void:
 		draw_rect(lower_top.grow(-4.0), Color(0.18, 0.41, 0.54), false, 4.0)
 
 		var upper := lower_top.grow(-20.0)
-		draw_rect(Rect2(upper.position + SHADOW_DIR * 7.0, upper.size), Color(0.28, 0.18, 0.09, 0.34))
+
 		draw_rect(upper, Color(0.73, 0.53, 0.33))
 		var upper_top := upper.grow(-10.0)
 		draw_rect(upper_top, Color(0.93, 0.86, 0.69))
@@ -2387,7 +2491,7 @@ func _draw_mastaba(b: BuildingInstance, r: Rect2) -> void:
 		draw_rect(lower_top.grow(-9.0), Color(0.91, 0.71, 0.24), false, 2.0)
 
 		var upper := lower_top.grow(-22.0)
-		draw_rect(Rect2(upper.position + SHADOW_DIR * 9.0, upper.size), Color(0.26, 0.16, 0.08, 0.36))
+
 		draw_rect(upper, Color(0.82, 0.73, 0.54))
 		var upper_top := upper.grow(-10.0)
 		draw_rect(upper_top, Color(0.98, 0.94, 0.83))
@@ -2400,7 +2504,7 @@ func _draw_mastaba(b: BuildingInstance, r: Rect2) -> void:
 		draw_rect(cap, Color(0.62, 0.43, 0.11), false, 2.0)
 
 		for cx in [-18.0, 18.0]:
-			draw_circle(Vector2(cx, lower.end.y - 4.0) + Vector2(3, 4), 7.5, SHADOW_COLOR)
+
 			draw_circle(Vector2(cx, lower.end.y - 4.0), 7.5, Color(0.96, 0.91, 0.78))
 			draw_circle(Vector2(cx, lower.end.y - 4.0), 4.5, Color(0.91, 0.71, 0.24))
 
@@ -2472,6 +2576,72 @@ func _draw_selection_highlight() -> void:
 	draw_line(bl, bl + Vector2(0, -corner_len), c_col, 3.6)
 	draw_line(br, br + Vector2(-corner_len, 0), c_col, 3.6)
 	draw_line(br, br + Vector2(0, -corner_len), c_col, 3.6)
+
+	# Anno 1800 road-network coverage highlight for selected civic services!
+	if b.data.service_radius > 0:
+		_draw_service_road_coverage(b.origin, b.data.footprint, b.data.service_radius)
+	elif b.data.placement_mode == BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT and b.data.required_deposit_id != &"":
+		_draw_extraction_radius_preview(b.origin, b.data.footprint, b.data.required_deposit_id)
+	elif b.data.id == &"fishery":
+		_draw_extraction_radius_preview(b.origin, b.data.footprint, &"fish")
+
+
+func _draw_extraction_radius_preview(origin: Vector2i, footprint: Vector2i, dep_id: StringName) -> void:
+	if simulation == null or simulation.grid == null or dep_id == &"":
+		return
+	var ts := float(WorldGrid.TILE_SIZE)
+	var center := Vector2((float(origin.x) + float(footprint.x) * 0.5) * ts, (float(origin.y) + float(footprint.y) * 0.5) * ts)
+	var rad_px := (float(WorldGrid.EXTRACTION_RADIUS_TILES) + float(maxi(footprint.x, footprint.y)) * 0.5) * ts
+	draw_circle(center, rad_px, Color(0.96, 0.78, 0.28, 0.10))
+	draw_arc(center, rad_px, 0.0, TAU, 56, Color(0.98, 0.84, 0.36, 0.78), 2.2, true)
+	var occ: Array[Vector2i] = []
+	for dy in range(footprint.y):
+		for dx in range(footprint.x):
+			occ.append(origin + Vector2i(dx, dy))
+	for dc in simulation.grid.get_deposit_cells_in_radius(occ, dep_id, WorldGrid.EXTRACTION_RADIUS_TILES):
+		if not _vis_bounds.has_point(dc):
+			continue
+		var dr := Rect2(Vector2(dc.x * ts, dc.y * ts), Vector2(ts, ts)).grow(-3.0)
+		draw_rect(dr, Color(0.98, 0.86, 0.34, 0.24))
+		draw_rect(dr, Color(1.0, 0.90, 0.42, 0.88), false, 2.0)
+
+
+func _draw_service_road_coverage(origin: Vector2i, footprint: Vector2i, radius_tiles: int) -> void:
+	if simulation == null or simulation.grid == null or radius_tiles <= 0:
+		return
+	var road_cells := CitizenNeedsSystem.compute_service_road_cells(simulation.grid, origin, footprint, radius_tiles)
+	if road_cells.is_empty():
+		return
+	var ts := float(WorldGrid.TILE_SIZE)
+	var inv_r := 1.0 / float(maxi(1, radius_tiles))
+	for cell_v in road_cells:
+		var c: Vector2i = cell_v
+		if not _vis_bounds.has_point(c):
+			continue
+		var t := clampf(float(road_cells[cell_v]) * inv_r, 0.0, 1.0)
+		var fill_c := Color(0.22, 0.88, 0.48, 0.44).lerp(Color(0.86, 0.88, 0.28, 0.24), t)
+		var r := Rect2(Vector2(c.x * ts, c.y * ts), Vector2(ts, ts)).grow(-4.0)
+		draw_rect(r, fill_c)
+		draw_rect(r, Color(fill_c.r, fill_c.g, fill_c.b, fill_c.a + 0.28), false, 1.6)
+	# Highlight all covered houses with a crisp emerald-gold aura!
+	for b_id in simulation.buildings:
+		var h: BuildingInstance = simulation.buildings[b_id]
+		if h.data.id != DataRegistry.BUILDING_WORKER_HUT and h.data.id != DataRegistry.BUILDING_ARTISAN_HOUSE:
+			continue
+		if not _vis_bounds.intersects(Rect2i(h.origin, h.data.footprint)):
+			continue
+		var covered := false
+		for hc in h.occupied_cells:
+			for d in WorldGrid.CARDINAL_DIRS:
+				if road_cells.has(hc + d):
+					covered = true
+					break
+			if covered:
+				break
+		if covered:
+			var hr := h.get_world_rect().grow(2.0)
+			draw_rect(hr, Color(0.24, 0.90, 0.52, 0.16))
+			draw_rect(hr, Color(0.34, 0.96, 0.58, 0.86), false, 2.2)
 
 
 func _draw_extractor_miner_sprite(b: BuildingInstance, r: Rect2) -> void:
@@ -2696,27 +2866,57 @@ func _draw_item_by_id(item_id: StringName, pos: Vector2, scale_f: float) -> void
 			draw_circle(pos, 6.5 * scale_f, col)
 
 
+func _draw_mesa_rocks() -> void:
+	var grid := simulation.grid
+	var sheet := AssetLibrary.get_tile_texture(&"rocks_mesa")
+	if sheet == null:
+		return
+	var scales: Dictionary[Vector2i, float] = {}
+	for y in range(_vis_bounds.position.y, _vis_bounds.end.y):
+		for x in range(_vis_bounds.position.x, _vis_bounds.end.x):
+			var cell := Vector2i(x, y)
+			if grid.is_rock(cell) and _is_cell_revealed_for_draw(cell):
+				scales[cell] = 1.06
+	if not scales.is_empty():
+		_draw_rock_cluster(sheet, scales)
+
+
 func _draw_decor() -> void:
 	var grid := simulation.grid
-	for cell_key in grid.decor:
-		var cell: Vector2i = cell_key
-		if not _vis_bounds.has_point(cell) or not _is_cell_revealed_for_draw(cell):
+	var ruins_sheet := AssetLibrary.get_tile_texture(&"ruins_obstacles")
+	var micro_sheet := AssetLibrary.get_tile_texture(&"desert_micro_props")
+	for cell in grid.get_decor_in_rect(_vis_bounds):
+		if not _is_cell_revealed_for_draw(cell):
 			continue
-		var item: Dictionary = grid.decor[cell_key]
+		var item: Dictionary = grid.decor[cell]
 		var center := grid.cell_to_world_center(cell) + Vector2(item["offset"])
 		var s := float(item["scale"])
 		var variant := int(item["variant"])
-		if item["kind"] == &"rock":
+		var kind: StringName = item["kind"]
+		if kind == &"ruins" and ruins_sheet != null:
+			var half := ruins_sheet.get_size() * 0.5
+			var idx := variant % 4
+			var src := Rect2(Vector2(idx % 2, idx >> 1) * half, half).grow(-2.0)
+			var draw_sz := Vector2.ONE * (62.0 * s)
+			draw_texture_rect_region(ruins_sheet, Rect2(center - draw_sz * 0.5 + Vector2(5.0, 6.0), draw_sz), src, Color(0.18, 0.10, 0.04, 0.28))
+			draw_texture_rect_region(ruins_sheet, Rect2(center - draw_sz * 0.5, draw_sz), src, Color.WHITE)
+		elif kind in [&"micro_grass", &"micro_scrub", &"micro_pebbles", &"micro_bush"] and micro_sheet != null:
+			var half := micro_sheet.get_size() * 0.5
+			var q_idx := 0 if kind == &"micro_grass" else (1 if kind == &"micro_scrub" else (2 if kind == &"micro_pebbles" else 3))
+			var src := Rect2(Vector2(q_idx % 2, q_idx >> 1) * half, half).grow(-2.0)
+			var draw_sz := Vector2.ONE * (36.0 * s)
+			draw_texture_rect_region(micro_sheet, Rect2(center - draw_sz * 0.5, draw_sz), src, Color(1.0, 1.0, 1.0, 0.90))
+		elif kind == &"rock":
 			_draw_desert_rock(center, s, variant)
-		elif item["kind"] == &"palm":
+		elif kind == &"palm":
 			_draw_palm_tree(center, s, variant, float(cell.x) * 0.7 + float(cell.y) * 0.5)
-		elif item["kind"] == &"ruins":
+		elif kind == &"ruins":
 			_draw_ancient_ruins(center, s, variant)
-		elif item["kind"] == &"scrub":
+		elif kind == &"scrub":
 			_draw_desert_scrub(center, s, variant, float(cell.x) * 0.9 + float(cell.y) * 0.6)
-		elif item["kind"] == &"bones":
+		elif kind == &"bones":
 			_draw_desert_bones(center, s, variant)
-		elif item["kind"] == &"dune_boulder":
+		elif kind == &"dune_boulder":
 			_draw_dune_boulder(center, s, variant)
 
 
@@ -2872,28 +3072,74 @@ func _draw_placement_hints() -> void:
 
 
 func _draw_selection_flow_lines() -> void:
-	if selected_building_id == -1 or simulation == null or not simulation.buildings.has(selected_building_id):
+	if simulation == null:
+		return
+
+	# 1. Selected Worker: golden halo + animated dashed line directly to its active destination!
+	if selected_worker_id != -1:
+		if not simulation.workers.has(selected_worker_id):
+			selected_worker_id = -1
+		else:
+			var sw: WorkerAgent = simulation.workers[selected_worker_id]
+			var pulse := 0.5 + 0.5 * sin(_visual_time * 5.0)
+			draw_arc(sw.world_pos, 15.0 + pulse * 3.0, 0.0, TAU, 24, Color(1.0, 0.88, 0.34, 0.95), 2.5)
+			var dest_id := sw.home_building_id if sw.state == WorkerAgent.State.RETURNING else sw.target_building_id
+			if simulation.buildings.has(dest_id):
+				var dest_b: BuildingInstance = simulation.buildings[dest_id]
+				var dest_c := dest_b.get_world_center()
+				var line_col := Color(0.99, 0.80, 0.28, 0.92) if (sw.is_builder() or sw.state == WorkerAgent.State.RETURNING) else Color(0.32, 0.92, 0.96, 0.92)
+				_draw_dashed_line_to(sw.world_pos, dest_c, line_col, 2.8)
+				draw_arc(dest_c, 18.0 + pulse * 4.0, 0.0, TAU, 28, line_col, 2.4)
+
+	# 2. Selected Building: show every active worker/builder currently serving or departing from it!
+	if selected_building_id == -1 or not simulation.buildings.has(selected_building_id):
 		return
 	var sel_b: BuildingInstance = simulation.buildings[selected_building_id]
 	var sel_c := sel_b.get_world_center()
-	var drawn_pairs: Dictionary = {}
 
 	for w_id in simulation.workers:
 		var w: WorkerAgent = simulation.workers[w_id]
-		if not w.is_carrying_to_target():
+		var is_incoming := (w.target_building_id == selected_building_id and w.state != WorkerAgent.State.RETURNING)
+		var is_outgoing := (w.home_building_id == selected_building_id)
+		if not is_incoming and not is_outgoing:
 			continue
-		if w.home_building_id == selected_building_id and simulation.buildings.has(w.target_building_id):
-			var key := "out_%d" % w.target_building_id
-			if not drawn_pairs.has(key):
-				drawn_pairs[key] = true
-				var tgt: BuildingInstance = simulation.buildings[w.target_building_id]
-				_draw_animated_flow_arrow(sel_c, tgt.get_world_center(), Color(0.99, 0.82, 0.30, 0.82))
-		elif w.target_building_id == selected_building_id and simulation.buildings.has(w.home_building_id):
-			var key := "in_%d" % w.home_building_id
-			if not drawn_pairs.has(key):
-				drawn_pairs[key] = true
-				var src: BuildingInstance = simulation.buildings[w.home_building_id]
-				_draw_animated_flow_arrow(src.get_world_center(), sel_c, Color(0.32, 0.86, 0.96, 0.82))
+		if is_incoming:
+			var in_col := Color(0.36, 0.94, 0.68, 0.90) if w.is_builder() else Color(0.32, 0.88, 0.98, 0.88)
+			draw_arc(w.world_pos, 13.0, 0.0, TAU, 20, in_col, 2.2)
+			_draw_dashed_line_to(w.world_pos, sel_c, in_col, 2.4)
+		elif is_outgoing:
+			var out_col := Color(0.99, 0.82, 0.30, 0.85)
+			var tgt_pos := sel_c
+			if w.state != WorkerAgent.State.RETURNING and simulation.buildings.has(w.target_building_id):
+				tgt_pos = (simulation.buildings[w.target_building_id] as BuildingInstance).get_world_center()
+			draw_arc(w.world_pos, 12.0, 0.0, TAU, 20, out_col, 2.0)
+			_draw_dashed_line_to(w.world_pos, tgt_pos, out_col, 2.2)
+
+
+func _draw_dashed_line_to(from_pt: Vector2, to_pt: Vector2, col: Color, width: float = 2.4) -> void:
+	var diff := to_pt - from_pt
+	var length := diff.length()
+	if length < 14.0:
+		return
+	var dir := diff / length
+	var perp := Vector2(-dir.y, dir.x)
+	var dash_len := 10.0
+	var gap_len := 8.0
+	var cycle := dash_len + gap_len
+	var phase := fposmod(_visual_time * 38.0, cycle)
+	var d := phase
+	while d < length - 8.0:
+		var p0 := from_pt + dir * d
+		var p1 := from_pt + dir * minf(d + dash_len, length - 6.0)
+		draw_line(p0, p1, col, width, true)
+		d += cycle
+	# Crisp arrowhead at destination
+	var tip := to_pt - dir * 8.0
+	draw_polyline(PackedVector2Array([
+		tip - dir * 9.0 + perp * 5.5,
+		tip,
+		tip - dir * 9.0 - perp * 5.5,
+	]), col, width, true)
 
 
 func _draw_animated_flow_arrow(from_pt: Vector2, to_pt: Vector2, col: Color) -> void:
@@ -3106,6 +3352,8 @@ func _draw_palm_tree(center: Vector2, s: float, variant: int, phase: float) -> v
 
 func _draw_status_badges() -> void:
 	var bob := sin(simulation.sim_time * 3.6) * 2.6
+	var has_wf_shortage := simulation.get_workforce_efficiency() < 0.999
+	var no_free_builders := simulation.get_available_worker_count() == 0
 	for b_id in simulation.buildings:
 		var b: BuildingInstance = simulation.buildings[b_id]
 		var rect := b.get_world_rect()
@@ -3143,7 +3391,24 @@ func _draw_status_badges() -> void:
 						p_anchor + Vector2(4.5, -2.5),
 					]), p_arrow, 2.2)
 
-		if b.status_flag == BuildingInstance.StatusFlag.NONE or b.status_flag == BuildingInstance.StatusFlag.UNDER_CONSTRUCTION or b.status_flag == BuildingInstance.StatusFlag.AWAITING_MATERIALS:
+		if b.status_flag == BuildingInstance.StatusFlag.NONE:
+			if b.data.category == BuildingData.Category.HOUSING and b.data.service_radius <= 0 and b.road_connected and not b.is_paused and not b.is_under_construction and simulation.citizen_needs != null:
+				var missing_ess := simulation.citizen_needs.get_house_missing_essential_items(b.data.id)
+				if not missing_ess.is_empty():
+					var h_anchor := Vector2(rect.end.x - 16.0, rect.position.y + 14.0 + bob)
+					var m_count := missing_ess.size()
+					for idx in range(m_count):
+						var offset_x := -float(m_count - 1 - idx) * 28.0
+						_draw_missing_item_badge(h_anchor + Vector2(offset_x, 0.0), missing_ess[idx], true)
+			elif has_wf_shortage and SimulationEngine.get_building_workforce_required(b) > 0:
+				var wf_anchor := Vector2(rect.end.x - 16.0, rect.position.y + 14.0 + bob)
+				_draw_workforce_shortage_badge(wf_anchor, false)
+			continue
+
+		if b.status_flag == BuildingInstance.StatusFlag.UNDER_CONSTRUCTION or b.status_flag == BuildingInstance.StatusFlag.AWAITING_MATERIALS:
+			if no_free_builders and simulation.is_construction_site_awaiting_worker(b):
+				var site_anchor := Vector2(rect.end.x - 16.0, rect.position.y + 14.0 + bob)
+				_draw_workforce_shortage_badge(site_anchor, true)
 			continue
 
 		var anchor := Vector2(rect.end.x - 16.0, rect.position.y + 14.0 + bob)
@@ -3197,13 +3462,28 @@ func _draw_status_badges() -> void:
 				draw_rect(Rect2(anchor + Vector2(1.6, -5.5), Vector2(3.6, 11.0)), Color(0.20, 0.46, 0.70))
 
 
-func _draw_missing_item_badge(anchor: Vector2, item_id: StringName) -> void:
+func _draw_workforce_shortage_badge(anchor: Vector2, is_construction_wait: bool) -> void:
+	var badge_r := 13.0
+	var ring_col := Color(0.92, 0.56, 0.14) if is_construction_wait else Color(0.88, 0.22, 0.18)
+	draw_circle(anchor + Vector2(2, 3), badge_r, Color(0.15, 0.08, 0.03, 0.38))
+	draw_circle(anchor, badge_r, Color(0.99, 0.95, 0.88))
+	draw_arc(anchor, badge_r, 0.0, TAU, 24, ring_col, 2.8)
+	# Crisp worker head & shoulders silhouette
+	var fig_col := Color(0.32, 0.20, 0.12)
+	draw_circle(anchor + Vector2(-2.2, -3.5), 2.8, fig_col)
+	draw_arc(anchor + Vector2(-2.2, 5.2), 5.0, PI + 0.25, TAU - 0.25, 12, fig_col, 2.8)
+	# Bold alert exclamation mark on the right side
+	draw_line(anchor + Vector2(5.2, -5.8), anchor + Vector2(5.2, 1.2), ring_col, 2.5)
+	draw_circle(anchor + Vector2(5.2, 4.6), 1.5, ring_col)
+
+
+func _draw_missing_item_badge(anchor: Vector2, item_id: StringName, is_citizen_need: bool = false) -> void:
 	var badge_r := 13.0
 	var item_data := simulation.registry.get_item(item_id)
-	var ring_col := Color(0.88, 0.58, 0.16)
-	if item_data != null and item_data.icon_shape == &"water_jar":
+	var ring_col := Color(0.84, 0.25, 0.18) if is_citizen_need else Color(0.88, 0.58, 0.16)
+	if not is_citizen_need and item_data != null and item_data.icon_shape == &"water_jar":
 		ring_col = Color(0.20, 0.62, 0.82)
-	elif item_data != null and item_data.icon_shape == &"limestone_chunk":
+	elif not is_citizen_need and item_data != null and item_data.icon_shape == &"limestone_chunk":
 		ring_col = Color(0.55, 0.51, 0.43)
 
 	draw_circle(anchor + Vector2(2, 3), badge_r, Color(0.15, 0.08, 0.03, 0.35))
@@ -3218,6 +3498,11 @@ func _draw_missing_item_badge(anchor: Vector2, item_id: StringName) -> void:
 		_draw_item_by_id(item_id, anchor, 0.9)
 
 	var mark := anchor + Vector2(8, 8)
+	if is_citizen_need:
+		var mood_tex := AssetLibrary.get_ui_icon(&"mood_unhappy")
+		if mood_tex != null:
+			draw_texture_rect(mood_tex, Rect2(mark - Vector2(7, 7), Vector2(14, 14)), false)
+			return
 	draw_circle(mark, 5.4, Color("fff3db"), true, -1.0, true)
 	draw_circle(mark, 4.5, Color("cd3925"), true, -1.0, true)
 	draw_line(mark - Vector2(2.7, 0), mark + Vector2(2.7, 0), Color.WHITE, 1.7, true)
@@ -3256,6 +3541,17 @@ func _draw_tool_preview() -> void:
 			var b: BuildingInstance = simulation.buildings[b_id]
 			draw_rect(b.get_world_rect().grow(2.0), Color(0.98, 0.88, 0.55, 0.45), false, 2.0)
 		elif b_id == -1 and _is_cell_revealed_for_draw(preview_cell):
+			var hovered_poi := simulation.exploration_pois.get_any_poi_at_cell(preview_cell) if simulation.exploration_pois != null else {}
+			if not hovered_poi.is_empty() and bool(hovered_poi.get("discovered", false)):
+				var p_kind := StringName(hovered_poi["kind"])
+				var p_name := str(simulation.exploration_pois.POI_DEFS.get(p_kind, {}).get("name_fr", "Vestige"))
+				var p_wp: Vector2 = hovered_poi["world_pos"]
+				if bool(hovered_poi["excavated"]):
+					var cd_txt := ExplorationPoiSystem.format_cooldown_mmss(float(hovered_poi.get("respawn_remaining", 0.0)))
+					_draw_preview_badge(p_wp + Vector2(0, 56), "%s — Régénération : %s" % [p_name, cd_txt], false)
+				else:
+					_draw_preview_badge(p_wp + Vector2(0, 56), "%s — Prêt à récolter (E)" % p_name, false)
+				return
 			var dep_id := grid.get_deposit(preview_cell)
 			if dep_id != &"":
 				var dep_name := simulation.registry.get_item_display_name(dep_id)
@@ -3263,7 +3559,8 @@ func _draw_tool_preview() -> void:
 				var max_a := grid.get_deposit_max_amount(preview_cell)
 				var cell_rect := Rect2(grid.cell_to_world_origin(preview_cell), Vector2(ts, ts))
 				draw_rect(cell_rect.grow(-2.0), Color(0.98, 0.86, 0.42, 0.65), false, 2.0)
-				_draw_preview_badge(cell_rect.get_center() + Vector2(0, 44), "%s : %d / %d" % [dep_name, rem, max_a], false)
+				var dep_badge := ("%s — Gisement durable" % dep_name) if simulation.sustainable_deposits else ("%s : %d / %d" % [dep_name, rem, max_a])
+				_draw_preview_badge(cell_rect.get_center() + Vector2(0, 44), dep_badge, false)
 		return
 
 	if preview_tool == &"blueprint_copy":
@@ -3379,9 +3676,15 @@ func _draw_tool_preview() -> void:
 					draw_circle(rc, 6.5, Color(0.24, 0.88, 0.78, 0.88))
 					draw_arc(rc, 6.5, 0.0, TAU, 16, Color(0.98, 0.94, 0.78, 0.95), 1.5)
 
-	# Preview coverage / influence radius for defense, nursery & survey buildings!
+	# Preview coverage / influence radius for civic services (Anno road-BFS), extractors (4-tile radius), defense, nursery & survey buildings!
 	var preview_center := ghost_rect.get_center()
-	if b_data.defense_radius > 0.0:
+	if b_data.service_radius > 0:
+		_draw_service_road_coverage(preview_cell, b_data.footprint, b_data.service_radius)
+	elif b_data.placement_mode == BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT and b_data.required_deposit_id != &"":
+		_draw_extraction_radius_preview(preview_cell, b_data.footprint, b_data.required_deposit_id)
+	elif b_data.id == &"fishery":
+		_draw_extraction_radius_preview(preview_cell, b_data.footprint, &"fish")
+	elif b_data.defense_radius > 0.0:
 		var rad_px := b_data.defense_radius * ts
 		draw_circle(preview_center, rad_px, Color(0.18, 0.78, 0.68, 0.13))
 		draw_arc(preview_center, rad_px, 0.0, TAU, 56, Color(0.24, 0.90, 0.78, 0.78), 2.2, true)
@@ -3786,12 +4089,15 @@ func _draw_bandits_and_expeditions() -> void:
 		if not bool(camp["discovered"]) or bool(camp["neutralized"]):
 			continue
 		var c: Vector2i = camp["cell"]
-		if not _vis_bounds.has_point(c):
+		if not _vis_bounds.grow(2).has_point(c):
 			continue
 		var wp: Vector2 = camp["world_pos"]
-		draw_texture_rect(BANDIT_CAMP, Rect2(wp - Vector2(32, 32), Vector2(64, 64)), false)
-		draw_string_outline(font, wp + Vector2(-32, -32), "Camp", HORIZONTAL_ALIGNMENT_CENTER, 64, 11, 3, Color("451910"))
-		draw_string(font, wp + Vector2(-32, -32), "Camp", HORIZONTAL_ALIGNMENT_CENTER, 64, 11, Color("ffe4ad"))
+		var camp_sz := Vector2(WorldGrid.TILE_SIZE * 2, WorldGrid.TILE_SIZE * 2)
+		var camp_rect := Rect2(wp - camp_sz * 0.5, camp_sz)
+		draw_texture_rect(BANDIT_CAMP, Rect2(camp_rect.position + Vector2(4.0, 6.0), camp_sz), false, Color(0.20, 0.11, 0.05, 0.28))
+		draw_texture_rect(BANDIT_CAMP, camp_rect, false)
+		draw_string_outline(font, wp + Vector2(-64, -66), "Camp de bandits", HORIZONTAL_ALIGNMENT_CENTER, 128, 12, 3, Color("451910"))
+		draw_string(font, wp + Vector2(-64, -66), "Camp de bandits", HORIZONTAL_ALIGNMENT_CENTER, 128, 12, Color("ffe4ad"))
 
 	for rid in simulation.threats.bandit_raiders:
 		var r: Dictionary = simulation.threats.bandit_raiders[rid]
@@ -3855,14 +4161,22 @@ func _draw_bandits_and_expeditions() -> void:
 			else:
 				var fill_c := Color(0.45, 0.45, 0.48, 0.65) if done else Color(0.18, 0.54, 0.64, 0.92)
 				draw_rect(Rect2(wp + Vector2(-12, -12), Vector2(24, 24)), fill_c, true)
+			var def_name := str(simulation.exploration_pois.POI_DEFS.get(kind, {}).get("name_fr", "Vestige"))
 			if not done:
-				var def_name := str(simulation.exploration_pois.POI_DEFS.get(kind, {}).get("name_fr", "Vestige"))
-				var label_txt := "✦ %s (E)" % def_name
+				var label_txt := "%s (E)" % def_name
 				var txt_w := maxf(88.0, float(label_txt.length()) * 5.6 + 14.0)
 				var pill := Rect2(wp.x - txt_w * 0.5, wp.y - 72.0, txt_w, 17.0)
 				draw_rect(pill, Color(0.055, 0.135, 0.220, 0.88), true)
 				draw_rect(pill, KemetTheme.GOLD_BASE, false, 1.2)
 				draw_string(font, Vector2(pill.position.x, pill.position.y + 12.5), label_txt, HORIZONTAL_ALIGNMENT_CENTER, txt_w, 10, KemetTheme.GOLD_BRIGHT)
+			else:
+				var cd_txt := ExplorationPoiSystem.format_cooldown_mmss(float(p.get("respawn_remaining", 0.0)))
+				var label_txt := "%s · %s" % [def_name, cd_txt]
+				var txt_w := maxf(96.0, float(label_txt.length()) * 5.4 + 14.0)
+				var pill := Rect2(wp.x - txt_w * 0.5, wp.y - 72.0, txt_w, 17.0)
+				draw_rect(pill, Color(0.06, 0.11, 0.17, 0.78), true)
+				draw_rect(pill, Color(0.62, 0.56, 0.42, 0.72), false, 1.0)
+				draw_string(font, Vector2(pill.position.x, pill.position.y + 12.5), label_txt, HORIZONTAL_ALIGNMENT_CENTER, txt_w, 10, Color(0.84, 0.80, 0.70, 0.92))
 
 	# Phase 7 Nile River Boats
 	if simulation.river_logistics != null:
@@ -3890,5 +4204,22 @@ func _draw_bandits_and_expeditions() -> void:
 				draw_line(stern, stern + back * (wake_len * 0.65), Color(0.94, 0.99, 1.0, 0.24), 2.6, true)
 			draw_set_transform(bp, Vector2.UP.angle_to(facing), Vector2.ONE)
 			draw_texture_rect(sprite, Rect2(-extent * 0.5, extent), false)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+		# Automatic cross-Nile construction supply ferries (skiffs founding opposite-bank River Ports)
+		var f_sprite: Texture2D = AssetLibrary.BOAT_SPRITES[&"skiff"]
+		var f_extent := f_sprite.get_size() * (float(BOAT_LENGTHS[&"skiff"]) / f_sprite.get_height())
+		for ferry in simulation.river_logistics.supply_ferries:
+			var fp: Vector2 = ferry["world_pos"]
+			if not _vis_bounds.has_point(simulation.grid.world_to_cell(fp)):
+				continue
+			var f_face: Vector2 = ferry.get("facing", Vector2.LEFT)
+			var f_back := -f_face.normalized()
+			var f_side := Vector2(-f_back.y, f_back.x)
+			var f_stern := fp + f_back * (f_extent.y * 0.42)
+			draw_line(f_stern + f_side * 2.5, f_stern + f_back * (f_extent.y * 0.80) + f_side * (f_extent.x * 0.45), Color(0.90, 0.98, 1.0, 0.42), 2.0, true)
+			draw_line(f_stern - f_side * 2.5, f_stern + f_back * (f_extent.y * 0.80) - f_side * (f_extent.x * 0.45), Color(0.90, 0.98, 1.0, 0.42), 2.0, true)
+			draw_set_transform(fp, Vector2.UP.angle_to(f_face), Vector2.ONE)
+			draw_texture_rect(f_sprite, Rect2(-f_extent * 0.5, f_extent), false)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 

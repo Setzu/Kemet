@@ -1,6 +1,9 @@
 class_name UiAudio
 extends Node
 
+const CURSOR_ARROW := preload("res://assets/icons/ui/cursor_arrow.png")
+const CURSOR_POINTER := preload("res://assets/icons/ui/cursor_pointer.png")
+
 # Gain in dB, leading silence to skip in seconds, priority within one UI action.
 const CUES := {
 	&"hover": Vector3(-6, 0.0, 1),
@@ -16,6 +19,8 @@ const CUES := {
 	&"save": Vector3(-6, 0.0, 10),
 	&"load": Vector3(6, 0.0, 10),
 	&"denied": Vector3(-9, 0.0, 11),
+	&"notif_bell": Vector3(-5, 0.0, 12),
+	&"monument_fanfare": Vector3(-3, 0.0, 14),
 }
 
 static var _instance: UiAudio
@@ -30,16 +35,28 @@ func _ready() -> void:
 	for cue in CUES:
 		var player := AudioStreamPlayer.new()
 		player.name = cue
-		player.stream = load("res://assets/audio/sfx/ui/ui_%s.wav" % cue)
+		var mp3_path := "res://assets/audio/sfx/ui/ui_%s.mp3" % cue
+		var wav_path := "res://assets/audio/sfx/ui/ui_%s.wav" % cue
+		player.stream = load(mp3_path) if ResourceLoader.exists(mp3_path) else load(wav_path)
 		player.bus = &"SFX"
 		player.volume_db = CUES[cue].x
 		add_child(player)
 		_players[cue] = player
 	get_tree().node_added.connect(_watch_control)
+	_apply_custom_cursors()
+
+
+func _apply_custom_cursors() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	Input.set_custom_mouse_cursor(CURSOR_ARROW, Input.CURSOR_ARROW, Vector2(1, 1))
+	Input.set_custom_mouse_cursor(CURSOR_POINTER, Input.CURSOR_POINTING_HAND, Vector2(2, 2))
 
 
 func _watch_control(node: Node) -> void:
 	if node is BaseButton:
+		if (node as Control).mouse_default_cursor_shape == Control.CURSOR_ARROW:
+			(node as Control).mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var pressed := _button_pressed.bind(node)
 		if not node.pressed.is_connected(pressed):
 			node.pressed.connect(pressed)
@@ -77,7 +94,7 @@ func _flush() -> void:
 	var cue := _pending
 	_pending = &""
 	var now := Time.get_ticks_msec()
-	var cooldown := 95 if cue == &"hover" else (200 if cue in [&"focus", &"denied"] else 45)
+	var cooldown := 95 if cue == &"hover" else (450 if cue in [&"notif_bell", &"monument_fanfare"] else (200 if cue in [&"focus", &"denied"] else 45))
 	if now - int(_last_played.get(cue, -1000)) < cooldown:
 		return
 	if cue == &"hover" and now - int(_last_played.get(&"action", -1000)) < 180:

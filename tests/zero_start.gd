@@ -10,7 +10,7 @@ func _initialize() -> void:
 		if "--one" in args and str(map_seed) not in args: continue
 		var sim := SimulationEngine.new(reg)
 		sim.setup_starting_map(map_seed)
-		var m := sim.get_monument_building()
+		var m: BuildingInstance = sim.buildings.values()[0]
 		var o := m.origin
 		sim.world_gen.ensure_chunks_in_radius(o, 28.0, sim.grid)
 		sim.sector_manager.reveal_circle(o, 22.0)
@@ -25,7 +25,6 @@ func _initialize() -> void:
 		for wh in sim.buildings.values():
 			if wh.data.id == &"warehouse":
 				if not standard: wh.take_stored(&"brick",wh.get_input_count(&"brick"))
-				_connect_road_l_shape(sim,wh,m)
 		var plan := _build_profile_plan(&"beginner")
 		var idx := 0
 		var first := -1
@@ -60,7 +59,7 @@ func _initialize() -> void:
 			if first < 0 and sim.lifetime_produced.get(&"brick",0)>0: first = sec+10
 		if placed == null: continue
 		print("Last site ",placed.data.id," ",placed.road_connected," paid ",placed.construction_paid)
-		print(map_seed," first ",first," production ",sim.lifetime_produced," tech ",sim.unlocked_techs," tier ",m.tier)
+		print(map_seed," first ",first," production ",sim.lifetime_produced," tech ",sim.unlocked_techs)
 		if first < 0 or first > 300 or idx < 8: failed = true
 		if duration > 1800 and not sim.is_tech_unlocked(&"masonry"):
 			for b in sim.buildings.values():

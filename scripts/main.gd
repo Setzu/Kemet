@@ -31,6 +31,7 @@ var _pending_reveal_deps: Array[StringName] = []
 var _reveal_toast_queued: bool = false
 var _active_tool: StringName = HudController.TOOL_SELECT
 var _selected_building_id: int = -1
+var _selected_worker_id: int = -1
 var _relocating_building_id: int = -1
 var _is_left_dragging: bool = false
 var _is_right_dragging: bool = false
@@ -61,8 +62,13 @@ func _ready() -> void:
 	simulation.building_removed.connect(_on_building_removed)
 	simulation.road_changed.connect(_on_road_mutated)
 	simulation.economy_changed.connect(_on_economy_changed)
+	simulation.kingdom_focus_changed.connect(func() -> void:
+		has_unsaved_changes = true
+	)
 	simulation.tech_unlocked.connect(_on_tech_unlocked)
 	simulation.threat_alert.connect(_on_threat_alert)
+	simulation.edict_offered.connect(_on_edict_offered)
+	simulation.achievement_unlocked.connect(_on_achievement_unlocked)
 	simulation.map_changed.connect(_on_map_changed)
 
 	world_renderer.bind_simulation(simulation)
@@ -77,7 +83,12 @@ func _ready() -> void:
 
 	hud.tool_selected.connect(_on_tool_selected)
 	hud.inspector_closed.connect(_on_inspector_closed)
-	hud.speed_selected.connect(set_simulation_speed)
+	hud.speed_selected.connect(func(speed: float) -> void:
+		if speed == 0.0:
+			toggle_pause()
+		else:
+			set_simulation_speed(speed)
+	)
 	hud.camera_recenter_requested.connect(_on_camera_recenter_requested)
 	hud.research_requested.connect(_on_research_requested)
 	hud.active_research_toggled.connect(_on_active_research_toggled)
@@ -98,6 +109,7 @@ func _ready() -> void:
 	hud.victory_continue_requested.connect(_on_victory_continue_requested)
 	hud.pause_menu_requested.connect(open_pause_menu)
 	hud.pause_resume_requested.connect(close_pause_menu)
+	hud.nile_crossing_requested.connect(_on_nile_crossing_requested)
 	hud.transfer_withdraw_requested.connect(_on_transfer_withdraw_requested)
 	hud.transfer_deposit_requested.connect(_on_transfer_deposit_requested)
 	hud.transfer_deposit_all_requested.connect(_on_transfer_deposit_all_requested)
@@ -109,12 +121,18 @@ func _ready() -> void:
 
 	var sm := get_node_or_null("/root/SettingsManager")
 	var start_seed := int(sm.pending_world_seed) if (sm != null and "pending_world_seed" in sm) else 0
+	var start_profile: StringName = sm.pending_map_profile if (sm != null and "pending_map_profile" in sm) else &"classic"
 	if sm != null and "pending_world_seed" in sm:
 		sm.pending_world_seed = 0
-	simulation.setup_starting_map(start_seed)
+	if sm != null and "pending_map_profile" in sm:
+		sm.pending_map_profile = &"classic"
+	simulation.setup_starting_map(start_seed, start_profile)
 	if sm != null and "pending_game_mode" in sm and typeof(sm.pending_game_mode) == TYPE_DICTIONARY and not (sm.pending_game_mode as Dictionary).is_empty():
 		simulation.apply_game_mode(sm.pending_game_mode as Dictionary)
 		sm.pending_game_mode = {}
+	if sm != null and "pending_tutorial_mode" in sm and bool(sm.pending_tutorial_mode):
+		sm.pending_tutorial_mode = false
+		simulation.tutorial.reset(true)
 	hud.configure_from_simulation(simulation)
 
 	# Handle "Continuer / Charger" handoff cleanly from MainMenu via SettingsManager.
@@ -123,6 +141,7 @@ func _ready() -> void:
 		var load_res := SaveManager.load_simulation(simulation)
 		UiAudio.play(&"load" if load_res["ok"] else &"denied")
 		if load_res["ok"]:
+			_sync_highest_announced_era()
 			hud.sync_known_unlocked_tools()
 			hud.refresh_economy_and_locks()
 			hud.show_toast("Partie chargée !", 2.4)
@@ -177,8 +196,10 @@ func _process(delta: float) -> void:
 	if _is_left_dragging and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		_is_left_dragging = false
 		_last_drag_cell = Vector2i(-1, -1)
+	var sm_in := get_node_or_null("/root/SettingsManager")
+	var interact_held: bool = bool(sm_in.is_action_key_pressed(&"interact")) if sm_in != null else Input.is_key_pressed(KEY_E)
 	if (
-		Input.is_key_pressed(KEY_E)
+		interact_held
 		and player.controls_enabled
 		and not hud.is_pointer_over_ui(get_viewport().get_mouse_position())
 	):
@@ -189,6 +210,12 @@ func _process(delta: float) -> void:
 				player.try_continue_gathering_at_cell(nearest_g)
 	_update_hover_preview()
 	_sync_inspector()
+	if simulation.tutorial != null and simulation.tutorial.active:
+		if not simulation.tutorial.player_moved_enough and player.global_position.distance_to(_get_starting_player_spawn_position()) >= 140.0:
+			simulation.tutorial.player_moved_enough = true
+		if simulation.tutorial.evaluate(simulation):
+			UiAudio.play(&"confirm")
+		hud.refresh_tutorial_card(simulation)
 	if _hud_economy_dirty:
 		_hud_economy_timer += delta
 		if _hud_economy_timer >= 0.16:
@@ -209,12 +236,12 @@ func _process(delta: float) -> void:
 		if not simulation.buildings.has(tb_id) or not player.can_interact_with_cell(simulation.buildings[tb_id].origin):
 			hud.close_building_transfer_popup()
 	world_renderer.player_world_pos = player.global_position
+	# Update the minimap before discovery invalidates terrain around the player.
+	minimap.set_player_world_pos(player.global_position)
 	var p_cell := simulation.grid.world_to_cell(player.global_position)
 	if p_cell != _last_player_reveal_cell:
 		_last_player_reveal_cell = p_cell
 		simulation.reveal_around_world_pos(player.global_position)
-	if minimap != null and minimap.has_method("set_player_world_pos"):
-		minimap.set_player_world_pos(player.global_position)
 	world_renderer.update_visuals(sim_dt)
 
 
@@ -238,11 +265,11 @@ func close_pause_menu() -> void:
 
 func set_simulation_speed(scale_val: float) -> void:
 	var previous := sim_speed_scale
-	sim_speed_scale = 0.0 if scale_val <= 0.0 else 1.0
+	sim_speed_scale = clampf(roundf(scale_val), 0.0, 3.0)
 	if previous != sim_speed_scale:
-		UiAudio.play(&"pause" if sim_speed_scale == 0.0 else &"resume")
+		UiAudio.play(&"pause" if sim_speed_scale == 0.0 else (&"resume" if previous == 0.0 else &"speed"))
 	if sim_speed_scale > 0.0:
-		_last_nonzero_speed = 1.0
+		_last_nonzero_speed = sim_speed_scale
 	hud.set_speed_indicator(sim_speed_scale)
 
 
@@ -437,6 +464,9 @@ func handle_escape_key() -> void:
 	if _active_tool != HudController.TOOL_SELECT:
 		_set_tool(HudController.TOOL_SELECT)
 		return
+	if _selected_worker_id != -1:
+		select_worker(-1)
+		return
 	if _selected_building_id != -1:
 		select_building(-1)
 		return
@@ -467,6 +497,9 @@ func focus_on_monument() -> void:
 		camera_controller.smooth_focus_on(mon.get_world_center())
 		UiAudio.play(&"focus")
 		select_building(mon.id)
+	else:
+		camera_controller.smooth_focus_on(simulation.get_starting_spawn_world_pos())
+		UiAudio.play(&"focus")
 
 
 func focus_next_alert_building(status_flag: int) -> bool:
@@ -475,10 +508,7 @@ func focus_next_alert_building(status_flag: int) -> bool:
 	var matching_ids: Array[int] = []
 	for b_id in simulation.buildings:
 		var b: BuildingInstance = simulation.buildings[b_id]
-		if status_flag == BuildingInstance.StatusFlag.OUTPUT_FULL:
-			if b.status_flag == BuildingInstance.StatusFlag.OUTPUT_FULL or b.status_flag == BuildingInstance.StatusFlag.NO_ROUTE_TARGET:
-				matching_ids.append(b.id)
-		elif b.status_flag == status_flag:
+		if b.status_flag == status_flag and not b.is_paused and not b.is_under_construction:
 			matching_ids.append(b.id)
 	if matching_ids.is_empty():
 		return false
@@ -502,6 +532,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
 			return
+		if ke.keycode == KEY_SPACE and not ke.get_modifiers_mask():
+			toggle_pause()
+			return
 		if ke.keycode == KEY_Z and ke.ctrl_pressed:
 			_try_quick_undo_last_placement()
 			return
@@ -520,37 +553,35 @@ func _unhandled_input(event: InputEvent) -> void:
 		if ke.keycode == KEY_F and ke.ctrl_pressed:
 			hud.toggle_dock_search()
 			return
-		if ke.keycode == KEY_SPACE:
-			toggle_pause()
-			return
-		if ke.keycode == KEY_F1:
+		var sm := get_node_or_null("/root/SettingsManager")
+		if (sm.matches_action_key(&"help", ke.keycode) if sm != null else ke.keycode == KEY_F1):
 			hud.set_help_open(not hud.is_help_open())
 			return
-		if ke.keycode == KEY_R:
+		if (sm.matches_action_key(&"research", ke.keycode) if sm != null else ke.keycode == KEY_R):
 			hud.set_research_open(not hud.is_research_open())
 			return
-		if ke.keycode == KEY_E:
+		if (sm.matches_action_key(&"interact", ke.keycode) if sm != null else ke.keycode == KEY_E):
 			_try_player_interaction()
 			return
-		if ke.keycode == KEY_G:
+		if (sm.matches_action_key(&"economy", ke.keycode) if sm != null else ke.keycode == KEY_G):
 			hud.set_economy_open(not hud.is_economy_open())
 			return
-		if ke.keycode == KEY_I:
+		if (sm.matches_action_key(&"inventory", ke.keycode) if sm != null else ke.keycode == KEY_I):
 			hud.set_resources_open(not hud.is_resources_open())
 			return
-		if ke.keycode == KEY_H or ke.keycode == KEY_HOME:
+		if (sm.matches_action_key(&"focus_monument", ke.keycode) if sm != null else (ke.keycode == KEY_H or ke.keycode == KEY_HOME)):
 			focus_on_monument()
 			return
-		if ke.keycode == KEY_P:
+		if (sm.matches_action_key(&"pipette", ke.keycode) if sm != null else ke.keycode == KEY_P):
 			apply_pipette_at_cell(_get_mouse_grid_cell())
 			return
 		if ke.keycode == KEY_TAB:
 			hud.cycle_dock_category()
 			return
-		if ke.keycode == KEY_N:
+		if (sm.matches_action_key(&"minimap", ke.keycode) if sm != null else ke.keycode == KEY_N):
 			minimap.toggle_collapsed()
 			return
-		if ke.keycode == KEY_M:
+		if (sm.matches_action_key(&"relocate", ke.keycode) if sm != null else ke.keycode == KEY_M):
 			if _selected_building_id != -1:
 				_on_building_relocate_requested(_selected_building_id)
 				return
@@ -558,10 +589,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			if monument_data != null and simulation.get_monument_building() == null:
 				_set_tool(monument_data.id)
 			return
-		if ke.keycode == KEY_0 or ke.keycode == KEY_X or ke.keycode == KEY_DELETE:
+		if (sm.matches_action_key(&"demolish", ke.keycode) if sm != null else (ke.keycode == KEY_0 or ke.keycode == KEY_X or ke.keycode == KEY_DELETE)):
 			_set_tool(HudController.TOOL_ERASE)
 			return
-		var idx := ke.keycode - KEY_1
+		var number_key := ke.physical_keycode if ke.physical_keycode != KEY_NONE else ke.keycode
+		var idx := number_key - KEY_1
+		if idx >= 0 and idx < 3 and not ke.get_modifiers_mask():
+			set_simulation_speed(float(idx + 1))
+			return
 		if idx >= 0 and idx < 9 and idx < hud.ordered_tool_ids.size():
 			var candidate_tool := hud.ordered_tool_ids[idx]
 			if _is_tool_unlocked(candidate_tool):
@@ -630,8 +665,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					var was_short_click := not _right_dragged_pan
 					_right_down_in_select = false
 					_right_dragged_pan = false
-					if was_short_click and _selected_building_id != -1:
+					if was_short_click and (_selected_building_id != -1 or _selected_worker_id != -1):
 						select_building(-1)
+						select_worker(-1)
 				_is_right_dragging = false
 				_last_drag_cell = Vector2i(-1, -1)
 
@@ -648,6 +684,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_right_dragged_pan = false
 
 		if _right_down_in_select:
+			if camera_controller.is_parent_moving():
+				_right_dragged_pan = false
+				_right_last_screen_pos = mm.position
+				return
 			if not _right_dragged_pan and mm.position.distance_to(_right_press_screen_pos) > 8.0:
 				_right_dragged_pan = true
 			if _right_dragged_pan:
@@ -671,6 +711,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_paint_line_cells(_last_drag_cell, cell, &"clear")
 			elif _active_tool == HudController.TOOL_ERASE:
 				_paint_line_cells(_last_drag_cell, cell, &"")
+			elif Input.is_key_pressed(KEY_SHIFT) and _is_serial_buildable_tool(_active_tool):
+				_try_serial_place_building_at(cell)
 			_last_drag_cell = cell
 		elif _is_right_dragging and cell != _last_drag_cell:
 			_paint_line_cells(_last_drag_cell, cell, &"")
@@ -696,14 +738,33 @@ func _on_middle_clicked_pipette(_screen_pos: Vector2) -> void:
 func _on_minimap_focus_requested(world_pos: Vector2) -> void:
 	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
 		return
+	if camera_controller.is_parent_moving():
+		return
 	camera_controller.center_on(world_pos)
-	UiAudio.play(&"focus")
+	if not minimap.is_drag_focus():
+		UiAudio.play(&"focus")
 
 
 func _on_camera_recenter_requested() -> void:
 	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
 		return
+	minimap.follow_player()
 	camera_controller.center_on(player.global_position)
+
+
+func _on_nile_crossing_requested(port_id: int) -> void:
+	if _pause_menu_open or _victory_screen_open or hud.is_delete_confirm_open():
+		return
+	var res := simulation.cross_nile_from_port(port_id)
+	if not bool(res.get("ok", false)):
+		UiAudio.play(&"denied")
+		hud.show_toast(str(res.get("reason_fr", "Traversée impossible.")), 2.5)
+		return
+	var dest_pos: Vector2 = res["world_pos"]
+	player.global_position = dest_pos
+	camera_controller.center_on(dest_pos)
+	UiAudio.play(&"focus")
+	hud.show_toast("Traversée du Nil : bienvenue sur la %s !" % str(res.get("bank_name_fr", "rive opposée")), 3.0)
 	UiAudio.play(&"focus")
 
 
@@ -712,9 +773,47 @@ func select_building(building_id: int) -> void:
 		building_id = -1
 	if building_id != _selected_building_id:
 		UiAudio.play(&"click" if building_id != -1 else &"close")
+	if building_id != -1:
+		_selected_worker_id = -1
+		world_renderer.selected_worker_id = -1
 	_selected_building_id = building_id
 	world_renderer.selected_building_id = building_id
 	_sync_inspector()
+
+
+func select_worker(worker_id: int) -> void:
+	if worker_id != -1 and not simulation.workers.has(worker_id):
+		worker_id = -1
+	if worker_id != _selected_worker_id:
+		UiAudio.play(&"click" if worker_id != -1 else &"close")
+	_selected_worker_id = worker_id
+	world_renderer.selected_worker_id = worker_id
+	if worker_id != -1:
+		_selected_building_id = -1
+		world_renderer.selected_building_id = -1
+		_sync_inspector()
+		var w: WorkerAgent = simulation.workers[worker_id]
+		var dst_b: BuildingInstance = simulation.buildings.get(w.home_building_id if w.state == WorkerAgent.State.RETURNING else w.target_building_id, null)
+		var dst_name := dst_b.data.display_name if (dst_b != null and dst_b.data != null) else "Destination"
+		if w.is_builder():
+			hud.show_toast("Bâtisseur → Chantier : %s" % dst_name, 2.8)
+		elif w.state == WorkerAgent.State.RETURNING:
+			hud.show_toast("Porteur (retour) → %s" % dst_name, 2.6)
+		else:
+			var item_lbl := simulation.registry.get_item_display_name(w.carried_resource_id) if w.carried_resource_id != &"" else "Cargaison"
+			hud.show_toast("Porteur : %s ×%d → %s" % [item_lbl, maxi(1, w.carried_amount), dst_name], 2.8)
+
+
+func _find_worker_at_world_pos(world_pos: Vector2, max_dist_px: float = 22.0) -> int:
+	var best_id := -1
+	var best_d2 := max_dist_px * max_dist_px
+	for w_id in simulation.workers:
+		var w: WorkerAgent = simulation.workers[w_id]
+		var d2 := w.world_pos.distance_squared_to(world_pos)
+		if d2 <= best_d2:
+			best_d2 = d2
+			best_id = int(w_id)
+	return best_id
 
 
 func _on_tool_selected(tool_id: StringName) -> void:
@@ -769,7 +868,44 @@ func _on_active_research_toggled(tech_id: StringName) -> void:
 
 func _on_threat_alert(title_fr: String, _world_pos: Vector2) -> void:
 	if not title_fr.is_empty():
+		UiAudio.play(&"notif_bell")
 		hud.show_toast("⚔ " + title_fr, 3.8)
+
+
+func _on_edict_offered(edict: Dictionary) -> void:
+	UiAudio.play(&"notif_bell")
+	hud.show_pharaoh_edict(edict)
+
+
+func _on_achievement_unlocked(_aid: StringName, title_fr: String, desc_fr: String) -> void:
+	hud.show_toast("★ Haut Fait accompli : %s — %s" % [title_fr, desc_fr], 5.5)
+	hud.refresh_economy_and_locks()
+
+
+const ERA_BANNER_TITLES := {
+	2: "Une ère nouvelle : l'Âge du Cuivre",
+	3: "Une ère nouvelle : l'Âge du Bronze",
+	4: "Une ère nouvelle : l'Âge d'Or",
+}
+const ERA_BANNER_SUBTITLES := {
+	2: "Le cuivre s'éveille dans vos fourneaux — de nouveaux horizons s'ouvrent à votre empire !",
+	3: "Le bronze forge la puissance de Kemet — bâtisseurs et artisans entrent dans la légende !",
+	4: "L'or et la gloire illuminent la vallée du Nil — votre règne atteint son apogée !",
+}
+
+var _highest_announced_era: int = 1
+
+
+func _sync_highest_announced_era() -> void:
+	_highest_announced_era = 1
+	if simulation == null or simulation.registry == null:
+		return
+	for tid in simulation.unlocked_techs:
+		if not bool(simulation.unlocked_techs[tid]):
+			continue
+		var td := simulation.registry.get_tech(StringName(tid))
+		if td != null and td.era > _highest_announced_era:
+			_highest_announced_era = td.era
 
 
 func _on_tech_unlocked(tech_id: StringName, tech_name_fr: String) -> void:
@@ -778,7 +914,16 @@ func _on_tech_unlocked(tech_id: StringName, tech_name_fr: String) -> void:
 	var extra := ""
 	if tech != null and not tech.reveals_deposit_hints.is_empty():
 		extra = " (Indices de prospection sur le brouillard)"
+	if tech_id == &"logistics":
+		extra = " Choisissez une spécialisation dans Empire (G)."
+	hud.signal_research_complete()
 	hud.show_toast("Recherche débloquée : %s !%s" % [tech_name_fr, extra], 3.8)
+	if tech != null and tech.era > _highest_announced_era:
+		_highest_announced_era = tech.era
+		var banner_title := str(ERA_BANNER_TITLES.get(tech.era, "Une ère nouvelle : Ère %d" % tech.era))
+		var banner_sub := str(ERA_BANNER_SUBTITLES.get(tech.era, "%s inaugure un nouveau chapitre de votre empire !" % tech_name_fr))
+		UiAudio.play(&"monument_fanfare")
+		hud.show_royal_monument_banner(banner_title, banner_sub, 5.2)
 	hud.refresh_economy_and_locks()
 
 
@@ -812,12 +957,29 @@ func _flush_sector_reveal_toast() -> void:
 
 
 func _on_monument_upgrade_requested() -> void:
-	simulation.upgrade_monument()
+	var mon := simulation.get_monument_building()
+	if mon == null:
+		var target_id := simulation.active_monument_id
+		var bd := simulation.registry.get_building(target_id)
+		_set_tool(target_id)
+		if bd != null:
+			hud.show_toast("Choisissez l'emplacement pour fonder : %s" % bd.display_name, 4.5)
+		return
+	if simulation.can_upgrade_monument():
+		var next_id := mon.data.upgrade_to_id
+		var next_bd := simulation.registry.get_building(next_id)
+		_set_tool(next_id)
+		if next_bd != null:
+			hud.show_toast("Choisissez l'emplacement de : %s (votre monument précédent reste en place !)" % next_bd.display_name, 5.0)
 
 
 func _on_monument_upgraded(new_building: BuildingInstance) -> void:
 	has_unsaved_changes = true
-	hud.show_toast("Chantier lancé : %s !" % new_building.data.display_name, 4.0)
+	UiAudio.play(&"monument_fanfare")
+	hud.show_royal_monument_banner(
+		"Chantier Royal : %s" % new_building.data.display_name,
+		"Que s'élève le nouveau monument de votre empire !"
+	)
 	_sync_hud_monument()
 
 
@@ -857,7 +1019,7 @@ func _on_building_cart_toggled(building_id: int, enabled: bool) -> void:
 	if simulation.set_building_use_carts(building_id, enabled):
 		UiAudio.play(&"toggle")
 		has_unsaved_changes = true
-		hud.show_toast("Charrettes activées !" if enabled else "Retour aux ouvriers à pied.", 2.2)
+		hud.show_toast("Traîneaux en bois activés !" if enabled else "Retour aux porteurs à pied.", 2.2)
 		_sync_inspector()
 
 
@@ -981,6 +1143,7 @@ func _on_load_requested() -> void:
 		player.reset_for_world_change(_get_starting_player_spawn_position())
 		has_unsaved_changes = false
 		select_building(-1)
+		_sync_highest_announced_era()
 		hud.sync_known_unlocked_tools()
 		hud.refresh_economy_and_locks()
 		camera_controller.configure_bounds(simulation.grid.get_world_pixel_rect(), _get_initial_camera_focus(), 0.86)
@@ -1003,6 +1166,7 @@ func _on_new_game_requested() -> void:
 	simulation.setup_starting_map()
 	player.reset_for_world_change(_get_starting_player_spawn_position())
 	has_unsaved_changes = false
+	_sync_highest_announced_era()
 	hud.sync_known_unlocked_tools()
 	hud.refresh_economy_and_locks()
 	camera_controller.configure_bounds(simulation.grid.get_world_pixel_rect(), _get_initial_camera_focus(), 0.86)
@@ -1077,16 +1241,28 @@ func _on_monument_progress_changed(_snapshot: Dictionary) -> void:
 	_sync_hud_monument()
 
 
-func _on_monument_tier_reached(tier: int, tier_name_fr: String, _world_center: Vector2) -> void:
+func _on_monument_tier_reached(tier: int, tier_name_fr: String, world_center: Vector2) -> void:
 	has_unsaved_changes = true
+	UiAudio.play(&"monument_fanfare")
+	var bonus_txt := ""
+	var mon_cell := simulation.grid.world_to_cell(world_center)
+	var mon_id := simulation.grid.get_building_id_at(mon_cell)
+	if mon_id != -1 and simulation.buildings.has(mon_id):
+		var mon: BuildingInstance = simulation.buildings[mon_id]
+		if mon.is_monument_complete():
+			var bdef: Dictionary = SimulationEngine.MONUMENT_BONUSES.get(mon.data.id, {})
+			var lbl := str(bdef.get("label", ""))
+			if not lbl.is_empty():
+				bonus_txt = "Bonus permanent : %s" % lbl
+	var sub := bonus_txt if not bonus_txt.is_empty() else "Gloire à votre royaume !"
 	var sm := get_node_or_null("/root/SettingsManager")
-	if sm != null and bool(sm.autosave_enabled):
+	# Scripted SceneTree runners (tests and HUD captures) must never autosave into the live slot.
+	if get_tree().get_script() == null and sm != null and bool(sm.autosave_enabled):
 		var save_res := SaveManager.save_simulation(simulation)
 		if save_res["ok"]:
 			has_unsaved_changes = false
-			hud.show_toast("Palier %d atteint — %s ! (Sauvegarde auto)" % [tier, tier_name_fr], 4.2)
-			return
-	hud.show_tier_milestone(tier, tier_name_fr)
+			sub += " • Sauvegarde auto"
+	hud.show_royal_monument_banner("Palier %d — %s" % [tier, tier_name_fr], sub)
 
 
 func _on_map_changed() -> void:
@@ -1119,7 +1295,13 @@ func _apply_primary_tool_at(cell: Vector2i) -> void:
 	if hud.is_research_open() or hud.is_help_open() or _pause_menu_open or _victory_screen_open:
 		return
 	if _active_tool == &"" or _active_tool == HudController.TOOL_SELECT:
-		# Left-click in Select mode strictly inspects buildings (or deselects on empty ground).
+		var world_click := get_global_mouse_position()
+		var w_id := _find_worker_at_world_pos(world_click)
+		if w_id != -1:
+			select_worker(w_id)
+			return
+		if _selected_worker_id != -1:
+			select_worker(-1)
 		var b_id := simulation.grid.get_building_id_at(cell)
 		select_building(b_id)
 		return
@@ -1193,6 +1375,36 @@ func _apply_primary_tool_at(cell: Vector2i) -> void:
 			simulation.apply_building_template(placed, _copied_building_template)
 		if placed.data.max_count == 1:
 			_set_tool(HudController.TOOL_SELECT)
+
+
+func _is_serial_buildable_tool(tool_id: StringName) -> bool:
+	if tool_id == &"" or tool_id in [
+		HudController.TOOL_SELECT, HudController.TOOL_ROAD, HudController.TOOL_PAVED_ROAD,
+		HudController.TOOL_ROYAL_ROAD, HudController.TOOL_CLEAR, HudController.TOOL_ERASE,
+		HudController.TOOL_RELOCATE, HudController.TOOL_BLUEPRINT_COPY, HudController.TOOL_BLUEPRINT_PASTE,
+	]:
+		return false
+	var b_data := simulation.registry.get_building(tool_id)
+	return b_data != null and b_data.max_count != 1
+
+
+func _try_serial_place_building_at(cell: Vector2i) -> void:
+	var b_data := simulation.registry.get_building(_active_tool)
+	if b_data == null or b_data.max_count == 1:
+		return
+	if player.is_building_placement_overlapping_player(cell, b_data):
+		return
+	if not simulation.is_remote_planning_unlocked() and not player.is_building_placement_in_reach(cell, b_data):
+		return
+	var check := simulation.can_place_building(_active_tool, cell)
+	if not bool(check.get("ok", false)):
+		return
+	var placed := simulation.place_building(_active_tool, cell, true)
+	if placed != null:
+		_last_placed_building_id = placed.id
+		_last_placed_time = simulation.sim_time
+		if not _copied_building_template.is_empty():
+			simulation.apply_building_template(placed, _copied_building_template)
 
 
 func _paint_line_cells(from_cell: Vector2i, to_cell: Vector2i, road_type: StringName) -> void:

@@ -13,7 +13,7 @@ cost = {
 &"cut_stone": 120,
 &"copper_ingot": 45
 }
-prerequisites = Array[StringName]([&"copper_prospecting"])
+prerequisites = Array[StringName]([&"royal_archives", &"carpentry"])
 unlocks_buildings = Array[StringName]([])
 unlocks_roads = Array[StringName]([])
 unlocks_monuments = Array[StringName]([])

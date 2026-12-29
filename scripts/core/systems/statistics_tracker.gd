@@ -109,11 +109,17 @@ func get_item_summary(sim: SimulationEngine, item_id: StringName, period_samples
 			in_transit += maxi(1, w.carried_amount)
 
 	var storage_cap := 0
+	var shared_cap := 0
 	for b_id in sim.buildings:
 		var b: BuildingInstance = sim.buildings[b_id]
 		if b.data.category == BuildingData.Category.STORAGE and not b.is_under_construction and not b.is_paused:
 			if b.logistics.is_item_allowed_in_warehouse(item_id):
-				storage_cap += b.logistics.get_warehouse_max_for_item(item_id, b.data.max_input_storage)
+				var cap := b.logistics.get_warehouse_max_for_item(item_id, b.get_effective_storage_capacity())
+				if b.is_shared_warehouse():
+					shared_cap = maxi(shared_cap, cap)
+				else:
+					storage_cap += cap
+	storage_cap += shared_cap
 
 	var prod_pm := float(prod_sum) * per_min_factor
 	var cons_pm := float(cons_sum) * per_min_factor

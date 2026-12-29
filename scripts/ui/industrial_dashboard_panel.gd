@@ -7,6 +7,7 @@ extends PanelContainer
 ## Tab 2: 8 Optional WorldRenderer Info Overlays + Routes Manager overview
 
 signal close_requested()
+signal resources_requested()
 signal focus_building_requested(building_id: int, world_pos: Vector2)
 signal overlay_selected(overlay_mode: int)
 
@@ -14,16 +15,11 @@ const StatisticsTrackerScript := preload("res://scripts/core/systems/statistics_
 
 const OVERLAY_DEFS: Array[Array] = [
 	[WorldRenderer.InfoOverlay.NONE, "Aucun calque", "Désactive tous les calques d'analyse."],
-	[WorldRenderer.InfoOverlay.GOODS_FLOW, "Flux de marchandises", "Affiche les lignes de transport actives par ressource."],
 	[WorldRenderer.InfoOverlay.TRAFFIC_DENSITY, "Densité du trafic", "Heatmap verte→rouge de l'utilisation des routes."],
-	[WorldRenderer.InfoOverlay.UNDER_SUPPLIED, "Bâtiments sous-approvisionnés", "Met en rouge les bâtiments en manque d'entrée ou sans route."],
-	[WorldRenderer.InfoOverlay.SATURATED, "Bâtiments saturés", "Met en ambre les sorties pleines ou sans destination."],
-	[WorldRenderer.InfoOverlay.STORAGE_ZONES, "Zones de stockage", "Visualise l'aire d'influence des entrepôts."],
-	[WorldRenderer.InfoOverlay.LOGISTICS_NETWORK, "Réseau logistique", "Affiche toutes les routes logistiques dédiées actives."],
+	[WorldRenderer.InfoOverlay.GOODS_FLOW, "Flux de marchandises", "Affiche les lignes de transport actives par ressource."],
+	[WorldRenderer.InfoOverlay.DEFENSE_COVERAGE, "Couverture défensive", "Visualise les zones protégées par vos gardes et les camps de bandits découverts."],
 	[WorldRenderer.InfoOverlay.FERTILITY, "Fertilité des sols", "Met en évidence les terres fertiles irriguées par le Nil."],
 	[WorldRenderer.InfoOverlay.NATURAL_RESOURCES, "Ressources naturelles", "Surligne tous les gisements découverts par couleur."],
-	[WorldRenderer.InfoOverlay.DEFENSE_COVERAGE, "Couverture défensive", "Visualise les zones protégées par vos gardes et les camps de bandits découverts."],
-	[WorldRenderer.InfoOverlay.RIVER_ROUTES, "Routes fluviales du Nil", "Affiche les lignes maritimes et les navires circulant entre vos ports fluviaux."],
 ]
 
 var _simulation: SimulationEngine = null
@@ -35,7 +31,11 @@ var _tab_buttons: Array[Button] = []
 var _tab_containers: Array[Control] = []
 
 # Tab 0: Charts & Production
-var _chart_item_option: OptionButton
+var _selected_chart_item_id: StringName = &""
+var _chart_picker_btn: Button
+var _chart_picker_popup: PopupPanel
+var _chart_item_grid: HFlowContainer
+var _chart_item_buttons: Dictionary = {} # StringName -> Button
 var _chart_period_samples: int = StatisticsTrackerScript.WINDOW_SAMPLES_5M
 var _chart_period_btns: Dictionary = {}
 var _chart_canvas: _HistoryChartControl
@@ -60,6 +60,18 @@ var _prosp_factors_vbox: VBoxContainer
 # Tab 4: Royal Commissions
 var _comm_status_lbl: Label
 var _comm_list_vbox: VBoxContainer
+var _citizens_summary_lbl: Label
+var _citizens_list_vbox: VBoxContainer
+var _wonders_summary_lbl: Label
+var _wonders_list_vbox: VBoxContainer
+const Focus := preload("res://scripts/core/systems/kingdom_focus.gd")
+var _focus_tab: Button
+var _focus_status: Label
+var _focus_buttons := {}
+var _focus_cards := {}
+var _focus_context := {}
+var _ach_summary_lbl: Label
+var _ach_list_vbox: VBoxContainer
 
 
 func _init() -> void:
@@ -91,12 +103,32 @@ func _build_ui() -> void:
 	root_vb.add_child(hdr)
 
 	var title := Label.new()
-	title.text = "Analyse & Diagnostics Industriels"
+	title.text = "Empire — Tableau de bord"
 	title.theme_type_variation = &"RegalTitle"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
 	title.add_theme_font_size_override("font_size", 16)
 	hdr.add_child(title)
+
+	_focus_tab = Button.new()
+	_focus_tab.text = "Spécialisation"
+	_focus_tab.add_theme_font_size_override("font_size", 12)
+	_focus_tab.focus_mode = Control.FOCUS_NONE
+	_focus_tab.pressed.connect(func() -> void: _set_tab(_tab_buttons.find(_focus_tab)))
+	KemetTheme.bind_button_feel(_focus_tab)
+	hdr.add_child(_focus_tab)
+
+	var stocks_btn := Button.new()
+	stocks_btn.text = "Stocks & Codex (I)"
+	stocks_btn.tooltip_text = "Ouvrir l'inventaire complet, vos favoris et le Codex de Kemet (I)"
+	stocks_btn.focus_mode = Control.FOCUS_NONE
+	stocks_btn.add_theme_font_size_override("font_size", 12)
+	stocks_btn.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	KemetTheme.bind_button_feel(stocks_btn)
+	stocks_btn.pressed.connect(func() -> void:
+		resources_requested.emit()
+	)
+	hdr.add_child(stocks_btn)
 
 	var close_btn := Button.new()
 	close_btn.text = "✕"
@@ -112,7 +144,7 @@ func _build_ui() -> void:
 	tabs_hb.add_theme_constant_override("separation", 6)
 	root_vb.add_child(tabs_hb)
 
-	var tab_names := ["Graphiques & Débits", "Diagnostics", "Calques & Routes", "Prospérité & Menace", "Commandes & Commerce"]
+	var tab_names := ["Débits", "Alertes", "Calques", "Prospérité", "Commerce", "Citoyens", "Merveilles", "Hauts Faits"]
 	for i in range(tab_names.size()):
 		var btn := Button.new()
 		btn.text = tab_names[i]
@@ -133,6 +165,11 @@ func _build_ui() -> void:
 	_build_tab_overlays(root_vb)
 	_build_tab_prosperity(root_vb)
 	_build_tab_commissions(root_vb)
+	_build_tab_citizens(root_vb)
+	_build_tab_wonders(root_vb)
+	_build_tab_achievements(root_vb)
+	_tab_buttons.append(_focus_tab)
+	_build_focus_tab(root_vb)
 	_set_tab(0)
 
 
@@ -159,13 +196,17 @@ func _build_tab_charts(parent: VBoxContainer) -> void:
 	ctrl_row.add_theme_constant_override("separation", 6)
 	vb.add_child(ctrl_row)
 
-	_chart_item_option = OptionButton.new()
-	_chart_item_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_chart_item_option.focus_mode = Control.FOCUS_NONE
-	_chart_item_option.item_selected.connect(func(_idx: int) -> void:
-		_refresh_chart()
-	)
-	ctrl_row.add_child(_chart_item_option)
+	_chart_picker_btn = Button.new()
+	_chart_picker_btn.text = "Argile  ▾"
+	_chart_picker_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_chart_picker_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chart_picker_btn.focus_mode = Control.FOCUS_NONE
+	_chart_picker_btn.add_theme_font_size_override("font_size", 12)
+	_chart_picker_btn.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
+	_chart_picker_btn.tooltip_text = "Choisir la ressource à afficher dans le graphique"
+	KemetTheme.bind_button_feel(_chart_picker_btn)
+	_chart_picker_btn.pressed.connect(_open_chart_item_picker)
+	ctrl_row.add_child(_chart_picker_btn)
 
 	for pair in [[StatisticsTrackerScript.WINDOW_SAMPLES_1M, "1 min"], [StatisticsTrackerScript.WINDOW_SAMPLES_5M, "5 min"], [StatisticsTrackerScript.WINDOW_SAMPLES_15M, "15 min"]]:
 		var p_btn := Button.new()
@@ -179,6 +220,32 @@ func _build_tab_charts(parent: VBoxContainer) -> void:
 		)
 		ctrl_row.add_child(p_btn)
 		_chart_period_btns[p_val] = p_btn
+
+	_chart_picker_popup = PopupPanel.new()
+	_chart_picker_popup.transparent_bg = true
+	_chart_picker_popup.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.05, 0.12, 0.21, 0.98), KemetTheme.GOLD_BRIGHT, 10, 2, 10, 10, 6))
+	add_child(_chart_picker_popup)
+
+	var pop_vb := VBoxContainer.new()
+	pop_vb.add_theme_constant_override("separation", 6)
+	_chart_picker_popup.add_child(pop_vb)
+
+	var pop_hdr := Label.new()
+	pop_hdr.text = "Choisir une ressource"
+	pop_hdr.add_theme_font_size_override("font_size", 11)
+	pop_hdr.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	pop_vb.add_child(pop_hdr)
+
+	var grid_scroll := ScrollContainer.new()
+	grid_scroll.custom_minimum_size = Vector2(360, 180)
+	grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pop_vb.add_child(grid_scroll)
+
+	_chart_item_grid = HFlowContainer.new()
+	_chart_item_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chart_item_grid.add_theme_constant_override("h_separation", 4)
+	_chart_item_grid.add_theme_constant_override("v_separation", 4)
+	grid_scroll.add_child(_chart_item_grid)
 
 	var chart_frame := PanelContainer.new()
 	chart_frame.custom_minimum_size = Vector2(0, 140)
@@ -294,22 +361,75 @@ func _refresh_overlay_buttons() -> void:
 
 
 func _populate_chart_items() -> void:
-	if _chart_item_option == null or _registry == null:
+	if _chart_item_grid == null or _registry == null:
 		return
-	_chart_item_option.clear()
+	for c in _chart_item_grid.get_children():
+		c.queue_free()
+	_chart_item_buttons.clear()
+	var first_id: StringName = &""
 	for iid in _registry.get_all_item_ids():
 		var item := _registry.get_item(iid)
-		if item != null:
-			_chart_item_option.add_item(item.display_name)
-			_chart_item_option.set_item_metadata(_chart_item_option.item_count - 1, iid)
-	if _chart_item_option.item_count > 0:
-		_chart_item_option.select(0)
+		if item == null:
+			continue
+		if first_id == &"":
+			first_id = iid
+		var btn := Button.new()
+		btn.text = ""
+		btn.icon = _icon_fn.call(item, 22) if _icon_fn.is_valid() else AssetLibrary.get_resource_icon(iid)
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		btn.expand_icon = false
+		btn.tooltip_text = item.display_name
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.custom_minimum_size = Vector2(32, 32)
+		KemetTheme.bind_button_feel(btn)
+		var cap_id: StringName = iid
+		btn.pressed.connect(func() -> void:
+			_selected_chart_item_id = cap_id
+			if _chart_picker_popup != null:
+				_chart_picker_popup.hide()
+			_refresh_chart()
+		)
+		_chart_item_grid.add_child(btn)
+		_chart_item_buttons[iid] = btn
+	if _selected_chart_item_id == &"" or not _chart_item_buttons.has(_selected_chart_item_id):
+		_selected_chart_item_id = first_id
+
+
+func _open_chart_item_picker() -> void:
+	if _chart_picker_popup == null or _chart_picker_btn == null:
+		return
+	_style_chart_item_buttons()
+	var btn_rect: Rect2 = _chart_picker_btn.get_global_rect()
+	var pop_w: int = maxi(380, int(btn_rect.size.x))
+	_chart_picker_popup.popup(Rect2i(
+		int(btn_rect.position.x),
+		int(btn_rect.end.y) + 4,
+		pop_w,
+		224
+	))
+
+
+func _style_chart_item_buttons() -> void:
+	var sb_norm := KemetTheme.make_box(Color(0.08, 0.17, 0.27, 0.90), Color(0.32, 0.44, 0.56, 0.65), 6, 1, 3, 3, 0)
+	var sb_hov := KemetTheme.make_box(Color(0.13, 0.26, 0.39, 0.96), KemetTheme.GOLD_BRIGHT, 6, 1, 3, 3, 0)
+	var sb_sel := KemetTheme.make_box(KemetTheme.TURQUOISE_DEEP, KemetTheme.GOLD_BRIGHT, 6, 2, 2, 2, 0)
+	for iid in _chart_item_buttons:
+		var btn: Button = _chart_item_buttons[iid]
+		var is_sel: bool = (StringName(iid) == _selected_chart_item_id)
+		btn.add_theme_stylebox_override("normal", sb_sel if is_sel else sb_norm)
+		btn.add_theme_stylebox_override("hover", sb_sel if is_sel else sb_hov)
+		btn.add_theme_stylebox_override("pressed", sb_sel)
 
 
 func refresh() -> void:
 	if _simulation == null or _registry == null:
 		return
-	if _active_tab == 0:
+	var focus := _simulation.kingdom_focus
+	_focus_tab.text = "Spécialisation" if focus.active == Focus.BALANCED else "◆ " + str(Focus.OPTIONS[focus.active].title)
+	_focus_tab.tooltip_text = "Comparer les spécialisations du royaume"
+	if _active_tab == _tab_buttons.find(_focus_tab):
+		_refresh_focus()
+	elif _active_tab == 0:
 		_refresh_chart()
 		_refresh_prod_table()
 	elif _active_tab == 1:
@@ -320,6 +440,527 @@ func refresh() -> void:
 		_refresh_prosperity()
 	elif _active_tab == 4:
 		_refresh_commissions()
+	elif _active_tab == 5:
+		_refresh_citizens()
+	elif _active_tab == 6:
+		_refresh_wonders()
+	elif _active_tab == 7:
+		_refresh_achievements()
+
+
+func _focus_label(parent: Control, text: String, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size", 11)
+	label.add_theme_color_override("font_color", color)
+	parent.add_child(label)
+	return label
+
+
+func _build_focus_tab(parent: VBoxContainer) -> void:
+	var body := VBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(body)
+	_tab_containers.append(body)
+	var top := HBoxContainer.new()
+	body.add_child(top)
+	_focus_status = _focus_label(top, "", KemetTheme.GOLD_BRIGHT)
+	var neutral := Button.new()
+	neutral.text = "Revenir à l’équilibre"
+	neutral.add_theme_font_size_override("font_size", 11)
+	neutral.pressed.connect(_choose_focus.bind(Focus.BALANCED))
+	top.add_child(neutral)
+	_focus_buttons[Focus.BALANCED] = neutral
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	scroll.add_child(grid)
+	for id in Focus.OPTIONS:
+		var option: Dictionary = Focus.OPTIONS[id]
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(card)
+		_focus_cards[id] = card
+		var content := VBoxContainer.new()
+		card.add_child(content)
+		var heading := HBoxContainer.new()
+		content.add_child(heading)
+		var icon := TextureRect.new()
+		icon.texture = AssetLibrary.get_building_sprite(option.icon)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(32, 32)
+		heading.add_child(icon)
+		var title := _focus_label(heading, option.title, KemetTheme.IVORY_LIGHT)
+		title.add_theme_font_size_override("font_size", 14)
+		title.add_theme_font_override("font", KemetTheme.get_title_font())
+		var pick := Button.new()
+		pick.add_theme_font_size_override("font_size", 11)
+		pick.pressed.connect(_choose_focus.bind(id))
+		KemetTheme.bind_button_feel(pick)
+		heading.add_child(pick)
+		_focus_buttons[id] = pick
+		_focus_label(content, option.gain, KemetTheme.TURQUOISE)
+		_focus_label(content, option.loss, Color("f5b592"))
+		_focus_context[id] = _focus_label(content, "", KemetTheme.TEXT_ON_LAPIS)
+
+
+func _choose_focus(id: StringName) -> void:
+	if _simulation.choose_kingdom_focus(id):
+		UiAudio.play(&"confirm")
+		refresh()
+
+
+func _refresh_focus() -> void:
+	var focus := _simulation.kingdom_focus
+	var seconds := focus.remaining(_simulation.sim_time)
+	var unlocked := _simulation.is_tech_unlocked(&"logistics")
+	if not unlocked:
+		_focus_status.text = "Recherchez Logistique pour choisir une spécialisation."
+	elif seconds > 0:
+		_focus_status.text = "Changement possible dans %d min %02d s de jeu." % [floori(seconds / 60.0), seconds % 60]
+	else:
+		_focus_status.text = "Une spécialisation à la fois, pour 3 min de jeu minimum. Changement gratuit."
+	for id in _focus_buttons:
+		var selected: bool = focus.active == id
+		var button: Button = _focus_buttons[id]
+		button.disabled = selected or not unlocked or seconds > 0
+		if id == Focus.BALANCED:
+			button.text = "Équilibre actif" if selected else "Revenir à l’équilibre"
+			continue
+		button.text = "Active" if selected else "Choisir"
+		var card: PanelContainer = _focus_cards[id]
+		if not card.has_meta("selected") or card.get_meta("selected") != selected:
+			card.set_meta("selected", selected)
+			var border := KemetTheme.GOLD_BRIGHT if selected else KemetTheme.GOLD_DIM
+			card.add_theme_stylebox_override("panel", KemetTheme.make_box(Color("103846") if selected else Color("112439"), border, 7, 1, 9, 7, 2))
+	_focus_context[&"economy"].text = "%d contrats · %d commandes en cours" % [_simulation.trade.contracts.size(), _simulation.commissions.active_commissions.size()]
+	_focus_context[&"logistics"].text = "%d ouvriers en mission · %d bateaux" % [_simulation.workers.size(), _simulation.river_logistics.boats.size()]
+	for id in [&"agriculture", &"industry"]:
+		var group: Array = Focus.FOOD if id == &"agriculture" else Focus.MATERIALS
+		var count := 0
+		var names := PackedStringArray()
+		for bid in group:
+			count += _simulation.get_building_count(bid)
+			names.append(_registry.get_building_display_name(bid))
+		_focus_context[id].text = "%d bâtiments favorisés · survol pour la liste" % count
+		_focus_context[id].mouse_filter = Control.MOUSE_FILTER_STOP
+		_focus_context[id].tooltip_text = ", ".join(names)
+
+
+func _build_tab_achievements(parent: VBoxContainer) -> void:
+	var vb := VBoxContainer.new()
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8)
+	parent.add_child(vb)
+	_tab_containers.append(vb)
+
+	_ach_summary_lbl = Label.new()
+	_ach_summary_lbl.text = "Hauts Faits du Pharaon : 0 / 10"
+	_ach_summary_lbl.add_theme_font_override("font", KemetTheme.get_title_font())
+	_ach_summary_lbl.add_theme_font_size_override("font_size", 14)
+	_ach_summary_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	vb.add_child(_ach_summary_lbl)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(scroll)
+
+	_ach_list_vbox = VBoxContainer.new()
+	_ach_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ach_list_vbox.add_theme_constant_override("separation", 6)
+	scroll.add_child(_ach_list_vbox)
+
+
+func _refresh_achievements() -> void:
+	if _simulation == null or _simulation.achievements == null or _ach_list_vbox == null:
+		return
+	var ach := _simulation.achievements
+	_ach_summary_lbl.text = "Hauts Faits du Pharaon : %d / %d accomplis" % [ach.get_unlocked_count(), ach.get_total_count()]
+	for ch in _ach_list_vbox.get_children():
+		ch.queue_free()
+
+	for def in AchievementSystem.ACHIEVEMENT_DEFS:
+		var aid: StringName = def["id"]
+		var done := ach.is_unlocked(aid)
+		var card := PanelContainer.new()
+		var bg := Color(0.14, 0.12, 0.05, 0.94) if done else Color(0.055, 0.135, 0.215, 0.92)
+		var bd := KemetTheme.GOLD_BRIGHT if done else Color(KemetTheme.GOLD_DIM, 0.45)
+		card.add_theme_stylebox_override("panel", KemetTheme.make_box(bg, bd, 7, 1, 10, 7, 0))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		card.add_child(row)
+
+		var text_vb := VBoxContainer.new()
+		text_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text_vb.add_theme_constant_override("separation", 2)
+		row.add_child(text_vb)
+
+		var title_l := Label.new()
+		title_l.text = ("★ " if done else "○ ") + str(def["title_fr"])
+		title_l.add_theme_font_size_override("font_size", 12)
+		title_l.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT if done else KemetTheme.IVORY_LIGHT)
+		text_vb.add_child(title_l)
+
+		var desc_l := Label.new()
+		desc_l.text = str(def["desc_fr"])
+		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_l.add_theme_font_size_override("font_size", 11)
+		desc_l.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
+		text_vb.add_child(desc_l)
+
+		var prog_l := Label.new()
+		prog_l.text = ach.get_progress_text(_simulation, aid)
+		prog_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		prog_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		prog_l.add_theme_font_size_override("font_size", 11)
+		prog_l.add_theme_color_override("font_color", Color(0.45, 0.94, 0.62) if done else KemetTheme.GOLD_DIM)
+		row.add_child(prog_l)
+
+		_ach_list_vbox.add_child(card)
+
+
+func _build_tab_wonders(parent: VBoxContainer) -> void:
+	var vb := VBoxContainer.new()
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8)
+	parent.add_child(vb)
+	_tab_containers.append(vb)
+
+	_wonders_summary_lbl = Label.new()
+	_wonders_summary_lbl.text = "Panthéon des Merveilles de l'Empire"
+	_wonders_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wonders_summary_lbl.add_theme_font_size_override("font_size", 12)
+	_wonders_summary_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	vb.add_child(_wonders_summary_lbl)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+
+	_wonders_list_vbox = VBoxContainer.new()
+	_wonders_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wonders_list_vbox.add_theme_constant_override("separation", 6)
+	scroll.add_child(_wonders_list_vbox)
+
+
+func _refresh_wonders() -> void:
+	if _simulation == null or _registry == null or _wonders_list_vbox == null:
+		return
+	var bonuses := _simulation.get_monument_bonuses_summary()
+	var completed_ids: Array = bonuses.get("completed_ids", [])
+	var parts: Array[String] = []
+	var ws := int(round(float(bonuses.get("worker_speed", 0.0)) * 100.0))
+	var rs := int(round(float(bonuses.get("research_speed", 0.0)) * 100.0))
+	var sat := int(round(float(bonuses.get("satisfaction", 0.0)) * 100.0))
+	var wh := int(bonuses.get("warehouse_cap", 0))
+	var pop := int(bonuses.get("bonus_population", 0))
+	if ws > 0:
+		parts.append("+%d %% vitesse ouvriers" % ws)
+	if rs > 0:
+		parts.append("+%d %% recherche" % rs)
+	if sat > 0:
+		parts.append("+%d %% satisfaction" % sat)
+	if wh > 0:
+		parts.append("+%d cap./entrepôt" % wh)
+	if pop > 0:
+		parts.append("+%d ouvriers impériaux" % pop)
+	var active_str := " • ".join(parts) if not parts.is_empty() else "Aucun bonus encore débloqué — achevez votre premier monument !"
+	_wonders_summary_lbl.text = "Merveilles achevées : %d / 6  |  Bonus actifs : %s" % [completed_ids.size(), active_str]
+
+	for c in _wonders_list_vbox.get_children():
+		c.queue_free()
+
+	var order: Array[StringName] = [
+		&"mastaba", &"grand_obelisk", &"step_pyramid",
+		&"solar_temple", &"royal_palace", &"great_pyramid",
+	]
+	for mid in order:
+		var b_data := _registry.get_building(mid)
+		if b_data == null:
+			continue
+		var inst: BuildingInstance = null
+		for b_id in _simulation.buildings:
+			var cand: BuildingInstance = _simulation.buildings[b_id]
+			if cand != null and cand.data != null and cand.data.id == mid:
+				inst = cand
+				if cand.is_monument_complete():
+					break
+		var is_done := inst != null and inst.is_monument_complete()
+		var is_unlocked := _simulation.is_building_unlocked(mid)
+		var bdef: Dictionary = SimulationEngine.MONUMENT_BONUSES.get(mid, {})
+		var bonus_lbl := str(bdef.get("label", ""))
+
+		var card := PanelContainer.new()
+		var bg := Color(0.11, 0.24, 0.20, 0.92) if is_done else Color(0.08, 0.16, 0.25, 0.90)
+		var bd := KemetTheme.GOLD_BRIGHT if is_done else (KemetTheme.TURQUOISE if inst != null else KemetTheme.GOLD_DIM)
+		card.add_theme_stylebox_override("panel", KemetTheme.make_box(bg, bd, 8, 1, 10, 8, 2))
+		_wonders_list_vbox.add_child(card)
+
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 4)
+		card.add_child(cv)
+
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 8)
+		cv.add_child(top)
+
+		var name_l := Label.new()
+		name_l.text = "%s (%d×%d)" % [b_data.display_name, b_data.footprint.x, b_data.footprint.y]
+		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_l.add_theme_font_size_override("font_size", 13)
+		name_l.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT if is_done else KemetTheme.IVORY_LIGHT)
+		top.add_child(name_l)
+
+		var status_l := Label.new()
+		status_l.add_theme_font_size_override("font_size", 11)
+		if is_done:
+			status_l.text = "Achevée — Bonus actif"
+			status_l.add_theme_color_override("font_color", Color(0.46, 0.92, 0.62))
+		elif inst != null:
+			status_l.text = "En construction — Palier %d / %d" % [inst.tier, b_data.tier_requirements.size()]
+			status_l.add_theme_color_override("font_color", Color(0.98, 0.78, 0.32))
+		elif is_unlocked:
+			status_l.text = "Prête à fonder"
+			status_l.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
+		else:
+			var req_tech := _registry.get_tech(b_data.required_tech_id)
+			status_l.text = "Requiert : %s" % (req_tech.display_name if req_tech != null else String(b_data.required_tech_id))
+			status_l.add_theme_color_override("font_color", Color(0.62, 0.68, 0.74))
+		top.add_child(status_l)
+
+		var bonus_row := Label.new()
+		bonus_row.text = "Bonus permanent : %s" % bonus_lbl
+		bonus_row.add_theme_font_size_override("font_size", 12)
+		bonus_row.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT if is_done else Color(0.82, 0.88, 0.92))
+		cv.add_child(bonus_row)
+
+		if inst != null and not is_done:
+			var req := inst.get_current_tier_requirements()
+			var req_tot := 0
+			var del_tot := 0
+			for k in req:
+				var need := int(req[k])
+				req_tot += need
+				del_tot += mini(need, int(inst.delivered_items.get(k, 0)))
+			var pb := ProgressBar.new()
+			pb.min_value = 0.0
+			pb.max_value = float(maxi(1, req_tot))
+			pb.value = float(del_tot)
+			pb.show_percentage = true
+			pb.custom_minimum_size = Vector2(0, 14)
+			cv.add_child(pb)
+
+
+func _build_tab_citizens(parent: VBoxContainer) -> void:
+	var vb := VBoxContainer.new()
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8)
+	parent.add_child(vb)
+	_tab_containers.append(vb)
+
+	_citizens_summary_lbl = Label.new()
+	_citizens_summary_lbl.text = "Citoyens & Main-d'œuvre"
+	_citizens_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_citizens_summary_lbl.add_theme_font_size_override("font_size", 12)
+	_citizens_summary_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	vb.add_child(_citizens_summary_lbl)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+
+	_citizens_list_vbox = VBoxContainer.new()
+	_citizens_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_citizens_list_vbox.add_theme_constant_override("separation", 6)
+	scroll.add_child(_citizens_list_vbox)
+
+
+func _describe_item_source_fr(item_id: StringName) -> String:
+	if _registry == null or _simulation == null:
+		return ""
+	for bid in _registry.get_all_building_ids():
+		var bd := _registry.get_building(bid)
+		if bd == null or not bd.buildable_directly:
+			continue
+		var produces := bd.output_items.has(item_id)
+		var via_alt_recipe := false
+		if not produces:
+			for rec in _registry.get_recipes_for_building(bid):
+				if rec.output_items.has(item_id):
+					produces = true
+					via_alt_recipe = true
+					break
+		if produces:
+			var suffix := " (recette alt.)" if via_alt_recipe else ""
+			if _simulation.is_building_unlocked(bid):
+				return "✓ %s%s" % [bd.display_name, suffix]
+			var tech_name := _registry.get_tech_display_name(bd.required_tech_id) if bd.required_tech_id != &"" else "Progression"
+			return "🔒 %s%s (Tech : %s)" % [bd.display_name, suffix, tech_name]
+	return ""
+
+
+func _refresh_citizens() -> void:
+	if _simulation == null or _registry == null or _citizens_list_vbox == null:
+		return
+	var cn := _simulation.citizen_needs
+	var pop := _simulation.get_population_snapshot()
+	var free_b := int(pop["total"]) - int(pop.get("assigned", 0))
+	var free_str := ("+%d" % free_b) if free_b >= 0 else ("%d" % free_b)
+	var prod_pct := int(round(cn.productivity_bonus * 100.0))
+	var prod_str := "+%d %%" % prod_pct if prod_pct >= 0 else "%d %%" % prod_pct
+	_citizens_summary_lbl.text = "Ouvriers : %d  •  Artisans : %d  •  Nobles : %d  •  Population : %d (Libre : %s)  •  Moral : %d %% (%s productivité)" % [
+		cn.worker_hut_count,
+		cn.artisan_house_count,
+		cn.noble_villa_count,
+		int(pop["total"]),
+		free_str,
+		int(round(cn.overall_satisfaction * 100.0)),
+		prod_str,
+	]
+
+	for ch in _citizens_list_vbox.get_children():
+		ch.queue_free()
+
+	var unmet_essentials := cn.get_active_unmet_essential_summary()
+	if not unmet_essentials.is_empty():
+		var alert_box := PanelContainer.new()
+		alert_box.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.32, 0.10, 0.08, 0.94), KemetTheme.TERRACOTTA, 7, 1, 10, 8, 0))
+		var alert_row := HBoxContainer.new()
+		alert_row.add_theme_constant_override("separation", 10)
+		alert_box.add_child(alert_row)
+		var mood_ic := TextureRect.new()
+		mood_ic.texture = AssetLibrary.get_ui_icon(&"mood_unhappy")
+		mood_ic.custom_minimum_size = Vector2(28, 28)
+		mood_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		mood_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		mood_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		alert_row.add_child(mood_ic)
+		var alert_lines: PackedStringArray = []
+		for u in unmet_essentials:
+			alert_lines.append("• %s — %s" % [str(u["title_fr"]), str(u["detail_fr"])])
+		var alert_lbl := Label.new()
+		alert_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		alert_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		alert_lbl.text = "BESOINS ESSENTIELS EN RUPTURE (MALUS -%d %% PRODUCTIVITÉ) :\n%s" % [
+			int(round(cn.productivity_penalty * 100.0)),
+			"\n".join(alert_lines),
+		]
+		alert_lbl.add_theme_font_size_override("font_size", 11)
+		alert_lbl.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
+		alert_row.add_child(alert_lbl)
+		_citizens_list_vbox.add_child(alert_box)
+
+	var goods_order: Array[StringName] = [&"dates", &"fish", &"bread", &"linen_cloth", &"ration", &"oil", &"precious_goods"]
+	var hdr := Label.new()
+	hdr.text = "BIENS DE CONSOMMATION CITOYENS (STOCK PARTAGÉ DES ENTREPÔTS)"
+	hdr.add_theme_font_size_override("font_size", 11)
+	hdr.add_theme_color_override("font_color", KemetTheme.TURQUOISE)
+	_citizens_list_vbox.add_child(hdr)
+
+	var crit_worker_food := cn.is_essential_critically_unmet(&"worker_basic_food")
+	var crit_artisan_bread := cn.is_essential_critically_unmet(&"artisan_bread")
+	var crit_artisan_linen := cn.is_essential_critically_unmet(&"artisan_linen_cloth")
+
+	for iid in goods_order:
+		var item := _registry.get_item(iid)
+		if item == null:
+			continue
+		var sat := float(cn.item_satisfaction.get(iid, 0.0))
+		var bal := CitizenNeedsSystem.get_item_balance_summary(_simulation, iid)
+		var prod_pm := float(bal["prod_per_min"])
+		var cit_pm := float(bal["citizen_demand_per_min"])
+		var stock_wh := int(_simulation.shared_warehouse_pool.get(iid, 0))
+
+		var card := PanelContainer.new()
+		var ok_sat := sat >= 0.5
+		var is_crit := (not ok_sat) and (
+			(crit_worker_food and (iid == &"dates" or iid == &"fish"))
+			or (crit_artisan_bread and iid == &"bread")
+			or (crit_artisan_linen and iid == &"linen_cloth")
+		)
+		var bd_col := KemetTheme.TERRACOTTA if is_crit else (Color(0.28, 0.84, 0.54, 0.78) if ok_sat else Color(KemetTheme.GOLD_DIM, 0.55))
+		var bg_col := Color(0.20, 0.08, 0.07, 0.94) if is_crit else Color(0.055, 0.135, 0.215, 0.94)
+		card.add_theme_stylebox_override("panel", KemetTheme.make_box(bg_col, bd_col, 7, 1, 10, 6, 0))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		card.add_child(row)
+
+		var ic := TextureRect.new()
+		ic.texture = AssetLibrary.get_resource_icon(iid)
+		ic.custom_minimum_size = Vector2(22, 22)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(ic)
+
+		var name_col := VBoxContainer.new()
+		name_col.custom_minimum_size = Vector2(205, 0)
+		name_col.add_theme_constant_override("separation", 1)
+		row.add_child(name_col)
+
+		var name_l := Label.new()
+		name_l.text = _registry.get_item_display_name(iid)
+		name_l.add_theme_font_size_override("font_size", 12)
+		name_l.add_theme_color_override("font_color", Color(0.98, 0.95, 0.87))
+		name_col.add_child(name_l)
+
+		var src_l := Label.new()
+		src_l.text = _describe_item_source_fr(iid)
+		src_l.add_theme_font_size_override("font_size", 10)
+		src_l.add_theme_color_override("font_color", Color(0.96, 0.78, 0.36) if "🔒" in src_l.text else Color(0.56, 0.88, 0.72))
+		name_col.add_child(src_l)
+
+		var bar := ProgressBar.new()
+		bar.min_value = 0.0
+		bar.max_value = 100.0
+		bar.value = sat * 100.0
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(96, 8)
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var b_bg := StyleBoxFlat.new()
+		b_bg.bg_color = Color(0.025, 0.07, 0.12, 0.95)
+		b_bg.set_corner_radius_all(4)
+		var b_fill := StyleBoxFlat.new()
+		b_fill.bg_color = Color(0.32, 0.88, 0.56) if ok_sat else Color(0.92, 0.68, 0.28)
+		b_fill.set_corner_radius_all(4)
+		bar.add_theme_stylebox_override("background", b_bg)
+		bar.add_theme_stylebox_override("fill", b_fill)
+		row.add_child(bar)
+
+		var stat_l := Label.new()
+		stat_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stat_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		stat_l.text = "Stock : %d   •   Prod : +%.1f/m   •   Demande : -%.1f/m" % [stock_wh, prod_pm, cit_pm]
+		stat_l.add_theme_font_size_override("font_size", 11)
+		stat_l.add_theme_color_override("font_color", Color(0.45, 0.92, 0.62) if (prod_pm >= cit_pm and cit_pm > 0.0) else KemetTheme.TEXT_ON_LAPIS)
+		row.add_child(stat_l)
+
+		_citizens_list_vbox.add_child(card)
+
+	# Civic services summary
+	_citizens_list_vbox.add_child(KemetTheme.make_ornament_divider(KemetTheme.GOLD_DIM))
+	var srv_lbl := Label.new()
+	srv_lbl.text = "SERVICES CIVIQUES : Puits urbains (%d)  •  Bazars du Nil (%d)  •  Sanctuaires de Maât (%d)  •  Bonus main-d'œuvre services : +%d" % [
+		_simulation.get_building_count(DataRegistry.BUILDING_CITY_WELL),
+		_simulation.get_building_count(DataRegistry.BUILDING_BAZAAR),
+		_simulation.get_building_count(DataRegistry.BUILDING_SHRINE_MAAT),
+		cn.service_bonus_population,
+	]
+	srv_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	srv_lbl.add_theme_font_size_override("font_size", 11)
+	srv_lbl.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+	_citizens_list_vbox.add_child(srv_lbl)
 
 
 func _build_tab_prosperity(parent: VBoxContainer) -> void:
@@ -568,7 +1209,7 @@ func _refresh_commissions() -> void:
 				var iid := StringName(k)
 				prog_parts.append("%s %d/%d" % [_registry.get_item_display_name(iid), int(c["delivered"].get(iid, 0)), int(c["req"][k])])
 			var d_lbl := Label.new()
-			d_lbl.text = "   Livré : %s  |  Récompense : %s (+%.0f prosp.)" % [", ".join(prog_parts), _simulation.format_cost_fr(c["reward"]), float(c["prosperity_bonus"])]
+			d_lbl.text = "   Livré : %s  |  Récompense : %s (+%.0f prosp.)" % [", ".join(prog_parts), _simulation.format_cost_fr(_simulation.kingdom_focus.rewards(c["reward"])), float(c["prosperity_bonus"])]
 			d_lbl.add_theme_font_size_override("font_size", 11)
 			d_lbl.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
 			card.add_child(d_lbl)
@@ -583,7 +1224,9 @@ func _refresh_commissions() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		var info := Label.new()
-		info.text = "[Ère %d] %s — Demande : %s → Récompense : %s" % [int(c["era"]), str(c["title_fr"]), _simulation.format_cost_fr(c["req"]), _simulation.format_cost_fr(c["reward"])]
+		info.text = "[Ère %d] %s — Demande : %s → Récompense : %s" % [int(c["era"]), str(c["title_fr"]), _simulation.format_cost_fr(c["req"]), _simulation.format_cost_fr(_simulation.kingdom_focus.rewards(c["reward"]))]
+		var timed := float(c.time_limit) > 0
+		info.text += " · %d min" % int(c.time_limit / 60) if timed else " · Sans délai"
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		info.add_theme_font_size_override("font_size", 11)
@@ -592,7 +1235,9 @@ func _refresh_commissions() -> void:
 		var acc_btn := Button.new()
 		acc_btn.text = "Accepter"
 		acc_btn.focus_mode = Control.FOCUS_NONE
-		acc_btn.disabled = rc.active_commissions.size() >= rc.MAX_ACTIVE
+		acc_btn.disabled = rc.active_commissions.size() >= rc.MAX_ACTIVE or (timed and not has_depot)
+		if timed and not has_depot:
+			acc_btn.tooltip_text = "Terminez ou réactivez le Comptoir royal avant de lancer le compte à rebours."
 		acc_btn.add_theme_font_size_override("font_size", 10)
 		var cid := int(c["id"])
 		acc_btn.pressed.connect(func() -> void:
@@ -634,7 +1279,7 @@ func _refresh_commissions() -> void:
 					str(off["partner_fr"]),
 					int(off["export_qty"]),
 					_registry.get_item_display_name(off["export_item"]),
-					int(off["import_qty"]),
+					_simulation.kingdom_focus.trade_quantity(int(off["import_qty"])),
 					_registry.get_item_display_name(off["import_item"]),
 				]
 				olbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -656,12 +1301,16 @@ func _refresh_commissions() -> void:
 
 
 func _refresh_chart() -> void:
-	if _chart_item_option == null or _chart_item_option.item_count == 0 or _simulation == null or _simulation.stats == null:
+	if _selected_chart_item_id == &"" or _simulation == null or _simulation.stats == null:
 		return
 	for p_val in _chart_period_btns:
 		(_chart_period_btns[p_val] as Button).theme_type_variation = &"GoldAction" if (p_val == _chart_period_samples) else &""
-	var sel_idx := maxi(0, _chart_item_option.selected)
-	var iid: StringName = _chart_item_option.get_item_metadata(sel_idx)
+	_style_chart_item_buttons()
+	var iid: StringName = _selected_chart_item_id
+	var item := _registry.get_item(iid) if _registry != null else null
+	if _chart_picker_btn != null:
+		_chart_picker_btn.icon = (_icon_fn.call(item, 20) if _icon_fn.is_valid() else AssetLibrary.get_resource_icon(iid)) if item != null else null
+		_chart_picker_btn.text = "%s  ▾" % (item.display_name if item != null else String(iid))
 	var series := _simulation.stats.get_item_history_series(iid, _chart_period_samples)
 	var summary := _simulation.stats.get_item_summary(_simulation, iid, _chart_period_samples)
 	_chart_canvas.set_series(series["prod_per_min"], series["cons_per_min"], series["stock"])

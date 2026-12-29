@@ -6,8 +6,8 @@
 script = ExtResource("1_tech")
 id = &"carts"
 era = 3
-display_name = "Charrettes"
-description = "Débloque le transport par charrette (4 unités/trajet), activable depuis le panneau d'inspection."
+display_name = "Traîneaux en bois"
+description = "De solides traîneaux en bois glissant sur le sable humidifié : transportent 6 unités par trajet (activable par bâtiment)."
 cost = {
 &"papyrus_scroll": 260,
 &"brick": 300,

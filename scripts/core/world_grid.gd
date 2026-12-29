@@ -5,10 +5,14 @@ const TREE_GROWTH_SECONDS := 90.0
 var saplings: Dictionary[Vector2i, float] = {} # seconds remaining, not yet harvestable
 
 const TILE_SIZE: int = 64
+const EXTRACTION_RADIUS_TILES: int = 4
 const SPATIAL_CHUNK_SIZE: int = 16
 
 const TERRAIN_SAND: StringName = &"sand"
 const TERRAIN_WATER: StringName = &"water"
+const TERRAIN_FERTILE: StringName = &"fertile"
+const TERRAIN_DUNE: StringName = &"dune"
+const TERRAIN_ROCK: StringName = &"rock"
 
 const ROAD_DIRT: StringName = &"dirt"
 const ROAD_PAVED: StringName = &"paved"
@@ -223,18 +227,44 @@ func consume_deposit_at(cell: Vector2i, qty: int) -> Dictionary:
 	return {"consumed": taken, "depleted": false}
 
 
+func get_deposit_cells_in_radius(start_cells: Array[Vector2i], item_id: StringName, radius: int = EXTRACTION_RADIUS_TILES) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	if item_id == &"" or start_cells.is_empty():
+		return result
+	var min_x := start_cells[0].x
+	var max_x := start_cells[0].x
+	var min_y := start_cells[0].y
+	var max_y := start_cells[0].y
+	for c in start_cells:
+		min_x = mini(min_x, c.x)
+		max_x = maxi(max_x, c.x)
+		min_y = mini(min_y, c.y)
+		max_y = maxi(max_y, c.y)
+	var max_d_sq := (float(radius) + 0.35) * (float(radius) + 0.35)
+	for y in range(min_y - radius, max_y + radius + 1):
+		for x in range(min_x - radius, max_x + radius + 1):
+			var cand := Vector2i(x, y)
+			if get_deposit(cand) != item_id:
+				continue
+			var cx := clampi(x, min_x, max_x)
+			var cy := clampi(y, min_y, max_y)
+			var dx := float(x - cx)
+			var dy := float(y - cy)
+			if dx * dx + dy * dy <= max_d_sq:
+				result.append(cand)
+	return result
+
+
 func get_connected_deposit_cells(start_cells: Array[Vector2i], item_id: StringName) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	if item_id == &"":
 		return result
 	var visited: Dictionary = {}
 	var queue: Array[Vector2i] = []
-	for cell in start_cells:
-		for dir in CARDINAL_DIRS:
-			var nb := cell + dir
-			if not visited.has(nb) and get_deposit(nb) == item_id:
-				visited[nb] = true
-				queue.append(nb)
+	for seed_c in get_deposit_cells_in_radius(start_cells, item_id, EXTRACTION_RADIUS_TILES):
+		if not visited.has(seed_c):
+			visited[seed_c] = true
+			queue.append(seed_c)
 	var head := 0
 	while head < queue.size():
 		var cur := queue[head]
@@ -282,6 +312,26 @@ func get_decor_kind(cell: Vector2i) -> StringName:
 	return StringName(decor[cell].get("kind", &""))
 
 
+static func is_decor_kind_blocking(kind: StringName) -> bool:
+	return kind in [&"ruins", &"mesa_rock", &"rock", &"dune_boulder"]
+
+
+func is_blocking_decor(cell: Vector2i) -> bool:
+	return has_decor(cell) and is_decor_kind_blocking(get_decor_kind(cell))
+
+
+func is_fertile(cell: Vector2i) -> bool:
+	return get_terrain(cell) == TERRAIN_FERTILE
+
+
+func is_dune(cell: Vector2i) -> bool:
+	return get_terrain(cell) == TERRAIN_DUNE
+
+
+func is_rock(cell: Vector2i) -> bool:
+	return get_terrain(cell) == TERRAIN_ROCK
+
+
 func remove_decor(cell: Vector2i) -> Dictionary:
 	if not decor.has(cell):
 		return {}
@@ -295,16 +345,22 @@ static func get_decor_display_name_fr(kind: StringName) -> String:
 	match kind:
 		&"palm":
 			return "Palmier"
-		&"rock":
-			return "Rocher"
+		&"rock", &"mesa_rock":
+			return "Massif rocheux"
 		&"ruins":
-			return "Débris antiques"
-		&"scrub":
+			return "Ruines antiques"
+		&"scrub", &"micro_scrub":
 			return "Broussailles"
 		&"bones":
 			return "Ossements et bois mort"
 		&"dune_boulder":
 			return "Éboulis de grès"
+		&"micro_grass":
+			return "Herbes du Nil"
+		&"micro_pebbles":
+			return "Galets du désert"
+		&"micro_bush":
+			return "Buisson d'oasis"
 	return "Obstacle naturel"
 
 
@@ -330,6 +386,8 @@ func set_road(cell: Vector2i, road_type: StringName) -> void:
 		roads.erase(cell)
 		_chunk_index_remove(roads_by_chunk, cell)
 	else:
+		if has_decor(cell) and not is_blocking_decor(cell):
+			remove_decor(cell)
 		roads[cell] = road_type
 		_chunk_index_add(roads_by_chunk, cell)
 
@@ -349,6 +407,8 @@ func get_building_id_at(cell: Vector2i) -> int:
 
 func occupy_building(building_id: int, cells: Array[Vector2i]) -> void:
 	for cell in cells:
+		if has_decor(cell) and not is_blocking_decor(cell):
+			remove_decor(cell)
 		building_cells[cell] = building_id
 
 
@@ -364,14 +424,16 @@ func can_place_road(cell: Vector2i, road_type: StringName = ROAD_DIRT) -> Dictio
 		return {"ok": false, "reason_fr": "Secteur voilé — explorez avec un Obélisque", "is_upgrade": false, "existing_road": &""}
 	if is_water(cell):
 		return {"ok": false, "reason_fr": "Impossible de tracer une route sur le Nil", "is_upgrade": false, "existing_road": &""}
+	if is_rock(cell):
+		return {"ok": false, "reason_fr": "Massif rocheux infranchissable", "is_upgrade": false, "existing_road": &""}
 	if saplings.has(cell):
 		return {"ok": false, "reason_fr": "Jeune arbre en croissance", "is_upgrade": false, "existing_road": &""}
 	if get_deposit(cell) != &"":
 		return {"ok": false, "reason_fr": "Impossible de tracer une route sur un gisement", "is_upgrade": false, "existing_road": &""}
 	if has_building(cell):
 		return {"ok": false, "reason_fr": "Case occupée par un bâtiment", "is_upgrade": false, "existing_road": &""}
-	if has_decor(cell):
-		return {"ok": false, "reason_fr": "Obstacle (%s) — utilisez Défricher [C]" % get_decor_display_name_fr(get_decor_kind(cell)), "is_upgrade": false, "existing_road": &""}
+	if is_blocking_decor(cell):
+		return {"ok": false, "reason_fr": "Obstacle naturel (%s)" % get_decor_display_name_fr(get_decor_kind(cell)), "is_upgrade": false, "existing_road": &""}
 	if has_road(cell):
 		var existing := get_road_type(cell)
 		if road_type == ROAD_ROYAL and (existing == ROAD_DIRT or existing == ROAD_PAVED):
@@ -405,12 +467,18 @@ func can_place_building(data: BuildingData, origin: Vector2i, existing_count: in
 			return {"ok": false, "reason_fr": "Secteur voilé — explorez avec un Obélisque"}
 		if is_water(cell):
 			return {"ok": false, "reason_fr": "Ne peut pas être posé dans l'eau"}
+		if is_rock(cell):
+			return {"ok": false, "reason_fr": "Massif rocheux infranchissable"}
+		if is_dune(cell):
+			return {"ok": false, "reason_fr": "Dune instable : routes uniquement"}
+		if data.category == BuildingData.Category.MONUMENT and is_fertile(cell):
+			return {"ok": false, "reason_fr": "Sol alluvial trop meuble : fondez vos monuments sur le plateau désertique"}
 		if has_building(cell):
 			return {"ok": false, "reason_fr": "Case déjà occupée"}
 		if has_road(cell):
 			return {"ok": false, "reason_fr": "Route présente sur cette case"}
-		if has_decor(cell):
-			return {"ok": false, "reason_fr": "Obstacle (%s) — utilisez Défricher [C]" % get_decor_display_name_fr(get_decor_kind(cell))}
+		if is_blocking_decor(cell):
+			return {"ok": false, "reason_fr": "Obstacle naturel (%s)" % get_decor_display_name_fr(get_decor_kind(cell))}
 
 		if saplings.has(cell):
 			return {"ok": false, "reason_fr": "Jeune arbre en croissance"}
@@ -419,16 +487,10 @@ func can_place_building(data: BuildingData, origin: Vector2i, existing_count: in
 			return {"ok": false, "reason_fr": "Impossible de construire sur un gisement"}
 
 	if data.placement_mode == BuildingData.PlacementMode.NEAR_OR_ON_DEPOSIT:
-		for cell in cells:
-			for dir in CARDINAL_DIRS:
-				if get_deposit(cell + dir) == data.required_deposit_id:
-					touches_required_deposit = true
-					break
-			if touches_required_deposit:
-				break
+		touches_required_deposit = not get_deposit_cells_in_radius(cells, data.required_deposit_id, EXTRACTION_RADIUS_TILES).is_empty()
 		if not touches_required_deposit:
 			var dep_label := deposit_display_name if not deposit_display_name.is_empty() else String(data.required_deposit_id)
-			return {"ok": false, "reason_fr": "Doit être posé à côté d'un gisement (%s)" % dep_label}
+			return {"ok": false, "reason_fr": "Aucun gisement (%s) dans un rayon de %d cases" % [dep_label, EXTRACTION_RADIUS_TILES]}
 
 	if data.placement_mode == BuildingData.PlacementMode.ADJACENT_TO_WATER:
 		for cell in cells:

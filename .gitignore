@@ -1,0 +1,22 @@
+# Godot 4+ specific ignores
+.godot/
+.import/
+*.translation
+
+# Builds & exports
+build/
+dist/
+*.pck
+*.exe
+*.zip
+
+# Dev logs & temporary captures
+*.log
+.badges.png*
+.guide.png*
+.hover*.import
+.weather_*.import
+
+# OS files
+.DS_Store
+Thumbs.db

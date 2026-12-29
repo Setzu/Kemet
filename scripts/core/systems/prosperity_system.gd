@@ -39,6 +39,7 @@ var prosperity_score: float = 0.0
 var raw_target_score: float = 0.0
 var threat_level: float = 0.0 # 0.0 .. 100.0
 var peaceful_mode: bool = false
+var threat_prosperity_threshold: float = 280.0
 var trade_prosperity_bonus: float = 0.0 # Hook for Phase 8 external trade
 
 var factors: Dictionary = {
@@ -88,6 +89,12 @@ func recompute(sim: SimulationEngine, instant: bool = false) -> void:
 			continue
 		if b.data.category == BuildingData.Category.MONUMENT:
 			f_infra += 15.0
+		elif b.data.id == DataRegistry.BUILDING_ROYAL_GARDEN:
+			f_infra += 6.0
+		elif b.data.id == DataRegistry.BUILDING_SPHINX_STATUE:
+			f_infra += 10.0
+		elif b.data.id == DataRegistry.BUILDING_ROYAL_BASIN:
+			f_infra += 12.0
 		elif b.data.category == BuildingData.Category.RESEARCH:
 			f_infra += 14.0 if b.data.building_tier <= 1 else 26.0
 		elif b.data.building_tier >= 2:
@@ -144,11 +151,11 @@ func recompute(sim: SimulationEngine, instant: bool = false) -> void:
 	if peaceful_mode:
 		threat_level = 0.0
 	else:
-		# Peaceful below 100 prosperity; scales smoothly to 100% around 1600 prosperity!
-		if prosperity_score < 100.0:
+		# Peaceful below threat_prosperity_threshold (150 Standard / 110 Hard); scales smoothly to 100% around +1500!
+		if prosperity_score < threat_prosperity_threshold:
 			threat_level = 0.0
 		else:
-			threat_level = clampf(((prosperity_score - 100.0) / 1500.0) * 100.0, 0.0, 100.0)
+			threat_level = clampf(((prosperity_score - threat_prosperity_threshold) / 1500.0) * 100.0, 0.0, 100.0)
 
 
 func get_stage() -> int:

@@ -7,8 +7,9 @@ extends PanelContainer
 
 signal camera_focus_requested(world_pos: Vector2)
 signal collapsed_changed(collapsed: bool)
+signal player_recenter_requested()
 
-const MAP_MAX_SIZE: Vector2 = Vector2(224.0, 160.0)
+const CELL_PX := 3.0
 
 const COLOR_PANEL_BG: Color = Color(0.063, 0.173, 0.271, 0.96)
 const COLOR_PANEL_BORDER: Color = Color(0.824, 0.635, 0.275, 1.0)
@@ -17,6 +18,15 @@ const COLOR_MAP_BORDER: Color = Color(0.043, 0.114, 0.180, 0.96)
 
 const COLOR_SAND: Color = Color(0.93, 0.78, 0.50)
 const COLOR_SAND_ALT: Color = Color(0.90, 0.74, 0.46)
+const COLOR_FERTILE: Color = Color(0.42, 0.46, 0.24)
+const COLOR_FERTILE_ALT: Color = Color(0.38, 0.42, 0.22)
+const COLOR_DUNE: Color = Color(0.85, 0.64, 0.32)
+const COLOR_DUNE_ALT: Color = Color(0.81, 0.59, 0.29)
+const COLOR_ROCK: Color = Color(0.54, 0.30, 0.19)
+const COLOR_ROCK_ALT: Color = Color(0.49, 0.27, 0.17)
+const COLOR_RUINS: Color = Color(0.75, 0.70, 0.60)
+const COLOR_BANDIT_CAMP: Color = Color(0.88, 0.20, 0.16)
+const COLOR_BOAT: Color = Color(0.98, 0.96, 0.88)
 const COLOR_FOG: Color = Color(0.32, 0.36, 0.42)
 const COLOR_FOG_ALT: Color = Color(0.28, 0.32, 0.38)
 const COLOR_NILE: Color = Color(0.114, 0.714, 0.788)
@@ -43,9 +53,18 @@ const COLOR_MONUMENT_BORDER: Color = Color(0.95, 0.78, 0.36)
 const COLOR_CAMERA_FRAME: Color = Color(0.99, 0.95, 0.86, 0.96)
 const COLOR_CAMERA_FRAME_SHADOW: Color = Color(0.04, 0.10, 0.16, 0.65)
 
-const TOOLTIP_HINT_FR: String = "Clic ou glisser : déplacer la caméra"
+const TOOLTIP_HINT_FR: String = "Clic gauche pour viser · Glisser avec le bouton droit pour explorer"
 
-@onready var _title_label: Label = %TitleLabel
+signal calendar_requested()
+
+const CENTER := Vector2(115, 124)
+const TRACK := 109.0
+const SEASONS := ["Montée", "Crue", "Décrue", "Sèche"]
+@onready var _calendar: Button = %Calendar
+var _last_minute := -1
+var _last_season := -1
+var _last_event := -1
+@onready var _recenter_button: Button = %CameraRecenterButton
 @onready var _collapse_button: Button = %CollapseButton
 @onready var _map_view: Control = %MapView
 @onready var _map_layer: Control = %MapLayer
@@ -55,25 +74,39 @@ var _simulation: SimulationEngine = null
 var _camera: Camera2D = null
 
 var _collapsed: bool = false
+var _dial_open := 1.0
 var _dirty: bool = true
 var _full_terrain_dirty: bool = true
 var _dirty_terrain_rect: Rect2i = Rect2i()
 var _rebuild_cooldown: float = 0.0
 var _dragging: bool = false
+var _is_drag_motion: bool = false
 
 var _map_image: Image = null
 var _map_texture: ImageTexture = null
 var _bounds: Rect2i = Rect2i(0, 0, 1, 1)
-var _cell_px: float = 1.0
+var _panning := false
 var _last_camera_rect: Rect2 = Rect2()
 var _player_world_pos: Vector2 = Vector2(-99999.0, -99999.0)
 
 
 func set_player_world_pos(world_pos: Vector2) -> void:
-	if _player_world_pos.distance_squared_to(world_pos) > 4.0:
+	if _player_world_pos != world_pos:
 		_player_world_pos = world_pos
 		if _camera_frame != null:
+			follow_player()
 			_camera_frame.queue_redraw()
+
+
+func follow_player() -> void:
+	_panning = false
+	if _player_world_pos.x > -90000.0:
+		_center_layers(world_to_map(_player_world_pos))
+
+
+func _center_layers(point: Vector2) -> void:
+	_map_layer.position = _map_view.size * 0.5 - point
+	_camera_frame.position = _map_layer.position
 
 # Cached vector data for the static layer (rebuilt only when dirty).
 var _road_segments: Dictionary = {} # StringName -> PackedVector2Array
@@ -85,20 +118,18 @@ var _hint_markers: Array[Dictionary] = []
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	theme = KemetTheme.get_theme()
-	add_theme_stylebox_override("panel", KemetTheme.hud_box("panel", 10, 8))
-
-	_title_label.add_theme_font_override("font", KemetTheme.get_title_font())
-	_title_label.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
-	_title_label.add_theme_font_size_override("font_size", 12)
-
-	_collapse_button.focus_mode = Control.FOCUS_NONE
-	_collapse_button.add_theme_font_size_override("font_size", 11)
-	_collapse_button.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
-	_collapse_button.add_theme_stylebox_override("normal", KemetTheme.hud_box("lapis", 6, 1))
-	_collapse_button.add_theme_stylebox_override("hover", KemetTheme.hud_box("bright", 6, 1))
-	_collapse_button.add_theme_stylebox_override("pressed", KemetTheme.hud_box("panel", 6, 1))
-	KemetTheme.bind_button_feel(_collapse_button)
+	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_calendar.focus_mode = Control.FOCUS_NONE
+	_calendar.add_theme_font_size_override("font_size", 12)
+	_calendar.add_theme_color_override("font_color", KemetTheme.IVORY_LIGHT)
+	_calendar.add_theme_stylebox_override("normal", KemetTheme.hud_box("lapis", 8, 3))
+	_calendar.add_theme_stylebox_override("hover", KemetTheme.hud_box("bright", 8, 3))
+	_calendar.pressed.connect(func() -> void: calendar_requested.emit())
+	KemetTheme.style_hud_icon(_collapse_button, KemetTheme.UNFOLD_ICON)
 	_collapse_button.pressed.connect(toggle_collapsed)
+	KemetTheme.style_hud_icon(_recenter_button, preload("res://assets/ui/hud_controls/compass.svg"))
+	_recenter_button.tooltip_text = "Recentrer sur le personnage"
+	_recenter_button.pressed.connect(func() -> void: player_recenter_requested.emit())
 
 	_map_view.mouse_filter = Control.MOUSE_FILTER_STOP
 	_map_view.clip_contents = true
@@ -133,6 +164,7 @@ func bind(simulation: SimulationEngine, camera: Camera2D) -> void:
 ## Full reset: used after New Game / Load (grid & sector manager instances are replaced).
 func refresh_all() -> void:
 	_dragging = false
+	_panning = false
 	_last_camera_rect = Rect2()
 	_full_terrain_dirty = true
 	_dirty_terrain_rect = Rect2i()
@@ -169,24 +201,24 @@ func toggle_collapsed() -> void:
 func set_collapsed(collapsed: bool, persist: bool = true) -> void:
 	if collapsed == _collapsed:
 		return
-	_apply_collapsed(collapsed, persist)
+	_apply_collapsed(collapsed, persist, true)
 
 
 func get_map_size() -> Vector2:
-	return Vector2(float(_bounds.size.x), float(_bounds.size.y)) * _cell_px
+	return Vector2(float(_bounds.size.x), float(_bounds.size.y)) * CELL_PX
 
 
-## Converts a local MapView position to a world pixel position (clamped to the playable map).
+## Converts a full terrain layer position to a world pixel position (clamped to the playable map).
 func map_to_world(local_pos: Vector2) -> Vector2:
 	var map_size := get_map_size()
 	var p := Vector2(clampf(local_pos.x, 0.0, map_size.x), clampf(local_pos.y, 0.0, map_size.y))
-	var cell_f := p / _cell_px + Vector2(_bounds.position)
+	var cell_f := p / CELL_PX + Vector2(_bounds.position)
 	return cell_f * float(WorldGrid.TILE_SIZE)
 
 
 func world_to_map(world_pos: Vector2) -> Vector2:
 	var cell_f := world_pos / float(WorldGrid.TILE_SIZE) - Vector2(_bounds.position)
-	return cell_f * _cell_px
+	return cell_f * CELL_PX
 
 
 func get_static_layer_stats() -> Dictionary:
@@ -198,7 +230,10 @@ func get_static_layer_stats() -> Dictionary:
 
 
 func _process(delta: float) -> void:
-	if _collapsed or _simulation == null:
+	if _simulation == null:
+		return
+	_update_calendar()
+	if _collapsed:
 		return
 	if _rebuild_cooldown > 0.0:
 		_rebuild_cooldown = maxf(0.0, _rebuild_cooldown - delta)
@@ -211,12 +246,33 @@ func _process(delta: float) -> void:
 		_camera_frame.queue_redraw()
 
 
-func _apply_collapsed(collapsed: bool, persist: bool) -> void:
+func _set_dial_open(amount: float) -> void:
+	_dial_open = amount
+	var height := roundf(226.0 * amount)
+	custom_minimum_size = Vector2(230, 34 + height)
+	_calendar.position = Vector2(29, height)
+	_calendar.size = Vector2(172, 34)
+	_map_view.visible = amount > 0.0
+	_map_view.modulate.a = amount
+	self_modulate.a = amount
+	clip_contents = amount > 0.0 and amount < 1.0
+	queue_redraw()
+
+
+func _apply_collapsed(collapsed: bool, persist: bool, animate := false) -> void:
 	_collapsed = collapsed
 	_dragging = false
-	_map_view.visible = not collapsed
-	_title_label.text = "Carte"
-	_collapse_button.text = "+" if collapsed else "–"
+	follow_player()
+	var target := 0.0 if collapsed else 1.0
+	if animate:
+		var tw := KemetTheme.motion(self, &"_dial_motion")
+		tw.tween_method(_set_dial_open, _dial_open, target, 0.18)
+	else:
+		_set_dial_open(target)
+	_recenter_button.position = Vector2(0, 5)
+	_collapse_button.position = Vector2(204, 5)
+	queue_redraw()
+	_collapse_button.icon = KemetTheme.FOLD_ICON if collapsed else KemetTheme.UNFOLD_ICON
 	_collapse_button.tooltip_text = "Déplier la mini-carte (N)" if collapsed else "Replier la mini-carte (N)"
 	if not collapsed:
 		_last_camera_rect = Rect2()
@@ -238,12 +294,14 @@ func _rebuild_static_layer() -> void:
 	if grid == null:
 		return
 
+	var reset_center := _map_image == null or _bounds != grid.playable_bounds or _full_terrain_dirty
 	_bounds = grid.playable_bounds
 	if _bounds.size.x <= 0 or _bounds.size.y <= 0:
 		_bounds = Rect2i(0, 0, 1, 1)
-	var fit := minf(MAP_MAX_SIZE.x / float(_bounds.size.x), MAP_MAX_SIZE.y / float(_bounds.size.y))
-	_cell_px = floorf(fit) if fit >= 1.0 else fit
-	_map_view.custom_minimum_size = get_map_size()
+	if reset_center:
+		follow_player()
+	_map_layer.size = get_map_size()
+	_camera_frame.size = get_map_size()
 
 	_rebuild_terrain_image(grid, sectors)
 	_rebuild_roads(grid)
@@ -280,7 +338,17 @@ func _rebuild_terrain_image(grid: WorldGrid, sectors: SectorManager) -> void:
 			elif grid.is_water(cell) and grid.get_deposit(cell) == &"":
 				col = COLOR_NILE
 			else:
-				col = COLOR_SAND if checker else COLOR_SAND_ALT
+				var terr := grid.get_terrain(cell)
+				if terr == WorldGrid.TERRAIN_FERTILE:
+					col = COLOR_FERTILE if checker else COLOR_FERTILE_ALT
+				elif terr == WorldGrid.TERRAIN_DUNE:
+					col = COLOR_DUNE if checker else COLOR_DUNE_ALT
+				elif terr == WorldGrid.TERRAIN_ROCK:
+					col = COLOR_ROCK if checker else COLOR_ROCK_ALT
+				else:
+					col = COLOR_SAND if checker else COLOR_SAND_ALT
+				if grid.get_decor_kind(cell) == &"ruins":
+					col = COLOR_RUINS
 				var dep := grid.get_deposit(cell)
 				if dep != &"":
 					if not deposit_colors.has(dep):
@@ -319,7 +387,7 @@ func _rebuild_roads(grid: WorldGrid) -> void:
 				_road_segments[road_type] = seg
 				has_link = true
 		if not has_link and not grid.has_road(cell - Vector2i(1, 0)) and not grid.has_road(cell - Vector2i(0, 1)):
-			var half := maxf(0.75, _cell_px * 0.3)
+			var half := maxf(0.75, CELL_PX * 0.3)
 			(_road_dots[road_type] as Array).append(Rect2(center - Vector2(half, half), Vector2(half, half) * 2.0))
 
 
@@ -330,7 +398,7 @@ func _rebuild_buildings() -> void:
 		if b == null or b.data == null:
 			continue
 		var top_left := _cell_origin_on_map(b.origin)
-		var size := Vector2(b.data.footprint) * _cell_px
+		var size := Vector2(b.data.footprint) * CELL_PX
 		var category := b.data.category
 		_building_blocks.append({
 			"rect": Rect2(top_left, size).grow(-0.5),
@@ -363,12 +431,12 @@ func _draw_map_layer() -> void:
 	if sectors != null:
 		for sc in sectors.get_all_sectors():
 			var cr := sectors.get_sector_cell_rect(sc)
-			var r := Rect2(_cell_origin_on_map(cr.position), Vector2(cr.size) * _cell_px)
+			var r := Rect2(_cell_origin_on_map(cr.position), Vector2(cr.size) * CELL_PX)
 			var line_col := COLOR_SECTOR_LINE if sectors.is_sector_discovered(sc) else COLOR_SECTOR_LINE_FOG
 			_map_layer.draw_rect(r, line_col, false, 1.0)
 
 	# Roads (thin lines, one batched call per road type).
-	var road_width := maxf(1.0, _cell_px * 0.5)
+	var road_width := maxf(1.0, CELL_PX * 0.5)
 	var road_colors := {
 		WorldGrid.ROAD_DIRT: COLOR_ROAD_DIRT,
 		WorldGrid.ROAD_PAVED: COLOR_ROAD_PAVED,
@@ -403,6 +471,17 @@ func _draw_map_layer() -> void:
 			_map_layer.draw_colored_polygon(diamond, Color(1.0, 0.97, 0.80))
 		else:
 			_map_layer.draw_rect(r, COLOR_BUILDING_OUTLINE, false, 1.0)
+
+	# Discovered active Bandit Camps (2x2 crimson markers)
+	if _simulation != null and _simulation.threats != null:
+		for cid in _simulation.threats.bandit_camps:
+			var camp: Dictionary = _simulation.threats.bandit_camps[cid]
+			if not bool(camp.get("discovered", false)) or bool(camp.get("neutralized", false)):
+				continue
+			var cc: Vector2i = camp["cell"]
+			var cr := Rect2(_cell_origin_on_map(cc), Vector2(2.0, 2.0) * CELL_PX)
+			_map_layer.draw_rect(cr, COLOR_BANDIT_CAMP, true)
+			_map_layer.draw_rect(cr, COLOR_BUILDING_OUTLINE, false, 1.0)
 
 	# Compass prospecting hints on veiled sectors (ore-coloured dot + small arrow).
 	for marker in _hint_markers:
@@ -446,6 +525,16 @@ func _draw_camera_frame() -> void:
 	_camera_frame.draw_rect(r.grow(1.0), COLOR_CAMERA_FRAME_SHADOW, false, 1.0)
 	_camera_frame.draw_rect(r, COLOR_CAMERA_FRAME, false, 1.0)
 
+	if _simulation != null and _simulation.river_logistics != null:
+		for bid in _simulation.river_logistics.boats:
+			var bp := world_to_map(_simulation.river_logistics.boats[bid]["world_pos"] as Vector2)
+			_camera_frame.draw_circle(bp, 2.4, COLOR_BUILDING_OUTLINE)
+			_camera_frame.draw_circle(bp, 1.6, COLOR_BOAT)
+		for ferry in _simulation.river_logistics.supply_ferries:
+			var fp := world_to_map(ferry["world_pos"] as Vector2)
+			_camera_frame.draw_circle(fp, 2.2, COLOR_BUILDING_OUTLINE)
+			_camera_frame.draw_circle(fp, 1.4, Color(0.55, 0.95, 1.0))
+
 	if _player_world_pos.x > -90000.0:
 		var pm := world_to_map(_player_world_pos)
 		if map_rect.has_point(pm):
@@ -456,22 +545,39 @@ func _draw_camera_frame() -> void:
 
 # --- INPUT --------------------------------------------------------------------------------
 
+func is_drag_focus() -> bool:
+	return _is_drag_motion
+
+
 func _on_map_view_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			_panning = mb.pressed
+			_dragging = false
+			_is_drag_motion = false
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			_panning = false
 			_dragging = mb.pressed
-			if mb.pressed:
+			if _dragging:
+				_is_drag_motion = false
 				_request_focus_at(mb.position)
 		# Wheel and other buttons are swallowed so they never reach the game world.
 		_map_view.accept_event()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if _dragging:
+		if _panning and mm.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+			_is_drag_motion = true
+			var center := _map_view.size * 0.5 - _map_layer.position - mm.relative
+			_center_layers(center.clamp(Vector2.ZERO, get_map_size()))
+			_request_focus_at(_map_view.size * 0.5)
+		elif _dragging:
 			if mm.button_mask & MOUSE_BUTTON_MASK_LEFT:
+				_is_drag_motion = true
 				_request_focus_at(mm.position)
 			else:
 				_dragging = false
+				_is_drag_motion = false
 		_update_hover_tooltip(mm.position)
 		_map_view.accept_event()
 
@@ -479,13 +585,13 @@ func _on_map_view_gui_input(event: InputEvent) -> void:
 func _request_focus_at(local_pos: Vector2) -> void:
 	if _simulation == null:
 		return
-	camera_focus_requested.emit(map_to_world(local_pos))
+	camera_focus_requested.emit(map_to_world(local_pos - _map_layer.position))
 
 
 func _update_hover_tooltip(local_pos: Vector2) -> void:
 	if _simulation == null or _simulation.sector_manager == null:
 		return
-	var world := map_to_world(local_pos)
+	var world := map_to_world(local_pos - _map_layer.position)
 	var cell := Vector2i(int(floor(world.x / float(WorldGrid.TILE_SIZE))), int(floor(world.y / float(WorldGrid.TILE_SIZE))))
 	var sectors := _simulation.sector_manager
 	var sc := sectors.cell_to_sector(cell)
@@ -502,11 +608,11 @@ func _update_hover_tooltip(local_pos: Vector2) -> void:
 # --- HELPERS ------------------------------------------------------------------------------
 
 func _cell_origin_on_map(cell: Vector2i) -> Vector2:
-	return Vector2(cell - _bounds.position) * _cell_px
+	return Vector2(cell - _bounds.position) * CELL_PX
 
 
 func _cell_center_on_map(cell: Vector2i) -> Vector2:
-	return (Vector2(cell - _bounds.position) + Vector2(0.5, 0.5)) * _cell_px
+	return (Vector2(cell - _bounds.position) + Vector2(0.5, 0.5)) * CELL_PX
 
 
 func _count_road_cells() -> int:
@@ -547,3 +653,59 @@ func _make_button_style(bg: Color, border: Color) -> StyleBoxFlat:
 	sb.content_margin_top = 0
 	sb.content_margin_bottom = 1
 	return sb
+
+func _has_point(point: Vector2) -> bool:
+	if not is_node_ready():
+		return false
+	return _calendar.get_rect().has_point(point) or _collapse_button.get_rect().has_point(point) or _recenter_button.get_rect().has_point(point) or (not _collapsed and point.distance_to(CENTER) <= 116.0)
+
+
+func _update_calendar() -> void:
+	var minute := floori(_simulation.calendar_days() * 1440.0)
+	var env := _simulation.environment
+	if minute == _last_minute and env.current_season == _last_season and env.active_event == _last_event:
+		return
+	_last_minute = minute
+	_last_season = env.current_season
+	_last_event = env.active_event
+	var season: String = SEASONS[_last_season]
+	if env.active_event == env.EventKind.SANDSTORM:
+		season = "Tempête"
+	_calendar.text = "%s  ·  %s" % [_simulation.clock_text(), season]
+	_calendar.tooltip_text = "An %d · %s\n%s\nVoir les prévisions du Nil" % [env.year_count, env.get_season_name_fr(), env.get_forecast_text_fr()]
+	if not _collapsed:
+		queue_redraw()
+
+
+func _draw() -> void:
+	if _dial_open <= 0.0 or _simulation == null:
+		return
+	var gold := Color("dfb767")
+	var ink := Color("081929")
+	var lapis := Color("10354a")
+	var phase := fposmod(_simulation.calendar_days() - 0.25, 1.0)
+	var day := phase < 0.5
+	var angle := PI + fposmod(phase * 2.0, 1.0) * PI
+	var light := Color("ffcf57") if day else Color("c2e9ff")
+	draw_circle(CENTER, 103, ink, true, -1, true)
+	draw_circle(CENTER, 101, gold, false, 2, true)
+	draw_circle(CENTER, 99, lapis, true, -1, true)
+	draw_arc(CENTER, TRACK, PI, TAU, 96, ink, 15, true)
+	draw_arc(CENTER, TRACK + 7, PI, TAU, 96, gold, 1.5, true)
+	draw_arc(CENTER, TRACK, PI, TAU, 96, Color("597182"), 1.5, true)
+	draw_arc(CENTER, TRACK, PI, angle, 96, light, 2, true)
+	for i in range(13):
+		var ray := Vector2.from_angle(PI + i * PI / 12.0)
+		var length := 4.0 if i % 3 == 0 else 2.0
+		draw_line(CENTER + ray * (TRACK - length), CENTER + ray * (TRACK + length), gold, 1.5, true)
+	var pos := CENTER + Vector2.from_angle(angle) * TRACK
+	draw_circle(pos, 11, ink, true, -1, true)
+	if day:
+		for i in range(12):
+			var ray := Vector2.from_angle(i * TAU / 12.0)
+			draw_line(pos + ray * 7, pos + ray * 10, light, 1.6, true)
+		draw_circle(pos, 6, Color("ef9330"), true, -1, true)
+		draw_circle(pos, 4.6, Color("fff498"), true, -1, true)
+	else:
+		draw_circle(pos, 8, light, true, -1, true)
+		draw_circle(pos + Vector2(3, -2), 6.7, ink, true, -1, true)

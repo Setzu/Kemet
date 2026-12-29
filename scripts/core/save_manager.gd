@@ -2,7 +2,7 @@ class_name SaveManager
 extends RefCounted
 
 const DEFAULT_SAVE_PATH: String = "user://savegame.json"
-const SAVE_VERSION: int = 9
+const SAVE_VERSION: int = 12
 const LogisticsRouteScript := preload("res://scripts/core/systems/logistics_route.gd")
 
 
@@ -90,7 +90,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 			"data_id": String(b.data.id),
 			"ox": b.origin.x,
 			"oy": b.origin.y,
-			"input_storage": _dict_sn_to_str(b.input_storage),
+			"input_storage": {} if (b.is_shared_warehouse() and not b.is_under_construction) else _dict_sn_to_str(b.input_storage),
 			"output_storage": _dict_sn_to_str(b.output_storage),
 			"incoming_reserved": _dict_sn_to_str(b.incoming_reserved),
 			"is_working": b.is_working,
@@ -193,6 +193,7 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 
 	return {
 		"version": SAVE_VERSION,
+		"legacy_monument_access": sim.legacy_monument_access.duplicate(),
 		"world_seed": sim.world_seed,
 		"world_gen": {
 			"seed": sim.world_seed,
@@ -203,6 +204,8 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 			"mastaba_origin": [sim.world_gen.mastaba_origin.x, sim.world_gen.mastaba_origin.y] if sim.world_gen != null else [29, 78],
 		},
 		"sim_time": sim.sim_time,
+		"kingdom_focus": sim.kingdom_focus.to_dict(),
+		"sender_cursor": sim._sender_cursor.duplicate(),
 		"tick_count": sim.tick_count,
 		"next_building_id": sim._next_building_id,
 		"next_worker_id": sim._next_worker_id,
@@ -215,6 +218,8 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"persisted_monument_tier": sim.persisted_monument_tier,
 		"persisted_monument_delivered": _dict_sn_to_str(sim.persisted_monument_delivered),
 		"global_stock": _dict_sn_to_str(sim.global_stock),
+		"shared_warehouse_pool": _dict_sn_to_str(sim.shared_warehouse_pool),
+		"west_warehouse_pool": _dict_sn_to_str(sim.west_warehouse_pool),
 		"lifetime_produced": _dict_sn_to_str(sim.lifetime_produced),
 		"unlocked_techs": techs_arr,
 		"tech_progress": tech_prog_dict,
@@ -247,6 +252,10 @@ static func serialize_simulation(sim: SimulationEngine) -> Dictionary:
 		"prosperity": sim.prosperity.to_dict(),
 		"threats": sim.threats.to_dict(),
 		"exploration_pois": sim.exploration_pois.to_dict(),
+		"citizen_needs": sim.citizen_needs.to_dict(),
+		"edicts": sim.edicts.to_dict(),
+		"achievements": sim.achievements.to_dict(),
+		"tutorial": sim.tutorial.to_dict(),
 		"royal_commissions": sim.commissions.to_dict(),
 		"environment": sim.environment.to_dict(),
 		"river_logistics": sim.river_logistics.to_dict(),
@@ -281,7 +290,16 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			var def_res := sim.balance.get_deposit_tile_reserve(dep_id)
 			new_grid.set_deposit(dep_cell, dep_id, def_res, def_res)
 
-	# Legacy clearable decor entries are intentionally skipped (clearing mechanic removed).
+	# Restore permanent landmarks (ruins) and auto-clearing micro-decor, while skipping legacy removed clearable obstacles.
+	for entry in data.get("decor", []):
+		if entry is Dictionary:
+			var dc := Vector2i(int(entry.get("x", 0)), int(entry.get("y", 0)))
+			var dk := StringName(str(entry.get("kind", "")))
+			if dk in [&"ruins", &"micro_grass", &"micro_scrub", &"micro_pebbles", &"micro_bush"]:
+				var dv := int(entry.get("variant", 0))
+				var ds := float(entry.get("scale", 1.0))
+				var doff := Vector2(float(entry.get("ox", 0.0)), float(entry.get("oy", 0.0)))
+				new_grid.set_decor(dc, dk, dv, ds, doff)
 
 	for entry in data.get("roads", []):
 		new_grid.set_road(Vector2i(int(entry[0]), int(entry[1])), StringName(str(entry[2])))
@@ -332,9 +350,16 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 	sim.unlocked_techs.clear()
 	sim.tech_progress.clear()
 	sim.global_stock.clear()
+	sim.shared_warehouse_pool.clear()
+	sim.west_warehouse_pool.clear()
+	sim.shared_warehouse_capacity = 100
 	sim.lifetime_produced.clear()
 
 	sim.sim_time = float(data.get("sim_time", 0.0))
+	sim.kingdom_focus.from_dict(data.get("kingdom_focus", {}))
+	var cursor: Array = data.get("sender_cursor", [])
+	for i in range(sim._sender_cursor.size()):
+		sim._sender_cursor[i] = maxi(0, int(cursor[i])) if i < cursor.size() else 0
 	sim.tick_count = int(data.get("tick_count", 0))
 	sim._next_building_id = int(data.get("next_building_id", 1))
 	sim._next_worker_id = int(data.get("next_worker_id", 1))
@@ -352,6 +377,8 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 	sim.persisted_monument_tier = int(data.get("persisted_monument_tier", 0))
 	sim.persisted_monument_delivered = _dict_str_to_sn(data.get("persisted_monument_delivered", {}))
 	sim.global_stock = _dict_str_to_sn(data.get("global_stock", {}))
+	sim.shared_warehouse_pool = _dict_str_to_sn(data.get("shared_warehouse_pool", {}))
+	sim.west_warehouse_pool = _dict_str_to_sn(data.get("west_warehouse_pool", {}))
 	sim.lifetime_produced = _dict_str_to_sn(data.get("lifetime_produced", {}))
 
 	for tid_str in data.get("unlocked_techs", []):
@@ -359,6 +386,31 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 		if sim.registry.get_tech(migrated) != null:
 			sim.unlocked_techs[migrated] = true
 
+	# Keep earned regional projects without granting their new technologies for free.
+	sim.legacy_monument_access.clear()
+	var old_gates := {&"grand_obelisk": &"grand_monuments_1", &"solar_temple": &"imperial_admin"}
+	var legacy := int(data.get("version", 0)) < 10
+	for mid in old_gates:
+		if (legacy and sim.is_tech_unlocked(old_gates[mid])) or String(mid) in data.get("legacy_monument_access", []):
+			sim.legacy_monument_access.append(mid)
+	if int(data.get("version", 0)) < 11:
+		# Rebuild old queues in order. Progress is stored per project, including
+		# a paused project whose newly required workshop must now come first.
+		var chain: Array[StringName] = []
+		var seen := {}
+		var peaceful := bool(data.get("game_mode", {}).get("peaceful_mode", false)) or bool(data.get("prosperity", {}).get("peaceful_mode", false))
+		var old_bronze_chain := peaceful and sim.research_queue.has(&"bronze_alloy")
+		var active := sim.active_research_id
+		if active != &"":
+			sim._collect_prereqs_topo(active, chain, seen)
+		for tid in sim.research_queue:
+			if old_bronze_chain and tid == &"village_guard" and not data.get("tech_progress", {}).has("village_guard"):
+				continue
+			sim._collect_prereqs_topo(tid, chain, seen)
+		sim.research_queue.assign(chain)
+		if active != &"":
+			sim.active_research_id = &""
+			sim._advance_research_queue()
 	var saved_prog: Dictionary = data.get("tech_progress", {})
 	for tid_str in saved_prog:
 		var migrated := _migrate_tech_id(StringName(str(tid_str)))
@@ -510,6 +562,10 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			for chunk in sim.world_gen.generated_chunks:
 				sim.world_gen.add_wild_resources(new_grid, chunk, reserved)
 
+	# Bind all operational Warehouses to the Anno 1800 unified kingdom pool
+	# (also automatically merges individual warehouse stocks from legacy saves!).
+	sim._sync_shared_warehouses()
+
 	# Migrate any legacy abstract global_stock (from pre-v7 saves) into physical warehouses or salvage piles!
 	if not sim.global_stock.is_empty():
 		var legacy_leftover: Dictionary = {}
@@ -521,7 +577,7 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 			for b_id in sim.buildings:
 				var wh: BuildingInstance = sim.buildings[b_id]
 				if wh.data.category == BuildingData.Category.STORAGE and not wh.is_under_construction:
-					var free_cap := maxi(0, wh.data.max_input_storage - wh.get_input_count(iid))
+					var free_cap := maxi(0, wh.get_effective_storage_capacity() - wh.get_input_count(iid))
 					var put := mini(rem_qty, free_cap)
 					if put > 0:
 						wh.add_input(iid, put)
@@ -550,6 +606,22 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 		sim.exploration_pois.from_dict(data["exploration_pois"] as Dictionary, new_grid)
 	else:
 		sim.exploration_pois.generate_procedural_pois(sim)
+	if data.has("citizen_needs") and typeof(data["citizen_needs"]) == TYPE_DICTIONARY:
+		sim.citizen_needs.from_dict(data["citizen_needs"] as Dictionary)
+	else:
+		sim.citizen_needs.reset()
+	if data.has("edicts") and typeof(data["edicts"]) == TYPE_DICTIONARY:
+		sim.edicts.from_dict(data["edicts"] as Dictionary)
+	else:
+		sim.edicts.reset()
+	if data.has("achievements") and typeof(data["achievements"]) == TYPE_DICTIONARY:
+		sim.achievements.from_dict(data["achievements"] as Dictionary)
+	else:
+		sim.achievements.reset(true)
+	if data.has("tutorial") and typeof(data["tutorial"]) == TYPE_DICTIONARY:
+		sim.tutorial.from_dict(data["tutorial"] as Dictionary)
+	else:
+		sim.tutorial.reset(false)
 
 	if data.has("royal_commissions") and typeof(data["royal_commissions"]) == TYPE_DICTIONARY:
 		sim.commissions.from_dict(data["royal_commissions"] as Dictionary)
@@ -591,6 +663,18 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 	else:
 		sim.milestones.reset()
 
+	if int(data.get("version", 0)) < 12:
+		sim.commissions.migrate_offers(sim)
+		var foundation_cost := int(sim.registry.get_building(&"mastaba").tier_requirements[0][&"brick"])
+		if sim.active_monument_id == &"mastaba" and int(sim.persisted_monument_delivered.get(&"brick", 0)) >= foundation_cost:
+			sim.persisted_monument_tier = maxi(sim.persisted_monument_tier, 1)
+		for site: BuildingInstance in sim.buildings.values():
+			if site.data.id == &"mastaba" and site.tier == 0 and site.is_current_tier_satisfied():
+				site.tier = 1
+				if sim.active_monument_id == &"mastaba":
+					sim.persisted_monument_tier = 1
+					sim.persisted_monument_delivered = site.delivered_items.duplicate()
+
 	# Sync physical research building demands with active_research_id
 	sim._sync_research_buildings()
 
@@ -600,9 +684,11 @@ static func deserialize_simulation(sim: SimulationEngine, data: Dictionary) -> b
 		if b_inst.data.category == BuildingData.Category.MONUMENT and b_inst.is_monument_complete():
 			b_inst.clamp_delivered_to_requirements()
 			b_inst.throughput_events.clear()
-			sim.persisted_monument_delivered = b_inst.delivered_items.duplicate()
+			if b_inst.data.id == sim.active_monument_id:
+				sim.persisted_monument_delivered = b_inst.delivered_items.duplicate()
 			sim._cancel_in_transit_deliveries_to(b_inst)
 	sim.notify_state_reloaded()
+	sim.citizen_needs.evaluate(sim, 0.0)
 	return true
 
 

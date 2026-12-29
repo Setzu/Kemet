@@ -45,6 +45,7 @@ enum PlacementMode {
 @export var max_output_storage: int = 12
 @export var worker_capacity: int = 2
 @export var housing_capacity: int = 0
+@export var service_radius: int = 0 # Anno-style road-network influence radius in road tiles (0 = non-service)
 @export var research_rate_per_min: float = 0.0 # Research packs consumed per minute by RESEARCH labs (0 = non-lab)
 @export var defense_radius: float = 0.0 # Protection radius in grid tiles for DEFENSE buildings
 @export var defense_power: float = 0.0 # Base automated guard power for DEFENSE buildings

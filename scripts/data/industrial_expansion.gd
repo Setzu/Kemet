@@ -70,26 +70,26 @@ static func _register_items(reg: DataRegistry) -> void:
 		[&"polished_stone", "Pierre polie", "Pierres polies", true, Color(0.93, 0.91, 0.84), &"construction", true, false, 0.0],
 		[&"granite", "Granite", "Blocs de granite", false, Color(0.56, 0.44, 0.44), &"construction", true, false, 0.0],
 		[&"mortar", "Mortier", "Mortiers", false, Color(0.78, 0.75, 0.68), &"construction", true, false, 0.0],
-		[&"plaster", "Plâtre", "Plâtres", false, Color(0.95, 0.94, 0.90), &"construction", true, true, 0.0],
+		[&"plaster", "Plâtre", "Plâtres", false, Color(0.95, 0.94, 0.90), &"construction", false, true, 0.0],
 		# Wood
 		[&"raw_wood", "Bois brut", "Bois bruts", false, Color(0.52, 0.34, 0.18), &"wood", true, false, 0.0],
 		[&"planks", "Planche", "Planches", true, Color(0.70, 0.49, 0.27), &"wood", true, false, 0.0],
 		[&"beams", "Poutre", "Poutres", true, Color(0.58, 0.39, 0.20), &"wood", true, false, 0.0],
 		[&"charcoal", "Charbon de bois", "Charbons de bois", false, Color(0.22, 0.21, 0.20), &"wood", true, false, 0.0],
-		[&"carpentry_parts", "Pièce de menuiserie", "Pièces de menuiserie", true, Color(0.75, 0.54, 0.30), &"wood", true, false, 0.0],
-		[&"wheels", "Roue", "Roues", true, Color(0.66, 0.44, 0.22), &"craft", true, false, 0.0],
-		[&"ship_parts", "Élément naval", "Éléments navals", false, Color(0.62, 0.46, 0.28), &"wood", true, false, 0.0],
+		[&"carpentry_parts", "Pièce de menuiserie", "Pièces de menuiserie", true, Color(0.75, 0.54, 0.30), &"wood", false, false, 0.0],
+		[&"wheels", "Roue", "Roues", true, Color(0.66, 0.44, 0.22), &"craft", false, false, 0.0],
+		[&"ship_parts", "Élément naval", "Éléments navals", false, Color(0.62, 0.46, 0.28), &"wood", false, false, 0.0],
 		# Textile
 		[&"flax", "Lin", "Lins", false, Color(0.56, 0.72, 0.42), &"textile", false, false, 0.0],
 		[&"plant_fiber", "Fibre végétale", "Fibres végétales", true, Color(0.68, 0.72, 0.40), &"textile", false, true, 0.0],
 		[&"rope", "Cordage", "Cordages", false, Color(0.78, 0.66, 0.42), &"textile", true, false, 0.0],
 		[&"linen_cloth", "Tissu de lin", "Tissus de lin", false, Color(0.94, 0.92, 0.85), &"textile", true, false, 0.0],
-		[&"sails", "Voile", "Voiles", true, Color(0.97, 0.95, 0.88), &"textile", true, false, 0.0],
-		[&"baskets", "Panier", "Paniers", false, Color(0.80, 0.65, 0.38), &"craft", true, false, 0.0],
+		[&"sails", "Voile", "Voiles", true, Color(0.97, 0.95, 0.88), &"textile", false, false, 0.0],
+		[&"baskets", "Panier", "Paniers", false, Color(0.80, 0.65, 0.38), &"craft", false, false, 0.0],
 		# Metallurgy
 		[&"copper_tools", "Outil en cuivre", "Outils en cuivre", false, Color(0.84, 0.47, 0.26), &"craft", true, false, 0.0],
 		[&"bronze_tools", "Outil en bronze", "Outils en bronze", false, Color(0.78, 0.60, 0.26), &"craft", true, false, 0.0],
-		[&"metal_parts", "Composant métallique", "Composants métalliques", false, Color(0.66, 0.62, 0.54), &"metallurgy", true, false, 0.0],
+		[&"metal_parts", "Composant métallique", "Composants métalliques", false, Color(0.66, 0.62, 0.54), &"metallurgy", false, false, 0.0],
 		[&"precious_goods", "Objet précieux", "Objets précieux", false, Color(0.98, 0.84, 0.26), &"craft", true, true, 0.0],
 		# Food
 		[&"barley", "Orge", "Orges", true, Color(0.86, 0.74, 0.36), &"food", false, false, 0.0],
@@ -160,7 +160,7 @@ static func _register_buildings(reg: DataRegistry) -> void:
 	var bdefs: Array[BuildingData] = [
 		# Construction
 		_make_building(&"sand_dredger", "Drague à sable", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.OPEN_SAND, &"", {&"brick": 8}, {}, {&"sand": 1}, 3.0),
-		_make_building(&"brick_kiln", "Four à briques cuites", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"masonry", {&"brick": 20, &"cut_stone": 10}, {&"brick": 2, &"charcoal": 1}, {&"fired_brick": 2, &"plaster": 1}, 7.0),
+		_make_building(&"brick_kiln", "Four à briques cuites", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"site_planning", {&"brick": 20, &"cut_stone": 10}, {&"brick": 2, &"raw_wood": 1}, {&"fired_brick": 2}, 7.5),
 		_make_building(&"mortar_mixer", "Atelier de mortier", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"masonry", {&"brick": 15, &"cut_stone": 8}, {&"sand": 2, &"limestone": 1, &"water": 1}, {&"mortar": 2}, 6.0),
 		_make_building(&"stone_polisher", "Atelier de polissage", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"advanced_workshops", {&"cut_stone": 25, &"copper_ingot": 10}, {&"cut_stone": 2, &"sand": 1}, {&"polished_stone": 1}, 8.0),
 		# Wood
@@ -179,22 +179,22 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		_make_building(&"jeweler", "Atelier d'orfèvrerie", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"goldsmithing", {&"cut_stone": 25, &"gold_bar": 6}, {&"gold_bar": 1, &"bronze_ingot": 1}, {&"precious_goods": 1}, 10.0),
 		# Food
 		_make_building(&"barley_field", "Champ d'orge", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.NEAR_WATER, &"", {&"brick": 10}, {}, {&"barley": 1}, 3.8),
-		_make_building(&"grain_mill", "Moulin à grain", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"stewardship", {&"brick": 16, &"cut_stone": 8}, {&"wheat": 2}, {&"flour": 2}, 5.0),
+		_make_building(&"grain_mill", "Moulin & Pressoir", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"stewardship", {&"brick": 16, &"cut_stone": 8}, {&"wheat": 2}, {&"flour": 2}, 5.0),
 		_make_building(&"fishery", "Pêcherie du Nil", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.ADJACENT_TO_WATER, &"", {&"brick": 12}, {}, {&"fish": 1}, 4.0),
 		_make_building(&"date_grove", "Palmeraie de dattes", BuildingData.Category.EXTRACTION, BuildingData.PlacementMode.NEAR_WATER, &"", {&"brick": 12}, {}, {&"dates": 1}, 4.2),
 		# Knowledge & Research (Labs + 4-Era Science Pack Workshops)
 		_make_house_of_life(&"house_of_life", "Maison de Vie", 12.0, 24, true, &"grand_house_of_life", {&"cut_stone": 30, &"copper_ingot": 12, &"planks": 15}, &"accounting"),
 		_make_house_of_life(&"grand_house_of_life", "Grande Maison de Vie", 24.0, 40, false, &"", {}, &""),
 		_make_science_workshop(&"tablet_workshop", "Atelier de tablettes", &"", {&"brick": 12}, {&"clay": 1, &"papyrus_scroll": 1}, {&"science_tablet": 1}, 7.5),
-		_make_science_workshop(&"scriptorium", "Scriptorium savant", &"copper_prospecting", {&"brick": 20, &"cut_stone": 12}, {&"papyrus_scroll": 1, &"cut_stone": 1, &"copper_ingot": 1}, {&"science_manuscript": 1}, 10.0),
+		_make_science_workshop(&"scriptorium", "Scriptorium savant", &"royal_archives", {&"brick": 20, &"cut_stone": 12}, {&"papyrus_scroll": 1, &"cut_stone": 1, &"copper_ingot": 1}, {&"science_manuscript": 1}, 10.0),
 		_make_science_workshop(&"instrument_workshop", "Atelier d'instruments", &"bronze_alloy", {&"cut_stone": 25, &"planks": 15, &"bronze_ingot": 8}, {&"bronze_ingot": 1, &"planks": 1, &"rope": 1}, {&"science_instrument": 1}, 12.0),
 		_make_building(&"ink_workshop", "Atelier d'encre", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"accounting", {&"brick": 16}, {&"charcoal": 1, &"water": 1}, {&"ink": 2}, 5.5),
 		_make_building(&"academy", "Académie royale", BuildingData.Category.PRODUCTION, BuildingData.PlacementMode.OPEN_SAND, &"imperial_admin", {&"cut_stone": 30, &"polished_stone": 15, &"gold_bar": 8}, {&"papyrus_scroll": 2, &"ink": 1}, {&"tech_treatise": 1}, 12.0, Vector2i(3, 3), 3),
 		# Military Industry & Automated Defense (Phase 3)
 		_make_science_workshop(&"armory", "Armurerie", &"", {&"brick": 15}, {&"raw_wood": 1, &"papyrus_reed": 1}, {&"wood_shield": 1}, 7.0),
-		_make_defense_building(&"guard_post", "Poste de garde", &"", {&"brick": 12}, Vector2i(2, 2), 10.0, 1.2, 10.0, {&"wood_shield": 1, &"copper_weapon": 1, &"bronze_weapon": 1, &"ration": 1}),
+		_make_defense_building(&"guard_post", "Poste de garde", &"", {&"brick": 12}, Vector2i(2, 2), 10.0, 1.2, 10.0, {&"wood_shield": 1, &"copper_weapon": 1, &"bronze_weapon": 1}),
 		_make_defense_building(&"watchtower", "Tour de surveillance", &"", {&"brick": 10}, Vector2i(2, 2), 12.0, 1.0, 18.0, {&"bow_arrows": 1, &"wood_shield": 1}),
-		_make_defense_building(&"barracks", "Caserne royale", &"copper_prospecting", {&"brick": 25, &"cut_stone": 15}, Vector2i(3, 3), 16.0, 2.5, 16.0, {&"copper_weapon": 1, &"bronze_weapon": 1, &"wood_shield": 1, &"bow_arrows": 1, &"ration": 1}),
+		_make_defense_building(&"barracks", "Caserne royale", &"village_guard", {&"brick": 25, &"cut_stone": 15}, Vector2i(3, 3), 16.0, 2.5, 16.0, {&"copper_weapon": 1, &"bronze_weapon": 1, &"wood_shield": 1, &"bow_arrows": 1}),
 		_make_defense_building(&"fortified_wall", "Muraille de brique", &"masonry", {&"brick": 6}, Vector2i(1, 1), 4.0, 0.6, 4.0, {}),
 		# Royal Commissions Depot (Phase 5)
 		_make_royal_depot(),
@@ -206,16 +206,33 @@ static func _register_buildings(reg: DataRegistry) -> void:
 		_make_shipyard(),
 		# External Trade (Phase 8)
 		_make_trading_post(),
+		# Urban Civic Services (Horizon Anno A4 — Road-network radius buildings)
+		_make_civic_service(&"city_well", "Puits urbain", &"masonry", {&"brick": 10, &"cut_stone": 6}, Vector2i(2, 2), 14,
+			"Point d'eau public rayonnant sur 14 cases de route : +1 ouvrier et +5 % de satisfaction par habitation desservie."),
+		_make_civic_service(&"bazaar", "Bazar du Nil", &"logistics", {&"brick": 24, &"planks": 10}, Vector2i(3, 3), 20,
+			"Marché animé rayonnant sur 20 cases de route : +2 ouvriers et +8 % de satisfaction par habitation desservie."),
+		_make_civic_service(&"shrine_maat", "Sanctuaire de Maât", &"stewardship", {&"cut_stone": 30, &"papyrus_scroll": 12, &"copper_ingot": 6}, Vector2i(3, 3), 24,
+			"Sanctuaire civique rayonnant sur 24 cases de route : +3 ouvriers par Demeure d'artisans (+1 par Maison d'ouvriers) et +10 % de satisfaction."),
+		# Urban Beautification Ornaments (1x1 decorative plazas/gardens/statues boosting local morale & prosperity)
+		_make_civic_service(&"royal_garden", "Jardin royal", &"masonry", {&"brick": 6}, Vector2i(1, 1), 6,
+			"Jardin de palmiers (1×1) rayonnant sur 6 cases de route : +1 ouvrier / maison voisine, +3 % moral & +6 Prospérité."),
+		_make_civic_service(&"sphinx_statue", "Statue de Sphinx", &"masonry", {&"cut_stone": 8}, Vector2i(1, 1), 8,
+			"Statue monumentale (1×1) rayonnant sur 8 cases de route : +1 ouvrier / maison, +4 % moral & +10 Prospérité."),
+		_make_civic_service(&"royal_basin", "Bassin d'apparat", &"stewardship", {&"cut_stone": 6, &"clay": 4}, Vector2i(1, 1), 8,
+			"Bassin de lotus (1×1) rayonnant sur 8 cases de route : +2 ouvriers / maison, +5 % moral & +12 Prospérité."),
 		# Endgame Regional Monuments (Phase 10)
-		_make_endgame_monument(&"grand_obelisk", "Obélisque monumental", &"grand_monuments_1", Vector2i(3, 3),
+		_make_endgame_monument(&"grand_obelisk", "Obélisque monumental", &"monumental_sites", Vector2i(3, 3),
 			[{&"cut_stone": 120, &"bronze_ingot": 40, &"rope": 30}, {&"polished_stone": 100, &"gold_bar": 30}],
-			PackedStringArray(["Socle de granite", "Aiguille dorée", "Obélisque monumental achevé"])),
-		_make_endgame_monument(&"solar_temple", "Grand Temple de Rê", &"imperial_admin", Vector2i(5, 5),
+			PackedStringArray(["Socle de granite", "Aiguille dorée", "Obélisque monumental achevé"]),
+			"Bonus d'empire : +8 % vitesse des ouvriers."),
+		_make_endgame_monument(&"solar_temple", "Grand Temple de Rê", &"sacred_architecture", Vector2i(5, 5),
 			[{&"cut_stone": 250, &"beams": 80, &"mortar": 120}, {&"polished_stone": 200, &"linen_cloth": 80, &"bronze_ingot": 100}, {&"gold_bar": 80, &"precious_goods": 40, &"tech_treatise": 30}],
-			PackedStringArray(["Fondations sacrées", "Colonnade hypostyle", "Sanctuaire doré", "Grand Temple de Rê achevé"])),
+			PackedStringArray(["Fondations sacrées", "Colonnade hypostyle", "Sanctuaire doré", "Grand Temple de Rê achevé"]),
+			"Bonus d'empire : +15 % vitesse de recherche et +5 % satisfaction citoyenne."),
 		_make_endgame_monument(&"royal_palace", "Palais royal de Memphis", &"great_pyramid_tech", Vector2i(5, 5),
 			[{&"fired_brick": 350, &"planks": 150, &"mortar": 150}, {&"polished_stone": 300, &"linen_cloth": 120, &"copper_tools": 60}, {&"gold_bar": 150, &"precious_goods": 80, &"tech_treatise": 60}],
-			PackedStringArray(["Enceinte royale", "Salles d'audience", "Jardins impériaux", "Palais royal achevé"])),
+			PackedStringArray(["Enceinte royale", "Salles d'audience", "Jardins impériaux", "Palais royal achevé"]),
+			"Bonus d'empire : +16 ouvriers impériaux et +5 % satisfaction citoyenne."),
 	]
 	for b in bdefs:
 		if reg.get_building(b.id) == null:
@@ -228,13 +245,17 @@ static func _make_endgame_monument(
 	req_tech: StringName,
 	fp: Vector2i,
 	tiers: Array[Dictionary],
-	names: PackedStringArray
+	names: PackedStringArray,
+	bonus_desc: String = ""
 ) -> BuildingData:
 	var b := BuildingData.new()
 	b.id = id
 	b.display_name = display_name
 	b.short_label = display_name
-	b.tooltip = "Grand projet monumental (%d×%d, %d étapes). Mobilise plusieurs filières industrielles et permet de poursuivre votre empire après la Grande Pyramide." % [fp.x, fp.y, tiers.size()]
+	b.tooltip = "Grand projet monumental (%d×%d, %d étapes). %s" % [
+		fp.x, fp.y, tiers.size(),
+		bonus_desc if not bonus_desc.is_empty() else "Mobilise plusieurs filières industrielles."
+	]
 	b.category = BuildingData.Category.MONUMENT
 	b.placement_mode = BuildingData.PlacementMode.OPEN_SAND
 	b.required_tech_id = req_tech
@@ -298,6 +319,16 @@ static func _make_royal_depot() -> BuildingData:
 	b.max_input_storage = 200
 	b.max_output_storage = 60
 	b.tooltip = "Reçoit physiquement les livraisons destinées aux commandes royales actives et réceptionne les récompenses de Pharaon."
+	return b
+
+
+static func _make_civic_service(id: StringName, name_fr: String, req_tech: StringName, cost: Dictionary, fp: Vector2i, road_radius: int, desc_fr: String) -> BuildingData:
+	var b := _make_building(id, name_fr, BuildingData.Category.HOUSING, BuildingData.PlacementMode.OPEN_SAND, req_tech, cost, {}, {}, 0.0, fp, 0)
+	b.housing_capacity = 0
+	b.service_radius = road_radius
+	b.max_input_storage = 0
+	b.max_output_storage = 0
+	b.tooltip = desc_fr
 	return b
 
 
@@ -380,8 +411,9 @@ static func _make_recipe(
 
 static func _register_recipes(reg: DataRegistry) -> void:
 	var recipes: Array[Resource] = [
-		# Alternative recipes for Brick Kiln (charcoal + plaster coproduct vs reed fuel)
-		_make_recipe(&"fired_brick_charcoal", "Cuisson au charbon (+Plâtre)", &"brick_kiln", {&"brick": 2, &"charcoal": 1}, {&"fired_brick": 2, &"plaster": 1}, 7.0, [&"plaster"]),
+		# Alternative recipes for Brick Kiln (wood fuel, charcoal high-yield, or reed fuel)
+		_make_recipe(&"fired_brick_wood", "Cuisson au bois", &"brick_kiln", {&"brick": 2, &"raw_wood": 1}, {&"fired_brick": 2}, 7.5),
+		_make_recipe(&"fired_brick_charcoal", "Cuisson au charbon (Rendement ×1,5)", &"brick_kiln", {&"brick": 2, &"charcoal": 1}, {&"fired_brick": 3}, 6.5, [], &"carpentry"),
 		_make_recipe(&"fired_brick_reeds", "Cuisson aux roseaux (sans bois)", &"brick_kiln", {&"brick": 2, &"papyrus_reed": 3}, {&"fired_brick": 1}, 8.0),
 		# Alternative recipes for Copper Smelter (standard water vs charcoal high-yield)
 		_make_recipe(&"copper_smelt_water", "Fonte classique (Eau)", &"copper_smelter", {&"copper_ore": 2, &"water": 1}, {&"copper_ingot": 1}, 10.0),
@@ -392,9 +424,11 @@ static func _register_recipes(reg: DataRegistry) -> void:
 		# Alternative recipes for Grain Mill (Wheat vs Barley)
 		_make_recipe(&"mill_wheat", "Mouture de blé", &"grain_mill", {&"wheat": 2}, {&"flour": 2}, 5.0),
 		_make_recipe(&"mill_barley", "Mouture d'orge", &"grain_mill", {&"barley": 2}, {&"flour": 2}, 5.2),
-		# Alternative recipes for Bakery (Classic wheat vs Flour + Dates double yield)
-		_make_recipe(&"bakery_classic", "Rations classiques (Blé + Eau)", &"bakery", {&"wheat": 2, &"water": 1}, {&"ration": 1}, 12.0),
-		_make_recipe(&"bakery_feast", "Rations enrichies (Farine + Dattes)", &"bakery", {&"flour": 1, &"dates": 1}, {&"ration": 2}, 9.0, [], &"stewardship"),
+		_make_recipe(&"mill_flax_oil", "Pressage d'huile de lin", &"grain_mill", {&"flax": 2}, {&"oil": 2}, 6.0, [], &"weaving"),
+		# Alternative recipes for Bakery (Classic wheat -> Ration+Bread, Pure Bread, or Flour + Dates feast)
+		_make_recipe(&"bakery_classic", "Rations & Pain (Blé + Eau)", &"bakery", {&"wheat": 2, &"water": 1}, {&"ration": 1, &"bread": 2}, 10.0),
+		_make_recipe(&"bakery_bread", "Fournée de pain (Farine + Eau)", &"bakery", {&"flour": 2, &"water": 1}, {&"bread": 4}, 6.0),
+		_make_recipe(&"bakery_feast", "Rations & Pain enrichis (Farine + Dattes)", &"bakery", {&"flour": 1, &"dates": 1}, {&"ration": 2, &"bread": 3}, 9.0, [], &"stewardship"),
 		# Alternative recipes for Toolmaker (Copper tools vs Bronze tools)
 		_make_recipe(&"tools_copper", "Outils en cuivre", &"toolmaker", {&"copper_ingot": 1, &"planks": 1}, {&"copper_tools": 1}, 7.0),
 		_make_recipe(&"tools_bronze", "Outils en bronze", &"toolmaker", {&"bronze_ingot": 1, &"planks": 1}, {&"bronze_tools": 1}, 8.0, [], &"bronze_alloy"),

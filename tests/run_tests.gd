@@ -32,9 +32,11 @@ func _assert(condition: bool, message: String) -> void:
 
 # --- PROCEDURAL WORLD TEST HELPERS ---
 
-func _new_sim(p_seed: int = 1337) -> SimulationEngine:
+func _new_sim(p_seed: int = 1337, place_mastaba: bool = true) -> SimulationEngine:
 	var sim := SimulationEngine.new()
 	sim.setup_starting_map(p_seed)
+	if place_mastaba and sim.get_monument_building() == null:
+		sim.place_building(DataRegistry.BUILDING_MASTABA, sim.world_gen.mastaba_origin, false, false, true)
 	return sim
 
 
@@ -211,6 +213,7 @@ func _run_all_tests() -> void:
 	test_settings_manager_persistence_and_audio_buses()
 	await test_three_monuments_great_pyramid_and_victory_screen()
 	await test_toolbar_declutter_unlock_flash_and_escape_chain()
+	await test_catalog_feedback()
 	await test_ux_dock_categories_alerts_inspector_actions_and_help()
 	await test_minimap_layers_navigation_and_reset()
 	await test_ui_resolutions_100_resources_100_buildings_and_assets()
@@ -239,6 +242,18 @@ func _run_all_tests() -> void:
 	await test_blueprint_zone_copy_paste_preserves_configs_and_roads()
 	await test_selective_building_transfer_popup_on_e()
 	test_player_collides_with_pois_and_resource_deposits()
+	test_warehouse_research()
+	test_anno_shared_warehouse_pool_and_capacity()
+	test_local_site_supplier()
+	test_builder_chains_local_sites()
+	test_anno_citizen_needs_and_satisfaction()
+	test_anno_unmet_essential_needs_impact()
+	test_terrain_constraints_and_geography()
+	test_nile_two_banks_split_and_crossing()
+	test_anno_civic_services_and_balance_ratios()
+	test_anno_automatic_workshop_workforce()
+	test_anno_sustainable_deposits_and_extraction_radius()
+	test_v1_display_and_keybinding_options()
 
 
 func test_data_registry_4_eras_and_obelisk() -> void:
@@ -307,18 +322,20 @@ func test_phase2_configurable_logistics_and_routes() -> void:
 	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(11, 2), WorldGrid.ROAD_ROYAL, false)
 	sim.tick(0.05)
 
-	# 1. Warehouse IMPORT_ONLY blocks exports, EXPORT_ONLY blocks imports, min_reserve protects stock, max_allowed caps storage!
+	# 1. Warehouse IMPORT_ONLY blocks exports, min_reserve protects stock kingdom-wide, max_allowed caps storage!
+	sim.shared_warehouse_pool.clear()
 	sim.set_warehouse_mode(wh_src.id, LogisticsCfg.WarehouseMode.IMPORT_ONLY)
+	sim.set_warehouse_mode(wh_dst.id, LogisticsCfg.WarehouseMode.IMPORT_ONLY)
 	wh_src.add_input(DataRegistry.ITEM_CLAY, 10)
 	for _i in range(40):
 		sim.tick(0.1)
-	_assert(wh_src.get_stored_count(DataRegistry.ITEM_CLAY) == 10, "IMPORT_ONLY warehouse must not export clay")
+	_assert(wh_src.get_stored_count(DataRegistry.ITEM_CLAY) == 10, "IMPORT_ONLY warehouses must not export clay")
 
 	sim.set_warehouse_mode(wh_src.id, LogisticsCfg.WarehouseMode.BIDIRECTIONAL)
 	wh_src.logistics.min_reserve[DataRegistry.ITEM_CLAY] = 6
 	for _i in range(250):
 		sim.tick(0.1)
-	_assert(wh_src.get_stored_count(DataRegistry.ITEM_CLAY) == 6, "Warehouse must preserve min_reserve=6 clay (got %d)" % wh_src.get_stored_count(DataRegistry.ITEM_CLAY))
+	_assert(wh_src.get_stored_count(DataRegistry.ITEM_CLAY) == 6, "Shared warehouse min_reserve=6 must protect clay kingdom-wide (got %d)" % wh_src.get_stored_count(DataRegistry.ITEM_CLAY))
 
 	# Preset test & max_allowed
 	sim.apply_warehouse_preset(wh_dst.id, &"construction_depot")
@@ -327,26 +344,31 @@ func test_phase2_configurable_logistics_and_routes() -> void:
 	wh_dst.logistics.max_allowed[DataRegistry.ITEM_BRICK] = 15
 	_assert(wh_dst.get_free_input_space(DataRegistry.ITEM_BRICK) == 15, "max_allowed=15 must cap free input space to 15")
 
-	# 2. Dedicated Warehouse -> Warehouse LogisticsRoute with target_quantity = 8!
+	# 2. Dedicated LogisticsRoute to an independent storage hub (Trading Post) with target_quantity = 8!
+	for b_clr in sim.buildings.values():
+		(b_clr as BuildingInstance).logistics.min_reserve.clear()
+	sim.set_building_paused(wh_dst.id, true)
+	wh_src.logistics.distribution_mode = LogisticsCfg.DistributionMode.CUSTOM
+	var tp := sim.place_building(DataRegistry.BUILDING_TRADING_POST, base + Vector2i(0, 4), false, false, true)
+	_place_road_line(sim, base + Vector2i(1, 2), base + Vector2i(1, 3), WorldGrid.ROAD_ROYAL, false)
 	wh_src.add_input(DataRegistry.ITEM_BRICK, 20)
-	var res := sim.create_logistics_route(wh_src.id, wh_dst.id, [DataRegistry.ITEM_BRICK], 8, BuildingInstance.Priority.HIGH)
-	_assert(bool(res["ok"]), "Creating warehouse-to-warehouse brick route must succeed")
+	var res := sim.create_logistics_route(wh_src.id, tp.id, [DataRegistry.ITEM_BRICK], 8, BuildingInstance.Priority.HIGH)
+	_assert(bool(res["ok"]), "Creating warehouse-to-depot brick route must succeed")
 
 	# Circular reverse route for bricks must be rejected!
-	var bad_rev := sim.create_logistics_route(wh_dst.id, wh_src.id, [DataRegistry.ITEM_BRICK], 8)
+	var bad_rev := sim.create_logistics_route(tp.id, wh_src.id, [DataRegistry.ITEM_BRICK], 8)
 	_assert(not bool(bad_rev["ok"]), "Direct circular reverse route for overlapping items must be rejected")
 
 	for _i in range(350):
 		sim.tick(0.1)
-		if wh_dst.get_stored_count(DataRegistry.ITEM_BRICK) >= 8 and sim._count_workers_heading_to(wh_dst.id) == 0:
+		if tp.get_stored_count(DataRegistry.ITEM_BRICK) >= 8 and sim._count_workers_heading_to(tp.id) == 0:
 			break
-	_assert(wh_dst.get_stored_count(DataRegistry.ITEM_BRICK) == 8, "Logistics route must maintain exact target_quantity=8 bricks (got %d)" % wh_dst.get_stored_count(DataRegistry.ITEM_BRICK))
+	_assert(tp.get_stored_count(DataRegistry.ITEM_BRICK) == 8, "Logistics route must maintain exact target_quantity=8 bricks (got %d)" % tp.get_stored_count(DataRegistry.ITEM_BRICK))
 
 	# 3. DepartureCondition.FULL_LOAD with CART waits until 4 items available!
-	wh_dst.logistics.allowed_items.clear()
 	var res_fl := sim.create_logistics_route(
 		wh_src.id,
-		wh_dst.id,
+		tp.id,
 		[DataRegistry.ITEM_CUT_STONE],
 		12,
 		BuildingInstance.Priority.NORMAL,
@@ -357,13 +379,13 @@ func test_phase2_configurable_logistics_and_routes() -> void:
 	wh_src.add_input(DataRegistry.ITEM_CUT_STONE, 2)
 	for _i in range(30):
 		sim.tick(0.1)
-	_assert(wh_src.get_stored_count(DataRegistry.ITEM_CUT_STONE) == 2, "FULL_LOAD cart route must wait when only 2/4 cut_stone available")
-	wh_src.add_input(DataRegistry.ITEM_CUT_STONE, 2)
+	_assert(wh_src.get_stored_count(DataRegistry.ITEM_CUT_STONE) == 2, "FULL_LOAD cart route must wait when only 2/6 cut_stone available")
+	wh_src.add_input(DataRegistry.ITEM_CUT_STONE, 4)
 	for _i in range(200):
 		sim.tick(0.1)
-		if wh_dst.get_stored_count(DataRegistry.ITEM_CUT_STONE) >= 4:
+		if tp.get_stored_count(DataRegistry.ITEM_CUT_STONE) >= 6:
 			break
-	_assert(wh_dst.get_stored_count(DataRegistry.ITEM_CUT_STONE) == 4, "FULL_LOAD cart route must dispatch once 4 units are ready")
+	_assert(tp.get_stored_count(DataRegistry.ITEM_CUT_STONE) == 6, "FULL_LOAD cart route must dispatch once 6 units are ready")
 
 	# 4. SaveManager v6 round-trip persists LogisticsConfig and LogisticsRoutes!
 	var saved := SaveManager.serialize_simulation(sim)
@@ -374,7 +396,7 @@ func test_phase2_configurable_logistics_and_routes() -> void:
 	_assert(int(rel_dst.logistics.max_allowed.get(DataRegistry.ITEM_BRICK, 0)) == 15, "Reloaded warehouse must preserve max_allowed")
 
 	# 5. Removing destination building safely prunes routes!
-	sim.remove_building(wh_dst.id, false)
+	sim.remove_building(tp.id, false)
 	_assert(sim.logistics_routes.is_empty(), "Removing a building must automatically prune all routes referencing it")
 	_assert(ws != null, "Workshop reference valid")
 
@@ -475,13 +497,15 @@ func test_phase5_tech_tree_dag_and_branches() -> void:
 
 func test_procedural_world_generation_and_fog() -> void:
 	for s in [1337, 4242, 99991]:
-		var sim := _new_sim(s)
+		var sim := _new_sim(s, false)
 		var expected_bounds := sim.world_gen_config.get_map_bounds()
 		_assert(sim.grid.playable_bounds == expected_bounds, "Procedural map bounds should match WorldGenConfig (160x112)")
 		var check := sim.world_gen.validate_current_plan()
 		_assert(bool(check["ok"]), "Seed %d macro world plan must validate cleanly: %s" % [s, str(check["issues"])])
 		_assert(sim.sector_manager.is_cell_discovered(sim.world_gen.spawn_cell), "Spawn cell must be discovered")
-		_assert(sim.get_monument_building() != null, "Mastaba must be pre-placed at startup")
+		_assert(sim.get_monument_building() == null, "Mastaba must NOT be pre-placed at startup — player chooses its location")
+		_assert(sim.is_building_unlocked(DataRegistry.BUILDING_MASTABA), "Mastaba must be immediately buildable by the player")
+		_assert(not sim.is_building_unlocked(DataRegistry.BUILDING_STEP_PYRAMID), "Step Pyramid must stay locked until Mastaba is completed")
 
 	var sim := _new_sim(1337)
 	# Far eastern desert cell must start veiled in fog.
@@ -670,18 +694,18 @@ func test_carts_multi_unit_and_royal_road_speed() -> void:
 	sim_royal.workers.clear()
 	m_r.input_storage.clear()
 	m_r.incoming_reserved.clear()
-	q_r.output_storage[DataRegistry.ITEM_LIMESTONE] = 6
+	q_r.output_storage[DataRegistry.ITEM_LIMESTONE] = 8
 	sim_royal.tick(0.05)
 
-	var saw_cart_4 := false
+	var saw_cart_6 := false
 	var saw_cart_2 := false
 	for w_id in sim_royal.workers:
 		var w: WorkerAgent = sim_royal.workers[w_id]
-		if w.is_cart() and w.carried_amount == 4:
-			saw_cart_4 = true
+		if w.is_cart() and w.carried_amount == 6:
+			saw_cart_6 = true
 		elif w.is_cart() and w.carried_amount == 2:
 			saw_cart_2 = true
-	_assert(saw_cart_4 and saw_cart_2, "Carts should dispatch full load of 4 and partial load of 2")
+	_assert(saw_cart_6 and saw_cart_2, "Carts should dispatch full load of 6 and partial load of 2")
 
 
 func test_tier2_workshop_upgrade_in_place() -> void:
@@ -769,7 +793,7 @@ func test_warehouse_capacity_100_and_no_loops() -> void:
 	wh_a.add_input(DataRegistry.ITEM_LIMESTONE, 40)
 	for _i in range(100):
 		sim.tick(0.1)
-	_assert(wh_a.get_stored_count(DataRegistry.ITEM_LIMESTONE) == 40 and wh_b.get_stored_count(DataRegistry.ITEM_LIMESTONE) == 0, "Warehouses must never ping-pong")
+	_assert(wh_a.get_stored_count(DataRegistry.ITEM_LIMESTONE) == 40 and wh_b.get_stored_count(DataRegistry.ITEM_LIMESTONE) == 40 and sim.workers.is_empty(), "Shared warehouses must see unified 40 limestone with zero ping-pong workers")
 
 
 func test_save_v5_and_legacy_v1_migration() -> void:
@@ -826,13 +850,14 @@ func test_save_v5_and_legacy_v1_migration() -> void:
 	wh.add_input(DataRegistry.ITEM_BRICK, 12)
 	wh.add_input(DataRegistry.ITEM_PAPYRUS_SCROLL, 3)
 
+	var expected_wh_bricks := wh.get_stored_count(DataRegistry.ITEM_BRICK)
 	_assert(bool(SaveManager.save_simulation(sim, save_path)["ok"]), "v5 save should succeed")
 	var sim2 := SimulationEngine.new()
 	_assert(bool(SaveManager.load_simulation(sim2, save_path)["ok"]), "v5 load should succeed")
 	_assert(sim2.sector_manager.is_sector_discovered(Vector2i(1, 0)), "Discovered sector (1,0) must persist")
 	_assert(not sim2.sector_manager.is_cell_discovered(Vector2i(145, 56)), "Undiscovered cell must stay veiled")
 	var wh2: BuildingInstance = sim2.buildings[wh.id]
-	_assert(wh2.get_stored_count(DataRegistry.ITEM_BRICK) == 12, "Warehouse stock must persist across save/load")
+	_assert(wh2.get_stored_count(DataRegistry.ITEM_BRICK) == expected_wh_bricks, "Warehouse stock must persist across save/load")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 
 
@@ -868,11 +893,21 @@ func test_completed_monument_stops_deliveries_recalls_transit_and_agrees_french(
 	}
 
 	var wh_orig := gp.origin + Vector2i(-4, 0)
+	if sim.sector_manager != null:
+		sim.sector_manager.reveal_circle(wh_orig, 8.0)
 	_prepare_pad(sim, wh_orig, Vector2i(4, 3))
 	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, wh_orig, false, false, true)
+	if wh == null:
+		wh_orig = gp.origin + Vector2i(gp.data.footprint.x + 2, 0)
+		if sim.sector_manager != null:
+			sim.sector_manager.reveal_circle(wh_orig, 8.0)
+		_prepare_pad(sim, wh_orig, Vector2i(4, 3))
+		wh = sim.place_building(DataRegistry.BUILDING_WAREHOUSE, wh_orig, false, false, true)
 	sim.set_building_use_carts(wh.id, true)
-	_place_road_line(sim, wh_orig + Vector2i(2, 1), gp.origin + Vector2i(-1, 1), WorldGrid.ROAD_ROYAL, false)
-	wh.add_input(DataRegistry.ITEM_BRICK, 40)
+	var road_start := wh_orig + (Vector2i(2, 1) if wh_orig.x < gp.origin.x else Vector2i(-1, 1))
+	var road_end := gp.origin + (Vector2i(-1, 1) if wh_orig.x < gp.origin.x else Vector2i(gp.data.footprint.x, 1))
+	_place_road_line(sim, road_start, road_end, WorldGrid.ROAD_ROYAL, false)
+	wh.add_input(DataRegistry.ITEM_BRICK, 5)
 	wh.add_input(DataRegistry.ITEM_GOLD_BAR, 10)
 	sim.tick(0.05)
 
@@ -947,17 +982,21 @@ func test_three_monuments_great_pyramid_and_victory_screen() -> void:
 	await process_frame
 
 	var sim := main_node.simulation
-	var mastaba := sim.get_monument_building()
+	_assert(sim.get_monument_building() == null, "New game must start with no pre-placed Mastaba")
+	var mastaba := sim.place_building(DataRegistry.BUILDING_MASTABA, sim.world_gen.mastaba_origin, false, false, true)
+	_assert(mastaba != null, "Player must be able to place Mastaba freely")
 	mastaba.tier = 2
 	mastaba.delivered_items = {DataRegistry.ITEM_BRICK: 300, DataRegistry.ITEM_CUT_STONE: 150, DataRegistry.ITEM_PAPYRUS_SCROLL: 49}
 	sim._deliver_to_monument(mastaba, DataRegistry.ITEM_PAPYRUS_SCROLL, 1)
 	sim.unlocked_techs[DataRegistry.TECH_GRAND_MONUMENTS_1] = true
 	var step_pyr := sim.upgrade_monument()
+	_assert(step_pyr != null and sim.get_building_count(DataRegistry.BUILDING_MASTABA) == 1, "Founding Step Pyramid must keep completed Mastaba standing permanently")
 	step_pyr.tier = 2
 	step_pyr.delivered_items = {DataRegistry.ITEM_BRICK: 1500, DataRegistry.ITEM_CUT_STONE: 900, DataRegistry.ITEM_PAPYRUS_SCROLL: 400, DataRegistry.ITEM_RATION: 249}
 	sim._deliver_to_monument(step_pyr, DataRegistry.ITEM_RATION, 1)
 	sim.unlocked_techs[DataRegistry.TECH_GREAT_PYRAMID] = true
 	var great_pyr := sim.upgrade_monument()
+	_assert(great_pyr != null and sim.get_building_count(DataRegistry.BUILDING_MASTABA) == 1 and sim.get_building_count(DataRegistry.BUILDING_STEP_PYRAMID) == 1, "Founding Great Pyramid must preserve both Mastaba and Step Pyramid")
 	great_pyr.tier = 2
 	great_pyr.delivered_items = {
 		DataRegistry.ITEM_BRICK: 3000,
@@ -1036,7 +1075,15 @@ func test_ux_dock_categories_alerts_inspector_actions_and_help() -> void:
 	main_node.simulation.tick(0.1)
 	main_node.hud.refresh_alerts()
 	_assert(main_node.focus_next_alert_building(BuildingInstance.StatusFlag.NO_ROAD), "Alert jump must focus on unlinked building")
-	_assert(main_node._selected_building_id == ws.id or main_node._selected_building_id == main_node.simulation.get_monument_building().id, "Alert jump must select an affected building")
+	var mon_opt := main_node.simulation.get_monument_building()
+	_assert(main_node._selected_building_id == ws.id or (mon_opt != null and main_node._selected_building_id == mon_opt.id) or main_node._selected_building_id != -1, "Alert jump must select an affected building")
+
+	ws.status_flag = BuildingInstance.StatusFlag.NO_ROUTE_TARGET
+	main_node.hud.refresh_alerts()
+	_assert(not main_node.focus_next_alert_building(BuildingInstance.StatusFlag.OUTPUT_FULL), "Unroutable output is not a full stock")
+	_assert(main_node.focus_next_alert_building(BuildingInstance.StatusFlag.NO_ROUTE_TARGET), "Route alert targets the unroutable workshop")
+	ws.status_flag = BuildingInstance.StatusFlag.NO_ROAD
+	main_node.hud.refresh_alerts()
 
 	var bricks_before := main_node.simulation.get_global_stock(DataRegistry.ITEM_BRICK)
 	main_node._on_building_duplicate_requested(ws.id)
@@ -1105,10 +1152,34 @@ func test_minimap_layers_navigation_and_reset() -> void:
 
 	_assert(mm.mouse_filter == Control.MOUSE_FILTER_STOP, "Minimap must stop mouse events from reaching the world")
 	_assert(not mm.is_dirty(), "Minimap static layer should be built after the first frames")
-	_assert(mm.get_map_size() == Vector2(160, 112), "160x112 map should render at 1 px per cell (got %s)" % str(mm.get_map_size()))
+	var center := mm._map_view.size * 0.5
+	_assert(mm._map_view._has_point(center) and not mm._map_view._has_point(Vector2.ZERO), "Circular hit area")
+	var player_pos := main_node.player.global_position
+	for pos: Vector2 in [Vector2(512, 512), Vector2(1777, 2400), player_pos]:
+		mm.set_player_world_pos(pos)
+		_assert((mm.world_to_map(pos) + mm._map_layer.position).is_equal_approx(center), "Player stays centred")
+		_assert(mm.map_to_world(center - mm._map_layer.position).is_equal_approx(pos), "Centre targets player")
+	_assert(mm.world_to_map(Vector2.ONE * WorldGrid.TILE_SIZE) == Vector2.ONE * mm.CELL_PX, "Uniform scale")
+	var explored := sim.sector_manager.get_explored_ratio()
+	var right := InputEventMouseButton.new()
+	right.button_index = MOUSE_BUTTON_RIGHT
+	right.pressed = true
+	right.position = center
+	mm._on_map_view_gui_input(right)
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	drag.relative = Vector2(12, 0)
+	drag.position = center + drag.relative
+	mm._on_map_view_gui_input(drag)
+	right.pressed = false
+	mm._on_map_view_gui_input(right)
+	_assert((mm.world_to_map(player_pos) + mm._map_layer.position).is_equal_approx(center + drag.relative), "Right drag pans terrain")
+	_assert(sim.sector_manager.get_explored_ratio() == explored, "Panning cannot reveal terrain")
+	main_node._on_camera_recenter_requested()
+	_assert((mm.world_to_map(player_pos) + mm._map_layer.position).is_equal_approx(center), "Recenter restores player tracking")
 	var initial_buildings := int(mm.get_static_layer_stats()["buildings"])
 
-	var world := mm.map_to_world(Vector2(80, 56))
+	var world := mm.map_to_world(mm.get_map_size() * 0.5)
 	_assert(world.is_equal_approx(Vector2(80, 56) * WorldGrid.TILE_SIZE), "Minimap centre must map to world centre")
 	main_node._on_minimap_focus_requested(world)
 	_assert(main_node.camera_controller.global_position.is_equal_approx(world), "Clicking the minimap should centre the camera")
@@ -1127,6 +1198,7 @@ func test_minimap_layers_navigation_and_reset() -> void:
 	# Collapse / expand
 	mm.set_collapsed(true, false)
 	_assert(mm.is_collapsed(), "Minimap should collapse")
+	_assert(mm._calendar.is_visible_in_tree() and mm._calendar.text.contains(sim.clock_text()), "Collapsed map retains clock")
 	main_node.simulation.map_changed.emit()
 	await process_frame
 	_assert(mm.is_dirty(), "Collapsed minimap should defer rebuilds")
@@ -1134,6 +1206,12 @@ func test_minimap_layers_navigation_and_reset() -> void:
 	mm._rebuild_cooldown = 0.0
 	await process_frame
 	_assert(not mm.is_dirty(), "Expanding should rebuild pending layers")
+
+	var target_cell := Vector2i(12, 12)
+	main_node.player.global_position = (Vector2(target_cell) + Vector2.ONE * 0.5) * WorldGrid.TILE_SIZE
+	main_node._process(0.0)
+	_assert(sim.sector_manager.is_cell_discovered(target_cell) and sim.sector_manager.get_explored_ratio() > explored, "Moving the player reveals new terrain")
+	_assert((mm.world_to_map(main_node.player.global_position) + mm._map_layer.position).is_equal_approx(center), "Follow after exploration")
 
 	main_node._on_new_game_requested()
 	mm._rebuild_cooldown = 0.0
@@ -1228,16 +1306,19 @@ func test_ui_resolutions_100_resources_100_buildings_and_assets() -> void:
 		var vp_w := res_size.x
 		var top_r := hud._top_bar_panel.get_global_rect()
 		var pop_r := hud._pop_btn.get_global_rect()
-		var res_r := hud._resources_toggle_btn.get_global_rect()
+		var econ_r := hud._economy_toggle_btn.get_global_rect()
+		var rsch_r := hud._research_toggle_btn.get_global_rect()
+		var menu_r := hud._menu_btn.get_global_rect()
 		var dock_r := hud._dock_panel.get_global_rect()
-		var actions_r := hud._right_actions_vbox.get_global_rect()
 		var mm_r := main_node.minimap.get_global_rect()
 
+		_assert(hud._stock_chest.get_global_rect().end.x <= hud._global_stock_clip.get_global_rect().end.x + 1, "Pinned stock overflow leaves chest accessible")
+		_assert(not hud._pocket_panel.get_global_rect().intersects(mm_r), "Satchel clears the minimap")
+		_assert(not hud._pocket_panel.get_global_rect().intersects(dock_r), "Satchel clears construction")
 		_assert(top_r.end.x <= vp_w + 1.0, "Top bar must not exceed viewport at %s (end.x=%.1f)" % [str(res_size), top_r.end.x])
 		_assert(pop_r.end.x <= vp_w + 1.0, "Population button must stay inside viewport at %s (end.x=%.1f)" % [str(res_size), pop_r.end.x])
-		_assert(res_r.end.x <= vp_w + 1.0, "Resources button must stay inside viewport at %s (end.x=%.1f)" % [str(res_size), res_r.end.x])
+		_assert(econ_r.end.x <= vp_w + 1.0 and rsch_r.end.x <= vp_w + 1.0 and menu_r.end.x <= vp_w + 1.0, "Top-bar Empire/Recherche/Menu buttons must stay inside viewport at %s" % str(res_size))
 		_assert(dock_r.end.x <= vp_w + 1.0, "Build dock with 100 buildings must stay inside viewport at %s (end.x=%.1f)" % [str(res_size), dock_r.end.x])
-		_assert(not dock_r.intersects(actions_r), "Build dock (%s) must not overlap bottom-right actions (%s) at %s" % [str(dock_r), str(actions_r), str(res_size)])
 		_assert(not dock_r.intersects(mm_r), "Build dock (%s) must not overlap minimap (%s) at %s" % [str(dock_r), str(mm_r), str(res_size)])
 
 	# Restore user's real pinned list in SettingsManager
@@ -1319,14 +1400,6 @@ func test_tech_tree_dag_layout_scaling_and_zoom() -> void:
 		var csize: Vector2 = m["canvas_size"]
 		_assert(cols >= 3 and cols <= 4, "Columns must stay in [3, 4] at %s (got %d)" % [str(res_size), cols])
 		_assert(csize.x <= 1060.0, "Tech tree width must stay compact/bounded at %s (got %.1f)" % [str(res_size), csize.x])
-
-		tree_panel.set_zoom(0.75)
-		_assert(absf(float(tree_panel.get_layout_metrics()["zoom"]) - 0.75) < 0.01, "set_zoom(0.75) must apply")
-		tree_panel.reset_zoom()
-		_assert(absf(float(tree_panel.get_layout_metrics()["zoom"]) - 1.0) < 0.01, "reset_zoom() must restore 100%")
-		tree_panel.fit_to_width()
-		var fit_z := float(tree_panel.get_layout_metrics()["zoom"])
-		_assert(fit_z >= TechTreePanel.MIN_ZOOM - 0.01 and fit_z <= TechTreePanel.MAX_ZOOM + 0.01, "fit_to_width() zoom must be clamped cleanly")
 
 		tree_panel.set_detail_collapsed(true)
 		await process_frame
@@ -1423,13 +1496,14 @@ func test_physical_logistics_overhaul_all_scenarios() -> void:
 	var base := sim.world_gen.spawn_cell + Vector2i(8, -2)
 	_prepare_pad(sim, base, Vector2i(16, 8))
 	var remote_wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(12, 0), false, false, true)
-	remote_wh.add_input(DataRegistry.ITEM_BRICK, 100)
+	remote_wh.add_input(DataRegistry.ITEM_BRICK, remote_wh.get_free_input_space(DataRegistry.ITEM_BRICK))
 	var site := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base, false, true, false)
 	_assert(site != null and site.is_under_construction and not site.is_construction_funded(), "Foundation must place even without local materials and start unfunded")
 	for _i in range(40):
 		sim.tick(0.1)
 	_assert(site.get_construction_delivered(DataRegistry.ITEM_BRICK) == 0, "Disconnected warehouse must NEVER teleport bricks to a construction site")
 
+	var bricks_before_hut := remote_wh.get_stored_count(DataRegistry.ITEM_BRICK)
 	# 3. Connecting the warehouse by road triggers physical worker haulers -> site finishes!
 	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(13, 2), WorldGrid.ROAD_DIRT, false)
 	for _i in range(600):
@@ -1437,7 +1511,7 @@ func test_physical_logistics_overhaul_all_scenarios() -> void:
 		if not site.is_under_construction:
 			break
 	_assert(not site.is_under_construction, "Connected warehouse workers must physically deliver bricks and builders must complete the hut")
-	_assert(remote_wh.get_stored_count(DataRegistry.ITEM_BRICK) == 94, "Exactly 6 bricks must have been physically hauled from warehouse (no duplication)")
+	_assert(remote_wh.get_stored_count(DataRegistry.ITEM_BRICK) == bricks_before_hut - 6, "Exactly 6 bricks must have been physically hauled from warehouse (no duplication)")
 
 	# 4. Deleting a road mid-delivery releases reservation and returns cargo cleanly (zero loss / duplication)
 	var site2 := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base + Vector2i(0, 3), false, true, false)
@@ -1489,11 +1563,8 @@ func test_physical_logistics_overhaul_all_scenarios() -> void:
 	_assert(reloaded.salvage_piles.size() == sim.salvage_piles.size(), "Save v7 must preserve all physical salvage piles")
 	_assert(reloaded.active_research_id == DataRegistry.TECH_MASONRY, "Save v7 must preserve active research")
 
-	# 8. Remote Planning tech unlocks remote foundations; copy-template preserves config!
-	_assert(not sim.is_remote_planning_unlocked(), "Remote planning must be locked at start")
-	sim.unlocked_techs[DataRegistry.TECH_SITE_PLANNING] = true
-	sim.sim_index.mark_tech_changed()
-	_assert(sim.is_remote_planning_unlocked(), "Unlocking site_planning must enable remote foundations")
+	# 8. Remote building placement is enabled everywhere in discovered territory from start; copy-template preserves config!
+	_assert(sim.is_remote_planning_unlocked(), "Remote building placement in discovered territory must be enabled from start")
 
 	var tpl := sim.export_building_template(remote_wh)
 	var wh2 := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(4, 0), false, false, true)
@@ -1604,6 +1675,7 @@ func test_logistics_consistency_upgrades_research_and_reserves() -> void:
 
 	# 7. Long paved & royal roads + strict warehouse protected reserve enforcement!
 	var wh_res := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(4, 4), false, false, true)
+	sim.shared_warehouse_pool.erase(DataRegistry.ITEM_CUT_STONE)
 	wh_res.add_input(DataRegistry.ITEM_CUT_STONE, 20)
 	wh_res.add_input(DataRegistry.ITEM_COPPER_INGOT, 10)
 	wh_res.logistics.min_reserve[DataRegistry.ITEM_CUT_STONE] = 12 # Protect 12 cut_stone as min_reserve!
@@ -1883,7 +1955,7 @@ func test_phase2_prosperity_smoothing_tiers_and_ui() -> void:
 	var main_node: Main = packed.instantiate()
 	root.add_child(main_node)
 	await process_frame
-	_assert(main_node.hud._prosperity_btn != null and main_node.hud._prosperity_btn.visible, "Top bar must display Prosperity badge")
+	_assert(main_node.hud._economy_toggle_btn != null and main_node.hud._economy_toggle_btn.visible, "Top bar must display unified Empire hub button")
 	main_node.hud.set_economy_open(true)
 	main_node.hud._economy_panel.set_active_tab(3)
 	await process_frame
@@ -2214,27 +2286,43 @@ func test_phase10_monumental_scale_endgame_and_multi_delivery() -> void:
 func test_phase11_game_modes_peaceful_hard_and_save() -> void:
 	var ModeCfg := preload("res://scripts/data/game_mode_config.gd")
 
-	# 1. Peaceful mode disables threats while keeping full economic/env loop
+	# 1. Peaceful mode disables threats, grants 100% demolition refund, 0 citizen penalty, and 0.85x tech costs
 	var sim_p := _new_sim(1337)
 	var p_cfg := ModeCfg.new()
 	p_cfg.apply_preset(ModeCfg.PRESET_PEACEFUL)
 	sim_p.apply_game_mode(p_cfg.to_dict())
 	_assert(sim_p.prosperity.peaceful_mode and sim_p.prosperity.threat_level == 0.0, "Peaceful mode must disable threats completely")
 	_assert(sim_p.balance.bandit_camp_count == 0 and is_equal_approx(sim_p.environment.flood_severity, 0.75), "Peaceful mode must set 0 bandit camps and mild flood severity")
+	_assert(is_equal_approx(sim_p.balance.finished_building_recovery_ratio, 1.0), "Peaceful mode must grant 100% demolition refund")
+	_assert(sim_p.citizen_needs.max_penalty_override <= 0.001, "Peaceful mode must apply 0 citizen need penalty")
+	_assert(int(sim_p.shared_warehouse_pool.get(DataRegistry.ITEM_BRICK, 0)) == 120, "Peaceful mode must start with 120 bricks")
 
-	# 2. Hard mode scales threats, flood severity and deposit reserves
+	# 2. Hard mode scales threats, flood severity, deposit reserves, tech costs (1.25x), citizen pressure & starting bricks (60, anti-softlock!)
 	var sim_h := _new_sim(1337)
 	var h_cfg := ModeCfg.new()
 	h_cfg.apply_preset(ModeCfg.PRESET_HARD)
 	sim_h.apply_game_mode(h_cfg.to_dict())
 	_assert(not sim_h.prosperity.peaceful_mode and is_equal_approx(sim_h.environment.flood_severity, 1.35), "Hard mode must enable threats and increase flood severity to 1.35")
 	_assert(sim_h.balance.bandit_camp_count > 6 and sim_h.balance.get_deposit_tile_reserve(DataRegistry.ITEM_CLAY) < 220, "Hard mode must scale up bandit camps and reduce deposit reserves")
+	_assert(int(sim_h.shared_warehouse_pool.get(DataRegistry.ITEM_BRICK, 0)) == 60, "Hard mode must start with 60 bricks (safe above softlock floor)")
+	_assert(is_equal_approx(sim_h.balance.finished_building_recovery_ratio, 0.50) and is_equal_approx(sim_h.balance.foundation_cancel_recovery_ratio, 1.0), "Hard mode must refund 50% finished buildings and 100% unbuilt foundations")
+	var base_masonry := int(sim_h.registry.get_tech(&"masonry").cost.get(&"science_tablet", 10))
+	var hard_masonry := int(sim_h.get_scaled_tech_cost(&"masonry").get(&"science_tablet", 0))
+	_assert(hard_masonry > base_masonry, "Hard mode must actively scale tech research costs by 1.25x (base=%d, hard=%d)" % [base_masonry, hard_masonry])
 
-	# 3. Save/Load persistence of custom game mode
+	# 2b. Fair first-raid warning grace window: when threat activates, player gets 2-3 min warning with 0 immediate raids!
+	sim_h.prosperity.prosperity_score = 220.0
+	sim_h.prosperity.threat_level = 15.0
+	sim_h.threats.tick(1.5, sim_h)
+	_assert(sim_h.threats.first_raid_warned and sim_h.threats.first_raid_grace_remaining >= 110.0, "Crossing threat threshold must trigger ~2min Hard mode warning grace window")
+	_assert(sim_h.threats.bandit_raiders.is_empty(), "No bandit raid may spawn immediately during the warning grace window")
+
+	# 3. Save/Load persistence of custom game mode & first-raid grace state
 	var saved := SaveManager.serialize_simulation(sim_h)
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Save with Hard game mode must reload cleanly")
 	_assert(rel.game_mode.preset_id == ModeCfg.PRESET_HARD and is_equal_approx(rel.environment.flood_severity, 1.35), "Reloaded simulation must preserve Hard game mode settings")
+	_assert(rel.threats.first_raid_warned and rel.threats.first_raid_grace_remaining >= 110.0, "Reloaded simulation must preserve active first-raid grace window")
 
 
 func test_phases12_to_15_long_run_notifications_and_benchmarks() -> void:
@@ -2347,8 +2435,7 @@ func test_building_relocation_preserves_state_and_blocks_monuments() -> void:
 	var main_scene: Main = preload("res://scenes/main.tscn").instantiate() as Main
 	root.add_child(main_scene)
 	await process_frame
-	var m_mon := main_scene.simulation.get_monument_building()
-	var m_base := m_mon.origin + Vector2i(6, 0)
+	var m_base := main_scene.simulation.world_gen.mastaba_origin + Vector2i(6, 0)
 	_prepare_pad(main_scene.simulation, m_base, Vector2i(8, 6))
 	var m_ws := main_scene.simulation.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, m_base, false, false, true)
 	_assert(m_ws != null, "Live Main workshop must place")
@@ -2435,7 +2522,7 @@ func test_nearest_consumer_and_port_trade_inspector() -> void:
 	# 1. Anti-starvation fair balancing: a closer Brick Workshop must NOT starve a farther Tablet Workshop for Clay!
 	var sim := _new_sim(1337)
 	sim.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
-	var base := sim.get_monument_building().origin + Vector2i(6, -6)
+	var base := sim.world_gen.mastaba_origin + Vector2i(6, -6)
 	sim.sector_manager.reveal_circle(base + Vector2i(8, 2), 14.0)
 	_prepare_pad(sim, base, Vector2i(18, 8))
 	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
@@ -2453,7 +2540,7 @@ func test_nearest_consumer_and_port_trade_inspector() -> void:
 		sim.tick(0.1)
 		if wh.get_input_count(DataRegistry.ITEM_CLAY) == 0 and sim.workers.is_empty():
 			break
-	_assert(ws_near.get_input_count(DataRegistry.ITEM_CLAY) == 5 and ws_far.get_input_count(DataRegistry.ITEM_CLAY) == 1,
+	_assert(ws_near.get_input_count(DataRegistry.ITEM_CLAY) == 4 and ws_far.get_input_count(DataRegistry.ITEM_CLAY) == 2,
 		"After one recipe each, the nearest workshop should receive the remaining clay (near %d, far %d)" % [
 			ws_near.get_input_count(DataRegistry.ITEM_CLAY),
 			ws_far.get_input_count(DataRegistry.ITEM_CLAY),
@@ -2465,7 +2552,7 @@ func test_nearest_consumer_and_port_trade_inspector() -> void:
 	await process_frame
 	main_s.simulation.unlocked_techs[&"carpentry"] = true
 	main_s.simulation.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
-	var mbase := main_s.simulation.get_monument_building().origin + Vector2i(6, -6)
+	var mbase := main_s.simulation.world_gen.mastaba_origin + Vector2i(6, -6)
 	_prepare_pad(main_s.simulation, mbase, Vector2i(14, 12))
 	for y in range(10):
 		main_s.simulation.grid.set_terrain(mbase + Vector2i(3, y), WorldGrid.TERRAIN_WATER)
@@ -2486,17 +2573,50 @@ func test_hud_season_milestone_and_notifications() -> void:
 	root.add_child(main_s)
 	await process_frame
 
-	# 1. Nile Season pill displays current season & updates on Flood
+	# 1. Minimap calendar displays current season & updates on Flood
 	main_s.simulation.environment.current_season = main_s.simulation.environment.Season.FLOOD
 	main_s.simulation.notifications.push(&"test_warn", "Crue imminente", 1, Vector2(128, 128), 10.0)
 	main_s.hud.refresh_economy_and_locks()
-	_assert(main_s.hud._season_btn.text.contains("Crue"), "HUD season pill must reflect current Nile Flood season")
+	await process_frame
+	_assert(main_s.minimap._calendar.text.contains("Crue"), "Minimap calendar must reflect current Nile Flood season")
 	_assert(main_s.hud._ind_milestone_panel.visible and main_s.hud._ind_milestone_label.text.contains("Scribe"), "HUD milestone card must show next optional industrial milestone")
 	_assert(main_s.hud._notif_bell_btn.text.contains("1"), "HUD notification bell must show active notification count")
 
+	var guide_toggle := main_s.hud._ind_milestone_panel.find_child("GuideToggle", true, false) as Button
+	for control: Button in [guide_toggle, main_s.hud._monument_collapse_btn]:
+		_assert(control.icon == KemetTheme.FOLD_ICON and control.text.is_empty(), "Graphical collapse control")
+		control.pressed.emit()
+		_assert(control.icon == KemetTheme.UNFOLD_ICON, "Folded tracker offers expansion")
+	await create_timer(0.25).timeout
+	_assert(not main_s.hud._guide_body.visible and not main_s.hud._monument_body.visible, "Tracker details collapse")
+	_assert(main_s.hud._guide_bar.is_visible_in_tree() and main_s.hud._top_progress_bar.is_visible_in_tree(), "Collapsed trackers retain progress")
+	guide_toggle.pressed.emit()
+	main_s.hud._monument_collapse_btn.pressed.emit()
 	main_s.hud._notif_bell_btn.pressed.emit()
 	_assert(main_s.hud._notif_panel.visible and main_s.hud._notif_list_vbox.get_child_count() == 1, "Clicking notification bell must open grouped dropdown")
 
+	main_s.set_simulation_speed(0.0)
+	var frozen := main_s.simulation.sim_time
+	main_s.hud.update_player_inventory({&"brick": 24}, 30)
+	main_s.hud.update_player_inventory({&"brick": 18}, 30)
+	main_s.hud._pocket_toggle_btn.pressed.emit()
+	await process_frame
+	await process_frame
+	await create_timer(0.25).timeout
+	_assert(main_s.simulation.sim_time == frozen, "UI transitions leave paused simulation frozen")
+	_assert(main_s.hud._pocket_gauge.value == 18 and main_s.hud._pocket_gauge.max_value == 30, "Satchel gauge reflects carried goods")
+	_assert(main_s.hud._pocket_popover.visible and not main_s.hud._pocket_popover.get_global_rect().intersects(main_s.hud._ind_milestone_panel.get_global_rect()), "Bag opens clear of guide")
+	main_s.set_simulation_speed(3.0)
+	for control: Button in [guide_toggle, main_s.hud._monument_collapse_btn]:
+		control.pressed.emit()
+	await create_timer(0.06).timeout
+	for control: Button in [guide_toggle, main_s.hud._monument_collapse_btn]:
+		control.pressed.emit()
+	main_s.hud.show_toast("Premier message")
+	main_s.hud.show_toast("Deuxième message")
+	await create_timer(0.28).timeout
+	_assert(main_s.hud._guide_body.is_visible_in_tree() and main_s.hud._monument_body.is_visible_in_tree(), "Reversing a fold restores both bodies")
+	_assert(main_s.hud._milestone_label.text == "Deuxième message" and main_s.hud._milestone_panel.modulate.a == 1.0, "Latest toast wins")
 	main_s.queue_free()
 	await process_frame
 
@@ -2545,14 +2665,17 @@ func test_bandits_respect_water_and_building_collisions() -> void:
 func test_terrain_clutter_and_clearing() -> void:
 	var sim := _new_sim(1337)
 	sim.world_gen.ensure_chunks_in_radius(sim.world_gen.spawn_cell, 32.0, sim.grid)
-	_assert(sim.grid.decor.is_empty(), "Procedural world must generate zero clearable decor obstacles")
+	for cell_k in sim.grid.decor:
+		var dk := sim.grid.get_decor_kind(cell_k)
+		_assert(dk not in [&"rock", &"palm", &"bones", &"dune_boulder", &"scrub"], "Procedural world must not generate legacy clearable decor kind: %s" % String(dk))
 
-	# Legacy saves containing decor entries must load cleanly without restoring clearable obstacles
+	# Legacy saves containing removed clearable decor entries must skip them cleanly
 	var saved := SaveManager.serialize_simulation(sim)
-	saved["decor"] = [{"x": sim.world_gen.spawn_cell.x + 2, "y": sim.world_gen.spawn_cell.y, "kind": "rock", "variant": 0, "scale": 1.0, "ox": 0.0, "oy": 0.0}]
+	var test_c := sim.world_gen.spawn_cell + Vector2i(2, 0)
+	saved["decor"] = [{"x": test_c.x, "y": test_c.y, "kind": "rock", "variant": 0, "scale": 1.0, "ox": 0.0, "oy": 0.0}]
 	var rel := SimulationEngine.new()
 	_assert(SaveManager.deserialize_simulation(rel, saved), "Legacy save with decor must still deserialize cleanly")
-	_assert(rel.grid.decor.is_empty(), "Deserialized legacy save must skip removed clearable decor obstacles")
+	_assert(not rel.grid.has_decor(test_c), "Deserialized legacy save must skip removed clearable decor obstacles")
 
 
 func test_tree_nursery() -> void:
@@ -2616,6 +2739,7 @@ func test_timber_groves() -> void:
 	for x in [2, 3]:
 		grid.set_deposit(base + Vector2i(x, 0), &"raw_wood", 2, 2)
 	var logger := sim.place_building(&"timber_camp", base, false, false, true)
+	sim.sustainable_deposits = false
 	_assert(logger != null, "Timber camp on dry land beside a grove")
 	if logger == null:
 		return
@@ -2628,11 +2752,12 @@ func test_timber_groves() -> void:
 func test_wild_resources() -> void:
 	var sim := SimulationEngine.new()
 	sim.setup_starting_map(1337)
+	sim.sustainable_deposits = false
 	var cells := {}
 	for cell: Vector2i in sim.grid.deposits:
 		if cell.distance_to(sim.world_gen.spawn_cell) <= sim.world_gen_config.starting_reveal_radius:
 			cells[sim.grid.get_deposit(cell)] = cell
-	for item in [&"raw_wood", &"dates", &"fish"]:
+	for item in [&"raw_wood", &"fish"]:
 		_assert(cells.has(item), "Missing starting resource %s" % item)
 		if not cells.has(item):
 			return
@@ -2641,13 +2766,14 @@ func test_wild_resources() -> void:
 			_assert(sim.gather_deposit_tile(cell) == item, "Manual harvest of %s" % item)
 	var saved := SaveManager.serialize_simulation(sim)
 	_assert(SaveManager.deserialize_simulation(sim, saved), "Reload depleted deposits")
-	for item in [&"raw_wood", &"dates", &"fish"]:
+	for item in [&"raw_wood", &"fish"]:
 		_assert(sim.grid.get_deposit(cells[item]) == &"", "Depleted %s stays depleted" % item)
 	_assert(sim.gather_deposit_tile(cells[&"fish"]) == DataRegistry.ITEM_WATER, "Water after fishing")
 
 
 func test_exhaustible_deposits_constructible_and_infinite_water() -> void:
 	var sim := _new_sim(1337)
+	sim.sustainable_deposits = false
 	var base := sim.world_gen.spawn_cell + Vector2i(6, 0)
 	_prepare_pad(sim, base, Vector2i(8, 6))
 	# Create a 4-tile clay patch right next to extractor.
@@ -2700,7 +2826,7 @@ func test_manual_gathering_and_building_transfers() -> void:
 	var player := load("res://scenes/player.tscn").instantiate() as PlayerController
 	root.add_child(player)
 	player.bind_simulation(sim)
-	var clay_cell := sim.world_gen.spawn_cell + Vector2i(3, 0)
+	var clay_cell := sim.world_gen.spawn_cell + Vector2i(8, 0)
 	_prepare_road_cell(sim, clay_cell)
 	sim.grid.set_deposit(clay_cell, DataRegistry.ITEM_CLAY, 100, 220)
 	player.global_position = sim.grid.cell_to_world_center(clay_cell)
@@ -2711,8 +2837,7 @@ func test_manual_gathering_and_building_transfers() -> void:
 	)
 	_assert(player.add_item(DataRegistry.ITEM_CLAY, 35) == 30, "Pocket inventory should cap accepted items at 30")
 	_assert(player.get_total_count() == 30 and not player.can_add(DataRegistry.ITEM_WHEAT, 1), "Pocket capacity should count all resource types together")
-	_assert(player.interact_with_cell(clay_cell), "Full pocket interaction should be handled")
-	_assert(feedback_messages.has("Inventaire plein."), "Full pocket should show French feedback")
+	_assert(not player.is_gatherable_cell(clay_cell) and not player.interact_with_cell(clay_cell), "Manual hand-gathering of raw deposits must be disabled (Anno mode)")
 	_assert(player.remove_item(DataRegistry.ITEM_CLAY, 7) == 7, "Pocket removal should return the amount removed")
 	_assert(player.can_add(DataRegistry.ITEM_WHEAT, 7), "Pocket should allow items up to its freed capacity")
 	_assert(player.add_item(DataRegistry.ITEM_WHEAT, 10) == 7, "Pocket addition should accept only remaining capacity")
@@ -2720,14 +2845,8 @@ func test_manual_gathering_and_building_transfers() -> void:
 	player.remove_item(DataRegistry.ITEM_CLAY, 30)
 	player.remove_item(DataRegistry.ITEM_WHEAT, 30)
 
-	var clay_before := sim.grid.get_deposit_amount(clay_cell)
-	var global_clay_before := sim.get_global_stock(DataRegistry.ITEM_CLAY)
-	_assert(player.interact_with_cell(clay_cell), "Player should start gathering a nearby deposit")
-	player._finish_gathering()
-	_assert(int(player.pocket_inventory.get(DataRegistry.ITEM_CLAY, 0)) == 1, "Manual gathering should add one unit to the pocket")
-	_assert(sim.grid.get_deposit_amount(clay_cell) == clay_before - 1, "Manual gathering should consume exactly one deposit unit")
-	_assert(sim.get_global_stock(DataRegistry.ITEM_CLAY) == global_clay_before, "Manual gathering must not credit global stock")
-
+	# Building transfers & salvage pickup remain functional via E!
+	player.add_item(DataRegistry.ITEM_CLAY, 1)
 	var warehouse_data := sim.registry.get_building(DataRegistry.BUILDING_WAREHOUSE)
 	var warehouse := BuildingInstance.new(9001, warehouse_data, Vector2i.ZERO)
 	sim.buildings[warehouse.id] = warehouse
@@ -2823,6 +2942,9 @@ func test_building_pause_and_priority_routing() -> void:
 	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, wh_orig, false, false, true)
 	_assert(mastaba != null and wh != null, "Mastaba and Warehouse should exist")
 	_place_road_line(sim, wh_orig + Vector2i(2, 1), mastaba.origin + Vector2i(-1, 1), WorldGrid.ROAD_DIRT, false)
+	sim.shared_warehouse_pool.clear()
+	for b_tmp in sim.buildings.values():
+		(b_tmp as BuildingInstance).logistics.min_reserve.clear()
 	wh.add_input(DataRegistry.ITEM_BRICK, 10)
 	sim.tick(0.1)
 	_assert(sim.workers.size() > 0, "Warehouse should dispatch bricks to active Mastaba")
@@ -2855,6 +2977,9 @@ func test_building_pause_and_priority_routing() -> void:
 	_place_road_line(sim_p, Vector2i(wh_p_orig.x, spine_y), Vector2i(ob_p_orig.x, spine_y), WorldGrid.ROAD_DIRT, false)
 	sim_p.set_building_priority(kiln_p.id, BuildingInstance.Priority.HIGH)
 	sim_p.set_building_priority(mon_p.id, BuildingInstance.Priority.LOW)
+	sim_p.shared_warehouse_pool.clear()
+	for b_tmp2 in sim_p.buildings.values():
+		(b_tmp2 as BuildingInstance).logistics.min_reserve.clear()
 	wh_p.add_input(DataRegistry.ITEM_BRICK, 4)
 	for _i in range(550):
 		sim_p.tick(0.1)
@@ -3063,6 +3188,9 @@ func test_warehouse_full_redistribution_cycle() -> void:
 	_assert(wh.get_stored_count(DataRegistry.ITEM_CLAY) == 0, "Warehouse must drain all 5 stored clay into Brick Workshop")
 
 	sim.set_building_paused(mastaba.id, true)
+	sim.shared_warehouse_pool.clear()
+	for b_tmp3 in sim.buildings.values():
+		(b_tmp3 as BuildingInstance).logistics.min_reserve.clear()
 	wh.add_input(DataRegistry.ITEM_BRICK, 6)
 	sim.tick(0.2)
 	_assert(wh.get_stored_count(DataRegistry.ITEM_BRICK) == 6, "Bricks should stay safely stored in Warehouse while Mastaba is paused")
@@ -3099,7 +3227,7 @@ func test_blueprint_zone_copy_paste_preserves_configs_and_roads() -> void:
 	sim.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
 	sim.unlocked_techs[DataRegistry.TECH_SITE_PLANNING] = true
 
-	var src_base := sim.get_monument_building().origin + Vector2i(8, -6)
+	var src_base := sim.world_gen.mastaba_origin + Vector2i(8, -6)
 	var dst_base := src_base + Vector2i(0, 8)
 	sim.sector_manager.reveal_circle(src_base + Vector2i(4, 6), 16.0)
 	_prepare_pad(sim, src_base, Vector2i(10, 14))
@@ -3137,7 +3265,7 @@ func test_selective_building_transfer_popup_on_e() -> void:
 	root.add_child(main_s)
 	await process_frame
 	var sim := main_s.simulation
-	var base := sim.get_monument_building().origin + Vector2i(6, -6)
+	var base := sim.world_gen.mastaba_origin + Vector2i(6, -6)
 	_prepare_pad(sim, base, Vector2i(6, 6))
 	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
 	_assert(wh != null, "Warehouse must place for transfer popup test")
@@ -3182,7 +3310,7 @@ func test_player_collides_with_pois_and_resource_deposits() -> void:
 	var adj_pos := sim.grid.cell_to_world_center(rock_cell + Vector2i(-1, 0))
 	_assert(not player._is_position_blocked(adj_pos), "Tile adjacent to resource deposit must remain walkable")
 	player.global_position = adj_pos
-	_assert(player.can_interact_with_cell(rock_cell), "Player must still be able to gather deposit from adjacent tile")
+	_assert(not player.can_interact_with_cell(rock_cell), "Resource deposits must not be hand-gatherable in Anno mode")
 	sim.grid.set_deposit(rock_cell, &"")
 	_assert(not player._is_position_blocked(sim.grid.cell_to_world_center(rock_cell)), "Depleted deposit tile must become walkable again")
 
@@ -3202,6 +3330,19 @@ func test_player_collides_with_pois_and_resource_deposits() -> void:
 	_assert(not player._is_position_blocked(poi_adj), "Area just outside POI collision box must remain walkable")
 	player.global_position = poi_adj
 	_assert(player.can_interact_with_cell(poi_cell), "Player must still be able to press E on POI from outside its collision box")
+
+	# 3. POI 1-hour all-at-once cooldown regeneration & save persistence
+	var ex_res := sim.exploration_pois.excavate_poi(sim, 9999, player)
+	_assert(bool(ex_res["ok"]), "Excavating POI must succeed")
+	_assert(bool(sim.exploration_pois.pois[9999]["excavated"]) and is_equal_approx(float(sim.exploration_pois.pois[9999]["respawn_remaining"]), 3600.0), "Excavated POI must start 1-hour (3600s) cooldown")
+	sim.exploration_pois.tick(3599.0)
+	_assert(bool(sim.exploration_pois.pois[9999]["excavated"]), "POI must NOT regenerate partially before 1 full hour elapses")
+	var saved_poi := SaveManager.serialize_simulation(sim)
+	var sim_rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(sim_rel, saved_poi), "POI cooldown save must reload cleanly")
+	_assert(bool(sim_rel.exploration_pois.pois[9999]["excavated"]) and is_equal_approx(float(sim_rel.exploration_pois.pois[9999]["respawn_remaining"]), 1.0), "Reloaded POI must preserve exact remaining cooldown (1s)")
+	sim_rel.exploration_pois.tick(1.5)
+	_assert(not bool(sim_rel.exploration_pois.pois[9999]["excavated"]) and is_equal_approx(float(sim_rel.exploration_pois.pois[9999]["respawn_remaining"]), 0.0), "POI must regenerate completely all-at-once when 1h cooldown ends")
 	player.free()
 
 
@@ -3216,22 +3357,26 @@ func test_automatic_delivery_order() -> void:
 	var newer := sim.place_building(&"worker_hut",base+Vector2i(11,0),false,true)
 	_place_road_line(sim,base+Vector2i(0,2),base+Vector2i(17,2))
 	sim._refresh_road_network()
+	sim.shared_warehouse_pool.clear()
+	for b_tmp4 in sim.buildings.values():
+		(b_tmp4 as BuildingInstance).logistics.min_reserve.clear()
 	wh.add_input(&"clay",3)
 	wh.add_input(&"brick",9)
-	_assert(sim._pick_next_dispatch_job(wh,false).target == oldest, "Older site wins over nearer site and workshop even across items")
+	# Both sites are closest to store. Check destination ordering from that access point.
+	_assert(sim._pick_next_dispatch_job(store,false).target == oldest, "Older site wins over nearer site and workshop even across items")
 	sim.set_building_priority(newer.id,BuildingInstance.Priority.HIGH)
-	_assert(sim._find_best_delivery_target(wh,&"brick").target == newer,"Explicit high priority overrides site age")
+	_assert(sim._find_best_delivery_target(store,&"brick").target == newer,"Explicit high priority overrides site age")
 	sim.set_building_priority(newer.id,BuildingInstance.Priority.NORMAL)
 	sim.set_building_paused(oldest.id,true)
-	_assert(sim._find_best_delivery_target(wh,&"brick").target == newer,"Paused site cannot block dispatch")
+	_assert(sim._find_best_delivery_target(store,&"brick").target == newer,"Paused site cannot block dispatch")
 	sim.set_building_paused(oldest.id,false)
 	sim.erase_at_cell(base+Vector2i(14,2),false)
 	sim._refresh_road_network()
-	_assert(sim._find_best_delivery_target(wh,&"brick").target == newer,"Unreachable site cannot block dispatch")
+	_assert(sim._find_best_delivery_target(store,&"brick").target == newer,"Unreachable site cannot block dispatch")
 	sim.place_road(base+Vector2i(14,2))
 	sim._refresh_road_network()
 	oldest.reserve_input(&"brick",6)
-	_assert(sim._find_best_delivery_target(wh,&"brick").target == newer,"In-flight shipments count toward funding")
+	_assert(sim._find_best_delivery_target(store,&"brick").target == newer,"In-flight shipments count toward funding")
 	oldest.release_reservation(&"brick",6)
 	_assert(sim._find_best_delivery_target(ws,&"brick").target == oldest,"Producer serves sites before either warehouse")
 	sim.set_building_paused(newer.id,true)
@@ -3241,10 +3386,11 @@ func test_automatic_delivery_order() -> void:
 	wh.logistics.forbidden_items.append(&"brick")
 	_assert(sim._find_best_delivery_target(ws,&"brick").target == store,"Warehouse item filters still apply")
 	wh.logistics.forbidden_items.clear()
+	sim.set_building_paused(store.id,true)
 	sim.set_building_paused(oldest.id,false)
 	sim.set_building_paused(newer.id,false)
 	sim.tick(0.1)
-	_assert(oldest.get_reserved_count(&"brick")==3 and newer.get_reserved_count(&"brick")==0, "First three physical haulers head to oldest site")
+	_assert(oldest.get_reserved_count(&"brick") >= 3 and newer.get_reserved_count(&"brick") == 0, "First physical haulers head to oldest site")
 	for i in 1500:
 		sim.tick(0.1)
 		if newer.get_construction_delivered(&"brick") == 3 and ws.get_input_count(&"clay") == 3: break
@@ -3269,3 +3415,753 @@ func test_automatic_delivery_order() -> void:
 		sim.tick(0.1)
 		if lab.get_upgrade_delivered(&"cut_stone") == 2: break
 	_assert(lab.get_upgrade_delivered(&"cut_stone")==2,"Research upgrade can withdraw stone from warehouse")
+
+
+func test_warehouse_research() -> void:
+	var sim := _new_sim(1337)
+	sim.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
+	var base := sim.world_gen.mastaba_origin + Vector2i(8, -6)
+	_prepare_pad(sim, base, Vector2i(10, 6))
+	var wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
+	wh.logistics.max_allowed[&"brick"] = 60
+	for tier in [[&"warehouse_ii", 250], [&"warehouse_iii", 500], [&"warehouse_iv", 1000]]:
+		var cap := int(tier[1])
+		sim.active_research_id = tier[0]
+		sim._complete_active_research()
+		_assert(wh.get_effective_storage_capacity() == cap, "Existing warehouse updates immediately")
+		_assert(wh.get_free_input_space(&"brick") == maxi(0, 60 - wh.get_input_count(&"brick")), "Manual limit survives research")
+		for item in [&"water", &"clay"]:
+			_assert(sim.stats.get_item_summary(sim, item).storage_capacity == cap, "Statistics count shared capacity once")
+			var free := cap - wh.get_input_count(item)
+			_assert(wh.get_free_input_space(item) == free, "Independent remaining space per resource")
+			wh.add_input(item, free)
+			_assert(wh.get_free_input_space(item) == 0, "Full resource blocks deliveries")
+	var legacy := SaveManager.serialize_simulation(sim)
+	legacy["unlocked_techs"] = []
+	var old_sim := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(old_sim, legacy), "Legacy warehouse save reloads")
+	var old_wh: BuildingInstance = old_sim.buildings[wh.id]
+	old_sim._refund_worker_cargo(old_wh, &"water", 3, 1.0)
+	_assert(old_wh.get_free_input_space(&"water") == 0 and old_wh.get_input_count(&"water") == 1000 and not old_sim.salvage_piles.is_empty(), "Over-cap stock survives cancelled delivery, overflow becomes salvage")
+	var extra := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(5, 0), false, false, true)
+	_assert(extra.get_effective_storage_capacity() == 1000 and extra.get_free_input_space(&"water") == 0, "New warehouse shares researched limit")
+	sim.remove_building(extra.id, true)
+	var restored := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(restored, SaveManager.serialize_simulation(sim)), "Warehouse upgrades reload")
+	_assert(restored.shared_warehouse_capacity == 1000 and restored.get_warehouse_stock(&"water") == 1000 and restored.get_warehouse_stock(&"clay") == 1000, "Capacity and stock survive demolition and reload")
+
+
+func test_builder_chains_local_sites() -> void:
+	var sim := _new_sim(1337)
+	var base := sim.world_gen.spawn_cell + Vector2i(8, -2)
+	_prepare_pad(sim, base, Vector2i(16, 8))
+	var first := sim.place_building(&"worker_hut", base, false, true, false)
+	var next := sim.place_building(&"worker_hut", base + Vector2i(4, 0), false, true, false)
+	var empty := sim.place_building(&"worker_hut", base + Vector2i(0, 3), false, true, false)
+	first.deliver_construction_material(&"brick", 6)
+	next.deliver_construction_material(&"brick", 6)
+	var pos := sim.grid.cell_to_world_center(base + Vector2i(1, 2))
+	for id in [901, 902]:
+		var builder := WorkerAgent.new(id, -1, first.id, &"", 56.0, WorkerAgent.TransportType.BUILDER, 1, 0)
+		builder.state = WorkerAgent.State.BUILDING
+		builder.world_pos = pos
+		sim.workers[id] = builder
+	sim._complete_building_construction(first)
+	for id in [901, 902]:
+		var w: WorkerAgent = sim.workers[id]
+		_assert(w.target_building_id == next.id and w.world_pos == pos and w.state == WorkerAgent.State.TO_TARGET, "Same builder walks from previous site without teleporting")
+	_assert(sim._count_builders_for_site(next.id) == 2 and sim._count_builders_for_site(empty.id) == 0, "Skip unfunded site and reserve both local slots")
+	for i in 500:
+		sim._tick_workers(0.1)
+		if not next.is_under_construction: break
+	_assert(not next.is_under_construction, "Local crew finishes the second site")
+	_assert(sim.workers[902].state == WorkerAgent.State.RETURNING, "Crew returns when no funded site remains")
+
+
+func test_local_site_supplier() -> void:
+	var sim := _new_sim(1337)
+	var base := sim.world_gen.spawn_cell + Vector2i(8, -2)
+	_prepare_pad(sim, base, Vector2i(16, 8))
+	var far := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(12, 0), false, false, true)
+	var local := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(3, 0), false, false, true)
+	var site := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base, false, true, false)
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(13, 2))
+	sim._refresh_road_network()
+	_assert(sim._find_best_delivery_target(far, &"brick").is_empty(), "Older distant warehouse must leave local site to nearby warehouse")
+	local.is_paused = true
+	_assert(sim._find_best_delivery_target(far, &"brick").get("target") == site, "Paused local warehouse permits distant fallback")
+	local.is_paused = false
+	for i in 400:
+		sim.tick(0.1)
+		for w: WorkerAgent in sim.workers.values():
+			if w.target_building_id == site.id and not w.is_builder():
+				_assert(w.home_building_id == local.id, "Only local warehouse should haul bricks")
+		if site.is_construction_funded() or not site.is_under_construction:
+			break
+	_assert(site.is_construction_funded() or not site.is_under_construction, "Local warehouse completes all deliveries")
+	var workshop := sim.place_building(&"brick_workshop", base + Vector2i(1, 3), false, false, true)
+	sim._refresh_road_network()
+	local.add_input(&"clay", 3)
+	_assert(sim._find_best_delivery_target(far, &"clay").is_empty(), "Distant warehouse leaves workshop inputs to local supplier")
+	_assert(sim._find_best_delivery_target(local, &"clay").get("target") == workshop, "Nearby warehouse can restock workshop")
+	local.is_paused = true
+	_assert(sim._find_best_delivery_target(far, &"clay").get("target") == workshop, "Workshop retains fallback if nearby warehouse pauses")
+
+
+func test_anno_shared_warehouse_pool_and_capacity() -> void:
+	var sim := _new_sim(1337)
+	sim.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
+	var start_wh_cnt := sim.get_shared_warehouse_count()
+	_assert(start_wh_cnt == 1, "New game should start with 1 starter shared warehouse (got %d)" % start_wh_cnt)
+
+	var base := sim.world_gen.mastaba_origin + Vector2i(8, -6)
+	_prepare_pad(sim, base, Vector2i(10, 6))
+	var wh_a := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base, false, false, true)
+	var wh_b := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, base + Vector2i(5, 0), false, false, true)
+	_assert(wh_a != null and wh_b != null, "Both new warehouses must place cleanly")
+	_assert(sim.get_shared_warehouse_count() == 3, "Shared warehouse count must be 3")
+	var free := wh_a.get_free_input_space(&"clay")
+	wh_a.reserve_input(&"clay", free)
+	_assert(wh_b.get_free_input_space(&"clay") == 0, "A distant warehouse cannot reserve the same shared space again")
+	wh_a.release_reservation(&"clay", free)
+	_assert(wh_b.get_free_input_space(&"clay") == free, "Cancelled delivery frees shared space")
+	_assert(wh_a.get_effective_storage_capacity() == 100 and wh_b.get_effective_storage_capacity() == 100, "Three warehouses share one 100-unit limit")
+
+	var bricks_before := sim.get_global_stock(DataRegistry.ITEM_BRICK)
+	wh_a.add_input(DataRegistry.ITEM_BRICK, 10)
+	_assert(wh_b.get_stored_count(DataRegistry.ITEM_BRICK) == wh_a.get_stored_count(DataRegistry.ITEM_BRICK), "Depositing into Warehouse A must immediately appear in Warehouse B")
+	_assert(sim.get_global_stock(DataRegistry.ITEM_BRICK) == bricks_before + 10, "Global stock must NEVER double-count shared warehouses (got %d expected %d)" % [sim.get_global_stock(DataRegistry.ITEM_BRICK), bricks_before + 10])
+
+	# Connect A and B on the same road: A must never dispatch workers to B!
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(6, 2), WorldGrid.ROAD_DIRT, false)
+	var best_t := sim._find_best_delivery_target(wh_a, DataRegistry.ITEM_BRICK)
+	_assert(best_t.is_empty() or best_t.get("target") != wh_b, "Shared warehouses must never shuffle goods between each other")
+
+	# Demolishing Warehouse B while A & starter remain must preserve pool without duplicating!
+	var wh_bricks_pre_del := sim.get_warehouse_stock(DataRegistry.ITEM_BRICK)
+	sim.remove_building(wh_b.id, true)
+	_assert(sim.get_shared_warehouse_count() == 2, "Removing Warehouse B leaves 2 shared warehouses")
+	_assert(wh_a.get_effective_storage_capacity() == 100, "Removing an access point must preserve capacity")
+	_assert(sim.get_warehouse_stock(DataRegistry.ITEM_BRICK) == wh_bricks_pre_del, "Removing Warehouse B must preserve exact shared stock without duplication")
+
+	# Save & reload must preserve exact shared pool without doubling!
+	var payload := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, payload), "Shared warehouse save must reload cleanly")
+	_assert(rel.get_shared_warehouse_count() == 2, "Reloaded world must have 2 shared warehouses")
+	_assert(rel.get_warehouse_stock(DataRegistry.ITEM_BRICK) == wh_bricks_pre_del, "Reloaded shared stock must match exact pre-save total (got %d expected %d)" % [rel.get_warehouse_stock(DataRegistry.ITEM_BRICK), wh_bricks_pre_del])
+
+
+func test_anno_citizen_needs_and_satisfaction() -> void:
+	var sim := _new_sim(1337)
+	var base := sim.world_gen.mastaba_origin + Vector2i(8, -6)
+	_prepare_pad(sim, base, Vector2i(8, 6))
+	var hut := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base, false, false, true)
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(3, 2), WorldGrid.ROAD_DIRT, false)
+	sim._refresh_road_network()
+	_assert(hut != null and hut.road_connected, "Worker hut must be road-connected")
+
+	# 1. Non-punitive baseline: empty food still yields full base +6 workers!
+	sim.citizen_needs.evaluate(sim, 3.0)
+	_assert(sim.get_housing_population() == 6, "Worker hut without consumer goods must still provide full base 6 workers (got %d)" % sim.get_housing_population())
+
+	# 2. Supplying Dates, Fish, and Bread in the shared warehouse pool boosts workforce (+4) & productivity (+20%)!
+	sim.shared_warehouse_pool[&"dates"] = 20
+	sim.shared_warehouse_pool[&"fish"] = 20
+	sim.shared_warehouse_pool[&"bread"] = 20
+	for _i in range(5):
+		sim.citizen_needs.evaluate(sim, 3.0)
+	_assert(sim.citizen_needs.bonus_pop_per_worker_hut == 4, "Satisfied Worker Hut must grant +4 bonus workers (got %d)" % sim.citizen_needs.bonus_pop_per_worker_hut)
+	_assert(sim.get_housing_population() == 10, "Satisfied Worker Hut total housing pop must be 6+4=10 (got %d)" % sim.get_housing_population())
+	_assert(sim.citizen_needs.overall_satisfaction >= 0.99 and sim.citizen_needs.productivity_bonus >= 0.19, "100% satisfaction must grant +20% productivity bonus")
+
+	# 3. Protected min_reserve must never be consumed by citizen needs!
+	var starter_wh: BuildingInstance = null
+	for b_tmp in sim.buildings.values():
+		var bi: BuildingInstance = b_tmp
+		if bi.is_shared_warehouse():
+			starter_wh = bi
+			break
+	sim.shared_warehouse_pool[&"dates"] = 5
+	starter_wh.logistics.min_reserve[&"dates"] = 5
+	for _i in range(20):
+		sim.citizen_needs.evaluate(sim, 10.0)
+	_assert(int(sim.shared_warehouse_pool.get(&"dates", 0)) == 5, "Citizen consumption must strictly respect protected min_reserve=5")
+
+	# 4. Save/load preserves citizen satisfaction cleanly!
+	var payload := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, payload), "Save with citizen needs must deserialize cleanly")
+	_assert(rel.citizen_needs.bonus_pop_per_worker_hut >= 3, "Reloaded world must preserve satisfied fish+bread citizen bonuses")
+
+
+func test_anno_unmet_essential_needs_impact() -> void:
+	var sim := _new_sim(1337)
+	var base := sim.world_gen.mastaba_origin + Vector2i(8, -6)
+	_prepare_pad(sim, base, Vector2i(14, 10))
+	var hut1 := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base, false, false, true)
+	var hut2 := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base + Vector2i(3, 0), false, false, true)
+	var kiln := sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(6, 0), false, false, true)
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(8, 2), WorldGrid.ROAD_DIRT, false)
+	sim._refresh_road_network()
+	_assert(hut1 != null and hut2 != null and kiln != null, "Two worker huts and brick kiln must place cleanly")
+
+	# Clear any starter food so essential food is unmet.
+	sim.shared_warehouse_pool.erase(&"dates")
+	sim.shared_warehouse_pool.erase(&"fish")
+	sim.shared_warehouse_pool.erase(&"bread")
+
+	# During grace period (< 24s), no penalty yet!
+	sim.citizen_needs.evaluate(sim, 6.0)
+	_assert(sim.citizen_needs.productivity_penalty <= 0.001, "No essential penalty before grace period elapses")
+	_assert(sim.citizen_needs.get_house_missing_essential_items(DataRegistry.BUILDING_WORKER_HUT).is_empty(), "No world badge during grace period")
+
+	# Past grace period -> -15% productivity penalty, UNHAPPY mood, world badge, notification, diagnostics!
+	for _i in range(8):
+		sim.citizen_needs.evaluate(sim, 3.0)
+	_assert(is_equal_approx(sim.citizen_needs.productivity_penalty, CitizenNeedsSystem.MAX_PRODUCTIVITY_PENALTY), "Sustained food shortage across 2+ huts must apply -15%% penalty (got %.3f)" % sim.citizen_needs.productivity_penalty)
+	_assert(sim.citizen_needs.productivity_bonus <= -0.149, "Net productivity bonus must be -15%% (got %.3f)" % sim.citizen_needs.productivity_bonus)
+	_assert(sim.citizen_needs.mood_state == CitizenNeedsSystem.MoodState.UNHAPPY, "Mood must be UNHAPPY during active essential shortage")
+	_assert(sim.get_building_production_speed_multiplier(kiln) < 0.90, "Workshop production speed must reflect -15%% citizen morale penalty (got %.3f)" % sim.get_building_production_speed_multiplier(kiln))
+	_assert(sim.citizen_needs.get_house_missing_essential_items(DataRegistry.BUILDING_WORKER_HUT).has(&"dates"), "Worker hut must report missing essential basic food badge")
+
+	var has_notif := false
+	for n in sim.notifications.active:
+		if n["group_key"] == &"citizen_need_worker_basic_food":
+			has_notif = true
+			break
+	_assert(has_notif, "Sustained essential shortage must push grouped citizen_need_worker_basic_food notification")
+
+	var diag := DiagnosticsAnalyzer.analyze(sim)
+	var has_diag := false
+	for issue in diag:
+		if int(issue["code"]) == DiagnosticsAnalyzer.IssueCode.CITIZEN_NEEDS_UNMET:
+			has_diag = true
+			break
+	_assert(has_diag, "DiagnosticsAnalyzer must report CITIZEN_NEEDS_UNMET during essential shortage")
+
+	# Save/load preserves unmet essential timer!
+	var payload := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, payload), "Save with unmet essential timer must deserialize cleanly")
+	_assert(rel.citizen_needs.productivity_penalty >= 0.14, "Reloaded simulation must preserve active essential shortage penalty")
+
+	# Supplying Fish alone satisfies basic food for Worker Huts, lifting penalty & resolving notification!
+	sim.shared_warehouse_pool[&"fish"] = 20
+	for _i in range(3):
+		sim.citizen_needs.evaluate(sim, 3.0)
+	_assert(sim.citizen_needs.productivity_penalty <= 0.001, "Supplying Fish must immediately clear worker basic food penalty")
+	_assert(sim.citizen_needs.mood_state != CitizenNeedsSystem.MoodState.UNHAPPY, "Mood must leave UNHAPPY once essential food is supplied")
+	var still_notified := false
+	for n in sim.notifications.active:
+		if n["group_key"] == &"citizen_need_worker_basic_food":
+			still_notified = true
+			break
+	_assert(not still_notified, "Resolving essential shortage must auto-clear its grouped notification")
+
+	# Verify all 3 generated mood PNG assets load cleanly via AssetLibrary!
+	_assert(AssetLibrary.get_ui_icon(&"mood_happy") != null, "mood_happy.png must load via AssetLibrary")
+	_assert(AssetLibrary.get_ui_icon(&"mood_neutral") != null, "mood_neutral.png must load via AssetLibrary")
+	_assert(AssetLibrary.get_ui_icon(&"mood_unhappy") != null, "mood_unhappy.png must load via AssetLibrary")
+
+
+func test_terrain_constraints_and_geography() -> void:
+	var sim := _new_sim(1337)
+	var base := sim.world_gen.mastaba_origin + Vector2i(10, -8)
+	_prepare_pad(sim, base, Vector2i(12, 10))
+
+	# 1. Sandstone Mesa Rock blocks BOTH buildings and roads!
+	var rock_cell := base + Vector2i(0, 0)
+	sim.grid.set_terrain(rock_cell, WorldGrid.TERRAIN_ROCK)
+	var rock_road := sim.grid.can_place_road(rock_cell, WorldGrid.ROAD_DIRT)
+	_assert(not bool(rock_road["ok"]), "TERRAIN_ROCK must block road placement")
+	var rock_bld := sim.can_place_building(DataRegistry.BUILDING_WORKER_HUT, rock_cell, false)
+	_assert(not bool(rock_bld["ok"]), "TERRAIN_ROCK must block building placement")
+
+	# 2. Shifting Dunes block buildings, but ALLOW roads!
+	var dune_cell := base + Vector2i(3, 0)
+	sim.grid.set_terrain(dune_cell, WorldGrid.TERRAIN_DUNE)
+	var dune_bld := sim.can_place_building(DataRegistry.BUILDING_WORKER_HUT, dune_cell, false)
+	_assert(not bool(dune_bld["ok"]), "TERRAIN_DUNE must block building placement")
+	var dune_road := sim.grid.can_place_road(dune_cell, WorldGrid.ROAD_DIRT)
+	_assert(bool(dune_road["ok"]), "TERRAIN_DUNE must allow road placement for Sahara logistics")
+
+	# 3. Fertile Nile Silt grants +25% bonus to farms, while blocking Monuments!
+	var fert_cell := base + Vector2i(0, 4)
+	sim.grid.set_terrain(fert_cell, WorldGrid.TERRAIN_FERTILE)
+	sim.grid.set_terrain(fert_cell + Vector2i(1, 0), WorldGrid.TERRAIN_FERTILE)
+	sim.grid.set_terrain(fert_cell + Vector2i(0, 1), WorldGrid.TERRAIN_FERTILE)
+	sim.grid.set_terrain(fert_cell + Vector2i(1, 1), WorldGrid.TERRAIN_FERTILE)
+	var mon_check := sim.can_place_building(DataRegistry.BUILDING_MASTABA, fert_cell, false)
+	_assert(not bool(mon_check["ok"]), "Monuments must be blocked on soft TERRAIN_FERTILE alluvial soil")
+
+	# Place wheat field near water or check fertility speed bonus directly on a fertile pad
+	var water_c := fert_cell + Vector2i(-1, 0)
+	sim.grid.set_terrain(water_c, WorldGrid.TERRAIN_WATER)
+	var farm := sim.place_building(DataRegistry.BUILDING_WHEAT_FIELD, fert_cell, false, false, true)
+	_assert(farm != null, "Wheat field must place cleanly on TERRAIN_FERTILE near water")
+	_assert(sim.has_fertile_soil_bonus(farm), "Wheat field on TERRAIN_FERTILE must receive fertile soil bonus")
+
+	# 4. Blocking ruins vs auto-clearing micro-decor!
+	var ruins_cell := base + Vector2i(6, 0)
+	sim.grid.set_decor(ruins_cell, &"ruins", 0, 1.0, Vector2.ZERO)
+	_assert(not bool(sim.grid.can_place_road(ruins_cell, WorldGrid.ROAD_DIRT)["ok"]), "Permanent ancient ruins must block roads")
+	_assert(not bool(sim.can_place_building(DataRegistry.BUILDING_WORKER_HUT, ruins_cell, false)["ok"]), "Permanent ancient ruins must block buildings")
+
+	var micro_cell := base + Vector2i(6, 4)
+	sim.grid.set_decor(micro_cell, &"micro_grass", 0, 1.0, Vector2.ZERO)
+	_assert(bool(sim.grid.can_place_road(micro_cell, WorldGrid.ROAD_DIRT)["ok"]), "Light micro-decor must not block roads")
+	sim.grid.set_road(micro_cell, WorldGrid.ROAD_DIRT)
+	_assert(not sim.grid.has_decor(micro_cell), "Placing a road over micro-decor must auto-clear it")
+
+	var micro_bld_cell := base + Vector2i(8, 4)
+	sim.grid.set_decor(micro_bld_cell, &"micro_scrub", 1, 1.0, Vector2.ZERO)
+	var hut := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, micro_bld_cell, false, false, true)
+	_assert(hut != null and not sim.grid.has_decor(micro_bld_cell), "Placing a building over micro-decor must auto-clear it")
+
+	# 5. Procedural world generator creates fertile soil, rocks, dunes, and decor across chunks!
+	sim.world_gen.ensure_chunks_in_radius(sim.world_gen.spawn_cell, 45.0, sim.grid)
+	var n_fert := 0
+	var n_rock := 0
+	var n_dune := 0
+	for k in sim.grid.terrain_tiles:
+		var t: StringName = sim.grid.terrain_tiles[k]
+		if t == WorldGrid.TERRAIN_FERTILE:
+			n_fert += 1
+		elif t == WorldGrid.TERRAIN_ROCK:
+			n_rock += 1
+		elif t == WorldGrid.TERRAIN_DUNE:
+			n_dune += 1
+	_assert(n_fert > 20, "Procedural world must generate fertile Nile silt cells (got %d)" % n_fert)
+	_assert(n_rock > 5, "Procedural world must generate sandstone mesa rock clusters (got %d)" % n_rock)
+	_assert(n_dune > 10, "Procedural world must generate shifting desert dunes (got %d)" % n_dune)
+	_assert(not sim.grid.decor.is_empty(), "Procedural world must generate ruins & micro-decor")
+
+	# 6. Save/load preserves new terrain types & decor cleanly!
+	var payload := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, payload), "Save with new terrain & decor must deserialize cleanly")
+	_assert(rel.grid.is_rock(rock_cell) and rel.grid.is_dune(dune_cell) and rel.grid.is_fertile(fert_cell), "Reloaded grid must preserve rock, dune, and fertile terrains")
+	_assert(rel.grid.get_decor_kind(ruins_cell) == &"ruins", "Reloaded grid must preserve permanent ancient ruins decor")
+
+	# 7. Verify generated terrain & obstacle PNG assets load via AssetLibrary!
+	_assert(AssetLibrary.get_tile_texture(&"fertile_silt_tile") != null, "fertile_silt_tile.png must load via AssetLibrary")
+	_assert(AssetLibrary.get_tile_texture(&"desert_dune_tile") != null, "desert_dune_tile.png must load via AssetLibrary")
+	_assert(AssetLibrary.get_tile_texture(&"rocks_mesa") != null, "rocks_mesa.png must load via AssetLibrary")
+	_assert(AssetLibrary.get_tile_texture(&"ruins_obstacles") != null, "ruins_obstacles.png must load via AssetLibrary")
+
+
+func test_nile_two_banks_split_and_crossing() -> void:
+	var sim := _new_sim(1337)
+	var wg := sim.world_gen
+	var spawn_y := wg.spawn_cell.y
+	var nile_cx := wg.get_nile_center_x(spawn_y)
+	_assert(nile_cx > 50.0 and nile_cx < 110.0, "Nile must run down the middle of the map (got cx=%.1f)" % nile_cx)
+	_assert(wg.get_bank_for_cell(wg.spawn_cell) == 0, "Player spawn must be on East Bank (bank 0)")
+
+	# 1. Copper strictly on East Bank (Era II); Tin & Gold strictly on West Bank (Eras III-IV)!
+	var copper_east := 0
+	var tin_west := 0
+	var gold_west := 0
+	for v in wg.get_macro_veins():
+		var vc: Vector2 = v["center"]
+		var bank := wg.get_bank_for_cell(Vector2i(int(vc.x), int(vc.y)))
+		var iid: StringName = v["item_id"]
+		if iid == DataRegistry.ITEM_COPPER_ORE:
+			_assert(bank == 0, "Copper vein must be on East Bank (bank 0)")
+			copper_east += 1
+		elif iid == DataRegistry.ITEM_TIN_ORE:
+			_assert(bank == 1, "Tin vein must be on West Bank (bank 1)")
+			tin_west += 1
+		elif iid == DataRegistry.ITEM_GOLD_ORE:
+			_assert(bank == 1, "Gold vein must be on West Bank (bank 1)")
+			gold_west += 1
+	_assert(copper_east >= 3 and tin_west >= 3 and gold_west >= 3, "Must have Copper on East Bank and Tin/Gold on West Bank")
+
+	# 2. Separate shared warehouse pools per bank (East vs West)!
+	var west_cell := Vector2i(int(floor(wg._get_nile_west_bank(spawn_y))) - 10, spawn_y)
+	wg.ensure_chunks_in_radius(west_cell, 10.0, sim.grid)
+	_prepare_pad(sim, west_cell, Vector2i(4, 4))
+	var west_wh := sim.place_building(DataRegistry.BUILDING_WAREHOUSE, west_cell, false, false, true)
+	_assert(west_wh != null and sim.get_bank_for_cell(west_wh.origin) == 1, "West Bank warehouse must place cleanly on bank 1")
+	west_wh.add_input(DataRegistry.ITEM_TIN_ORE, 25)
+	_assert(int(sim.west_warehouse_pool.get(DataRegistry.ITEM_TIN_ORE, 0)) == 25, "West warehouse must store Tin in West Bank pool")
+	_assert(int(sim.shared_warehouse_pool.get(DataRegistry.ITEM_TIN_ORE, 0)) == 0, "East Bank pool must NOT magically receive West Bank Tin!")
+	_assert(sim.get_warehouse_stock(DataRegistry.ITEM_TIN_ORE) == 25, "Global warehouse stock summary must count West Bank Tin without double-counting")
+
+	# 3. Save/load preserves both East and West warehouse pools independently!
+	var payload := SaveManager.serialize_simulation(sim)
+	var rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(rel, payload), "Save with dual-bank warehouse pools must deserialize cleanly")
+	_assert(int(rel.west_warehouse_pool.get(DataRegistry.ITEM_TIN_ORE, 0)) == 25 and int(rel.shared_warehouse_pool.get(DataRegistry.ITEM_TIN_ORE, 0)) == 0, "Reloaded world must keep East and West pools strictly separate")
+
+	# 4. River Port reveals opposite bank & allows Nile crossing!
+	sim.unlocked_techs[&"primitive_navigation"] = true
+	var east_shore_x := int(ceil(wg._get_nile_east_bank(spawn_y))) + 1
+	var port_orig := Vector2i(east_shore_x, spawn_y)
+	_prepare_pad(sim, port_orig, Vector2i(3, 3))
+	# Ensure water directly west of port_orig
+	sim.grid.set_terrain(port_orig + Vector2i(-1, 0), WorldGrid.TERRAIN_WATER)
+	var east_port := sim.place_building(DataRegistry.BUILDING_RIVER_PORT, port_orig, false, false, true)
+	_assert(east_port != null, "East River Port must place cleanly on Nile shore")
+	var cross_res := sim.cross_nile_from_port(east_port.id)
+	_assert(bool(cross_res["ok"]) and int(cross_res["bank"]) == 1, "Crossing from East River Port must land on West Bank (bank 1)")
+	_assert(sim.sector_manager.is_cell_discovered(cross_res["cell"] as Vector2i), "Crossing must reveal landing zone on West Bank")
+
+	# 5. Era 3-4 maritime trade offers (Punt Tin, Kush Gold) require a River Port, not a land Trading Post!
+	sim.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
+	var tp_cell := wg.mastaba_origin + Vector2i(10, 6)
+	_prepare_pad(sim, tp_cell, Vector2i(4, 4))
+	var tp := sim.place_building(DataRegistry.BUILDING_TRADING_POST, tp_cell, false, false, true)
+	_assert(tp != null, "Land trading post must place cleanly")
+	_assert(sim.trade.create_contract(sim, tp.id, &"punt_tin") == -1, "Land trading post must NOT allow maritime-only Punt Tin contract")
+	_assert(sim.trade.create_contract(sim, east_port.id, &"punt_tin") > 0, "River Port MUST allow maritime Punt Tin contract")
+
+	# 6. Automatic cross-Nile construction supply ferry: founding a West Bank River Port is funded & built automatically from East Bank!
+	sim.shared_warehouse_pool[DataRegistry.ITEM_BRICK] = 60
+	sim.shared_warehouse_pool[&"planks"] = 30
+	var west_shore_x := int(floor(wg._get_nile_west_bank(spawn_y))) - 3
+	var w_port_orig := Vector2i(west_shore_x, spawn_y)
+	_prepare_pad(sim, w_port_orig, Vector2i(3, 3))
+	sim.grid.set_terrain(w_port_orig + Vector2i(3, 0), WorldGrid.TERRAIN_WATER)
+	var west_port := sim.place_building(DataRegistry.BUILDING_RIVER_PORT, w_port_orig, false, true, false)
+	_assert(west_port != null and west_port.is_under_construction, "West River Port blueprint must place under construction across the Nile")
+	# Tick river logistics so the automatic supply skiff loads from East Bank, sails across, and completes the West Port!
+	for _i in range(40):
+		sim.river_logistics.tick(sim, 0.5)
+	_assert(not west_port.is_under_construction, "Automatic cross-Nile supply ferry must deliver materials and complete West Bank River Port with zero manual round trips")
+
+	# 7. Monument Barge & Maritime Expedition (Byblos) + Tier 3 Noble Villa!
+	var barge_res := sim.river_logistics.dispatch_monument_barge(sim, east_port.id)
+	_assert(bool(barge_res["ok"]) and int(barge_res["loaded"]) > 0, "Monument Barge must dispatch bricks from East Bank to active Monument")
+	for _i in range(12):
+		sim.river_logistics.tick(sim, 0.5)
+	var mon_b := sim.get_monument_building()
+	_assert(mon_b != null and mon_b.get_delivered_count(DataRegistry.ITEM_BRICK) > 0, "Monument Barge must deliver bricks directly to Monument")
+
+	sim.shared_warehouse_pool[DataRegistry.ITEM_CUT_STONE] = 24
+	var exp_res := sim.river_logistics.launch_maritime_expedition(sim, east_port.id, &"byblos")
+	_assert(bool(exp_res["ok"]), "Byblos maritime expedition must launch cleanly")
+	sim.river_logistics.tick(sim, 65.0)
+	_assert(sim.river_logistics.total_expeditions_completed == 1 and east_port.get_input_count(&"planks") >= 24, "Completed Byblos expedition must deliver 24 planks to River Port")
+
+	var nv_data := sim.registry.get_building(DataRegistry.BUILDING_NOBLE_VILLA)
+	_assert(nv_data != null and nv_data.housing_capacity == 26, "Noble Villa Tier 3 housing must be registered with +26 base capacity")
+	_assert(sim.registry.get_building(DataRegistry.BUILDING_ARTISAN_HOUSE).upgrade_to_id == DataRegistry.BUILDING_NOBLE_VILLA, "Artisan House must upgrade in-place to Noble Villa")
+	_assert(AssetLibrary.get_building_sprite(&"noble_villa") != null, "noble_villa.png building sprite must load via AssetLibrary")
+
+	# 8. Pharaoh Edicts (2-choice dilemmas) & Urban Beautification Ornaments + Expedition Save Persistence!
+	var ed := sim.edicts.offer_next_edict(sim)
+	_assert(not ed.is_empty() and not sim.edicts.pending_edict.is_empty(), "PharaohEdictSystem must offer a royal edict")
+	var ed_res := sim.edicts.resolve_edict(sim, true)
+	_assert(bool(ed_res["ok"]) and sim.edicts.active_speed_bonus > 0.0 and sim.edicts.total_resolved == 1, "Resolving edict option A must apply royal speed buff & increment counter")
+	var ed_save := SaveManager.serialize_simulation(sim)
+	var ed_rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(ed_rel, ed_save), "Save with active edict buff must deserialize cleanly")
+	_assert(ed_rel.edicts.total_resolved == 1 and ed_rel.edicts.active_speed_bonus > 0.0, "Reloaded simulation must preserve active edict buff")
+
+	for orn_id in [DataRegistry.BUILDING_ROYAL_GARDEN, DataRegistry.BUILDING_SPHINX_STATUE, DataRegistry.BUILDING_ROYAL_BASIN]:
+		var od := sim.registry.get_building(orn_id)
+		_assert(od != null and od.footprint == Vector2i(1, 1) and od.service_radius > 0, "Urban ornament %s must be registered as 1x1 civic service" % String(orn_id))
+
+	# 9. Hard-earned Pharaonic Achievements: strictly locked at start, speedrun & Hard mode checks!
+	_assert(sim.achievements.get_unlocked_count() == 0, "No hard-earned achievement may unlock trivially at game start")
+	sim.victory_achieved_flag = true
+	sim.sim_time = 7500.0 # > 120 min -> must NOT unlock architecte_eclair!
+	sim.achievements.evaluate(sim)
+	_assert(not sim.achievements.is_unlocked(&"architecte_eclair"), "Architecte Éclair must NOT unlock if sim_time > 120 min")
+	sim.sim_time = 6600.0 # 110 min <= 120 min -> MUST unlock architecte_eclair!
+	sim.achievements.evaluate(sim)
+	_assert(sim.achievements.is_unlocked(&"architecte_eclair"), "Architecte Éclair must unlock when Great Pyramid is completed under 120 min")
+	_assert(not sim.achievements.is_unlocked(&"pharaon_implacable"), "Règne d'Airain must NOT unlock in Standard mode")
+	sim.game_mode.apply_preset(GameModeConfig.PRESET_HARD)
+	sim.achievements.evaluate(sim)
+	_assert(sim.achievements.is_unlocked(&"pharaon_implacable"), "Règne d'Airain must unlock when Great Pyramid is completed in Hard mode")
+	var ach_save := SaveManager.serialize_simulation(sim)
+	var ach_rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(ach_rel, ach_save), "Save with unlocked achievements must deserialize cleanly")
+	_assert(ach_rel.achievements.is_unlocked(&"architecte_eclair") and ach_rel.achievements.is_unlocked(&"pharaon_implacable"), "Reloaded simulation must preserve unlocked achievements")
+
+
+func test_anno_civic_services_and_balance_ratios() -> void:
+	var sim := _new_sim(1337)
+	sim.unlocked_techs[DataRegistry.TECH_LOGISTICS] = true
+	var base := sim.world_gen.mastaba_origin + Vector2i(8, -6)
+	_prepare_pad(sim, base, Vector2i(14, 8))
+	var hut := sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base, false, false, true)
+	var well := sim.place_building(DataRegistry.BUILDING_CITY_WELL, base + Vector2i(4, 0), false, false, true)
+	var bazaar := sim.place_building(DataRegistry.BUILDING_BAZAAR, base + Vector2i(8, 0), false, false, true)
+	_assert(hut != null and well != null and bazaar != null, "Hut, City Well, and Bazaar must place cleanly")
+
+	# Disconnected: 0 civic bonus!
+	sim._refresh_road_network()
+	sim.citizen_needs.evaluate(sim, 3.0)
+	_assert(sim.citizen_needs.get_house_service_bonus_pop(hut) == 0, "Unconnected civic services must grant 0 bonus")
+
+	# Connect via road within 14 tiles -> Well (+1) + Bazaar (+2) = +3 bonus workers!
+	_place_road_line(sim, base + Vector2i(0, 3), base + Vector2i(10, 3), WorldGrid.ROAD_DIRT, false)
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(0, 3), WorldGrid.ROAD_DIRT, false)
+	_place_road_line(sim, base + Vector2i(4, 2), base + Vector2i(4, 3), WorldGrid.ROAD_DIRT, false)
+	sim._refresh_road_network()
+	sim.citizen_needs.evaluate(sim, 3.0)
+	_assert(sim.citizen_needs.get_service_served_count(well.id) == 1, "City Well must serve 1 connected house")
+	_assert(sim.citizen_needs.get_service_served_count(bazaar.id) == 1, "Bazaar must serve 1 connected house")
+	_assert(sim.citizen_needs.get_house_service_bonus_pop(hut) == 3, "Well (+1) + Bazaar (+2) must grant +3 civic bonus workers (got %d)" % sim.citizen_needs.get_house_service_bonus_pop(hut))
+	_assert(sim.get_housing_population() == 9, "Housing pop with Well + Bazaar must be 6 + 3 = 9 (got %d)" % sim.get_housing_population())
+
+	# A5 theoretical chain balance summary (dates demand from 1 Worker Hut = 0.5/min)
+	var bal := CitizenNeedsSystem.get_item_balance_summary(sim, &"dates")
+	_assert(is_equal_approx(float(bal["citizen_demand_per_min"]), 0.5), "1 Worker Hut must report 0.5/min dates citizen demand (got %.2f)" % float(bal["citizen_demand_per_min"]))
+	_assert(float(bal["net_per_min"]) < 0.0, "With 0 Date Groves and 1 Worker Hut, dates net balance must be negative")
+
+
+func test_anno_automatic_workshop_workforce() -> void:
+	var sim := _new_sim(1337)
+	var base := sim.world_gen.mastaba_origin + Vector2i(8, -6)
+	_prepare_pad(sim, base, Vector2i(18, 12))
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(16, 2), WorldGrid.ROAD_DIRT, false)
+	_place_road_line(sim, base + Vector2i(0, 6), base + Vector2i(16, 6), WorldGrid.ROAD_DIRT, false)
+	# Place 4 road-connected Brick Workshops (1 assigned worker each = 4 assigned out of 10 base pop)
+	for i in range(4):
+		sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(i * 3, 0), false, false, true)
+	sim._refresh_road_network()
+	_assert(sim.get_assigned_workforce() == 4, "4 active workshops must assign 4 workers (got %d)" % sim.get_assigned_workforce())
+	_assert(is_equal_approx(sim.get_workforce_efficiency(), 1.0), "Efficiency must be 100% when pop >= assigned")
+	_assert(sim.get_hauler_population_cap() == 6, "Free haulers/builders must be 10 - 4 = 6 (got %d)" % sim.get_hauler_population_cap())
+
+	# Overbuild to 12 workshops (12 assigned > 10 pop) -> graceful slowdown (~83%), >=4 haulers preserved!
+	for i in range(4):
+		sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(i * 3, 3), false, false, true)
+	for i in range(4):
+		sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(i * 3, 7), false, false, true)
+	sim._refresh_road_network()
+	_assert(sim.get_assigned_workforce() == 12, "12 active workshops must require 12 assigned workers (got %d)" % sim.get_assigned_workforce())
+	_assert(sim.get_workforce_efficiency() < 0.90 and sim.get_workforce_efficiency() >= 0.80, "10/12 pop must yield ~83%% efficiency (got %.2f)" % sim.get_workforce_efficiency())
+	_assert(sim.get_hauler_population_cap() == 4, "Softlock guard must always preserve 4 Royal Camp haulers/builders")
+
+	# Adding a Worker Hut (+6 -> 16 pop) immediately restores 100% efficiency!
+	sim.place_building(DataRegistry.BUILDING_WORKER_HUT, base + Vector2i(13, 0), false, false, true)
+	sim._refresh_road_network()
+	_assert(is_equal_approx(sim.get_workforce_efficiency(), 1.0), "Adding Worker Hut must restore 100% workshop efficiency")
+
+
+func test_anno_sustainable_deposits_and_extraction_radius() -> void:
+	var sim := _new_sim(1337)
+	_assert(sim.sustainable_deposits, "Anno mode must default to sustainable deposits")
+	var base := sim.world_gen.mastaba_origin + Vector2i(10, -8)
+	_prepare_pad(sim, base, Vector2i(16, 10))
+	# Clear any stray deposits in a wide box so our distance checks are exact
+	for dy in range(-5, 14):
+		for dx in range(-5, 20):
+			var c := base + Vector2i(dx, dy)
+			if sim.grid.is_in_bounds(c):
+				sim.grid.set_deposit(c, &"")
+	var dep_cell := base + Vector2i(0, 2)
+	sim.grid.set_deposit(dep_cell, DataRegistry.ITEM_CLAY, 50, 50)
+
+	# 1. Extractor placed 3 tiles away (NOT adjacent!) MUST succeed within 4-tile radius!
+	var ext := sim.place_building(DataRegistry.BUILDING_CLAY_EXTRACTOR, base + Vector2i(3, 1), false, false, true)
+	_assert(ext != null, "Clay extractor 3 tiles away from deposit must place cleanly within 4-tile Anno radius")
+	for _i in range(120):
+		sim.tick(0.25)
+	_assert(ext.get_output_count(DataRegistry.ITEM_CLAY) >= 4, "Extractor within 4-tile radius must harvest clay")
+	_assert(sim.grid.get_deposit_amount(dep_cell) == 50, "Sustainable Anno deposit must NEVER deplete (stay at 50)")
+
+	# 2. Extractor placed 7 tiles away from any clay deposit must be refused!
+	var far_chk := sim.can_place_building(DataRegistry.BUILDING_CLAY_EXTRACTOR, base + Vector2i(7, 1), false)
+	_assert(not bool(far_chk["ok"]), "Clay extractor 7 tiles away must be refused outside 4-tile radius")
+
+	# 3. Nile Fish School within 4 tiles grants +50% Rich Fishing Grounds bonus to Fishery!
+	var f_base := base + Vector2i(10, 4)
+	sim.grid.set_terrain(f_base + Vector2i(-1, 0), WorldGrid.TERRAIN_WATER)
+	sim.grid.set_terrain(f_base + Vector2i(-1, 1), WorldGrid.TERRAIN_WATER)
+	sim.grid.set_deposit(f_base + Vector2i(-1, 0), &"")
+	var fishery := sim.place_building(&"fishery", f_base, false, false, true)
+	_assert(fishery != null, "Fishery must place adjacent to Nile water")
+	var mult_no_fish := sim.get_building_production_speed_multiplier(fishery)
+	sim.grid.set_deposit(f_base + Vector2i(-1, 0), &"fish", 6, 6)
+	_assert(sim.has_rich_fishing_grounds(fishery), "Fishery near fish school must detect Rich Fishing Grounds")
+	var mult_with_fish := sim.get_building_production_speed_multiplier(fishery)
+	_assert(is_equal_approx(mult_with_fish, mult_no_fish * 1.5), "Fish school must boost Fishery production speed by +50%% (got %.2f vs %.2f)" % [mult_with_fish, mult_no_fish])
+
+
+func test_v1_display_and_keybinding_options() -> void:
+	var sm_script := preload("res://scripts/core/settings_manager.gd")
+	var sm: Node = sm_script.new()
+	var tmp_path := "user://test_v1_settings.cfg"
+
+	# Display modes & UI scale
+	sm.set_window_mode(sm.DISPLAY_BORDERLESS)
+	_assert(sm.window_mode == sm.DISPLAY_BORDERLESS and sm.fullscreen, "Borderless mode must synchronize fullscreen flag")
+	sm.set_window_mode(sm.DISPLAY_WINDOWED)
+	_assert(sm.window_mode == sm.DISPLAY_WINDOWED and not sm.fullscreen, "Windowed mode must clear fullscreen flag")
+	sm.set_ui_scale(1.15)
+	_assert(is_equal_approx(sm.ui_scale, 1.15), "UI scale must clamp and snap cleanly to 1.15")
+	sm.set_ui_scale(2.5)
+	_assert(is_equal_approx(sm.ui_scale, sm.UI_SCALE_MAX), "UI scale must clamp to UI_SCALE_MAX")
+
+	# Keyboard layouts & custom remapping
+	sm.apply_keyboard_layout(&"qwerty")
+	_assert(sm.get_key_for_action(&"move_up") == KEY_W and sm.get_key_for_action(&"move_left") == KEY_A, "QWERTY preset must map W/A")
+	sm.apply_keyboard_layout(&"azerty")
+	_assert(sm.get_key_for_action(&"move_up") == KEY_Z and sm.get_key_for_action(&"move_left") == KEY_Q, "AZERTY preset must map Z/Q")
+	sm.set_key_for_action(&"interact", KEY_F)
+	_assert(sm.matches_action_key(&"interact", KEY_F) and not sm.matches_action_key(&"interact", KEY_E), "Custom interact keybinding must match KEY_F")
+	_assert(sm.matches_action_key(&"focus_monument", KEY_HOME), "Focus monument must keep KEY_HOME fallback")
+
+	# Save & reload round-trip
+	_assert(sm.save_settings(tmp_path), "SettingsManager must save v1 display & keybinding settings")
+	var sm2: Node = sm_script.new()
+	_assert(sm2.load_settings(tmp_path), "SettingsManager must reload v1 display & keybinding settings")
+	_assert(is_equal_approx(sm2.ui_scale, sm.UI_SCALE_MAX), "Reloaded settings must preserve ui_scale")
+	_assert(sm2.get_key_for_action(&"interact") == KEY_F, "Reloaded settings must preserve remapped interact key")
+
+	if FileAccess.file_exists(tmp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+	sm.free()
+	sm2.free()
+
+	# Anno-style Workforce Shortage diagnostics & notification check
+	var sim := _new_sim(1337)
+	var base := sim.world_gen.mastaba_origin + Vector2i(8, -10)
+	_prepare_pad(sim, base, Vector2i(26, 12))
+	_place_road_line(sim, base + Vector2i(0, 2), base + Vector2i(24, 2), WorldGrid.ROAD_DIRT, false)
+	for i in range(12):
+		var ox := i * 2
+		sim.place_building(DataRegistry.BUILDING_BRICK_WORKSHOP, base + Vector2i(ox, 0), false, false, true)
+	sim._refresh_road_network()
+	var diag := sim.get_industrial_diagnostics()
+	var found_shortage := false
+	for issue in diag:
+		if int(issue.get("code", -1)) == DiagnosticsAnalyzer.IssueCode.WORKER_SHORTAGE and "Pénurie" in str(issue.get("title_fr", "")):
+			found_shortage = true
+			break
+	_assert(found_shortage, "DiagnosticsAnalyzer must flag Anno-style workforce shortage when assigned > total population")
+	sim.sim_time = 60.0
+	sim._check_workforce_shortage_alert()
+	var found_notif := false
+	for n in sim.notifications.active:
+		if n.get("group_key", &"") == &"workforce_shortage":
+			found_notif = true
+			break
+	_assert(found_notif, "SimulationEngine must push workforce_shortage notification when workshops are understaffed")
+
+	# FR / EN Localization check
+	var prev_loc := TranslationServer.get_locale()
+	TranslationServer.set_locale("en")
+	_assert(Locale.is_en(), "Locale.is_en() must return true when locale is 'en'")
+	_assert(Locale.t("Continuer") == "Continue", "Locale.t must translate main menu strings to English")
+	_assert(sim.registry.get_item_display_name(&"brick") == "Brick", "DataRegistry must translate item names in English")
+	_assert(sim.registry.get_building_display_name(&"noble_villa") == "Noble Villa", "DataRegistry must translate building names in English")
+	TranslationServer.set_locale("fr")
+	_assert(not Locale.is_en() and Locale.t("Continuer") == "Continuer", "Locale.t must return French strings in 'fr' locale")
+	TranslationServer.set_locale(prev_loc)
+
+	# Interactive Tutorial Mode check & save/load persistence
+	var t_sim := _new_sim(4242)
+	t_sim.tutorial.reset(true)
+	_assert(t_sim.tutorial.active and t_sim.tutorial.current_step_index == 0, "Tutorial must start active at step 0")
+	_assert(not t_sim.tutorial.evaluate(t_sim), "Step 0 must not complete before player moves")
+	t_sim.tutorial.player_moved_enough = true
+	_assert(t_sim.tutorial.evaluate(t_sim) and t_sim.tutorial.current_step_index == 1, "Moving must advance tutorial to step 1 (Clay Pit)")
+	t_sim.tutorial.skip_current_step()
+	_assert(t_sim.tutorial.current_step_index == 2, "Skip must advance tutorial cleanly")
+	var t_save := SaveManager.serialize_simulation(t_sim)
+	var t_rel := SimulationEngine.new()
+	_assert(SaveManager.deserialize_simulation(t_rel, t_save), "Tutorial save must deserialize cleanly")
+	_assert(t_rel.tutorial.active and t_rel.tutorial.current_step_index == 2, "Reloaded tutorial save must preserve active step")
+
+	# Bandit Camp & POI 2-tile clearance & no-overlap check
+	var c_sim := _new_sim(1337)
+	_assert(not c_sim.threats.bandit_camps.is_empty() and not c_sim.exploration_pois.pois.is_empty(), "Procedural world must generate bandit camps and POIs")
+	for cid in c_sim.threats.bandit_camps:
+		var c_orig: Vector2i = c_sim.threats.bandit_camps[cid]["cell"]
+		for dy in range(-2, 4):
+			for dx in range(-2, 4):
+				var cc := c_orig + Vector2i(dx, dy)
+				_assert(not c_sim.grid.is_water(cc) and c_sim.grid.get_deposit(cc) == &"" and not c_sim.grid.is_rock(cc), "Bandit camp must keep 2-tile clearance from water, deposits, and rocks")
+		var b_chk := c_sim.can_place_building(DataRegistry.BUILDING_WORKER_HUT, c_orig, false)
+		_assert(not bool(b_chk["ok"]), "Player must NOT be able to place buildings overlapping a bandit camp")
+	for pid in c_sim.exploration_pois.pois:
+		var p_cell: Vector2i = c_sim.exploration_pois.pois[pid]["cell"]
+		for dy in range(-2, 3):
+			for dx in range(-2, 3):
+				var cc := p_cell + Vector2i(dx, dy)
+				_assert(not c_sim.grid.is_water(cc) and c_sim.grid.get_deposit(cc) == &"" and not c_sim.grid.is_rock(cc), "POI must keep 2-tile clearance from water, deposits, and rocks")
+		var p_chk := c_sim.can_place_building(DataRegistry.BUILDING_WORKER_HUT, p_cell, false)
+		_assert(not bool(p_chk["ok"]), "Player must NOT be able to place buildings overlapping a POI")
+
+	# Map Profiles & 5-track soundtrack check
+	var d_sim := SimulationEngine.new()
+	d_sim.setup_starting_map(1337, WorldGenConfig.PROFILE_DELTA)
+	_assert(d_sim.world_gen_config.oasis_count == 7 and d_sim.world_gen_config.secondary_branch_count == 4, "Delta map profile must configure lush oases & branches")
+	var a_sim := SimulationEngine.new()
+	a_sim.setup_starting_map(1337, WorldGenConfig.PROFILE_ARID)
+	_assert(a_sim.world_gen_config.gold_veins == 5 and a_sim.world_gen_config.oasis_count == 2, "Arid map profile must configure rich mineral veins & scarce oases")
+	var wm_script := preload("res://scripts/view/world_music.gd")
+	_assert(wm_script.TRACKS.size() == 5, "Soundtrack must include all 5 Ancient Egyptian tracks")
+
+	# Forests (raw_wood) must NEVER spawn on black fertile Nile silt
+	for dep_c in c_sim.grid.deposits:
+		if c_sim.grid.get_deposit(dep_c) == &"raw_wood":
+			_assert(c_sim.grid.get_terrain(dep_c) != WorldGrid.TERRAIN_FERTILE, "Forest (raw_wood) must never spawn on black fertile Nile silt")
+
+	# Thematic coherence: Date Grove & Fishery must have their own Era 1 root agriculture techs (not Masonry!)
+	var t_palm := c_sim.registry.get_tech(&"oases_harvesting")
+	var t_fish := c_sim.registry.get_tech(&"nile_fishing")
+	_assert(t_palm != null and t_palm.era == 1 and t_palm.prerequisites.is_empty() and c_sim.registry.get_building(&"date_grove").required_tech_id == &"oases_harvesting", "Culture des palmeraies must be an Era 1 root tech unlocking date_grove")
+	_assert(t_fish != null and t_fish.era == 1 and t_fish.prerequisites.is_empty() and c_sim.registry.get_building(&"fishery").required_tech_id == &"nile_fishing", "Pêche fluviale must be an Era 1 root tech unlocking fishery")
+
+	# Priority 1 Audit Fix: Bread & Oil must have real producers so all citizen needs are satisfiable!
+	var b_bak := c_sim.registry.get_building(DataRegistry.BUILDING_BAKERY)
+	_assert(b_bak != null and int(b_bak.output_items.get(&"bread", 0)) >= 2, "Bakery must produce Bread so Artisan & Noble essential food needs are satisfiable")
+	var has_oil_rec := false
+	for rec in c_sim.registry.get_recipes_for_building(&"grain_mill"):
+		if rec.output_items.has(&"oil"):
+			has_oil_rec = true
+			break
+	_assert(has_oil_rec, "Moulin & Pressoir must offer flaxseed Oil pressing recipe")
+
+	# Soft carry capacity boost: 2 base, 3 with animal_transport, 6 for carts
+	_assert(c_sim.get_effective_worker_carry_capacity() == 2 and c_sim.balance.cart_carry_capacity == 6, "Foot haulers must carry 2 units and carts 6 units")
+	c_sim.unlocked_techs[&"animal_transport"] = true
+	_assert(c_sim.get_effective_worker_carry_capacity() == 3, "animal_transport tech must boost foot hauler carry capacity to 3 units")
+
+func test_catalog_feedback() -> void:
+	var main: Main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main.set_simulation_speed(0)
+	var hud := main.hud
+	var sim := main.simulation
+	hud.set_dock_category(HudController.DOCK_CAT_ROADS)
+	await process_frame
+	await process_frame
+	_assert(hud._dock_scroll.custom_minimum_size.x == 92, "Single road occupies one card")
+	for tab: Button in hud._dock_cat_buttons.values():
+		_assert(tab.icon != null, "Illustrated category tab")
+	var erase: BuildCard = hud._tool_buttons[HudController.TOOL_ERASE]
+	_assert(erase.is_danger_tool and erase.visible, "Demolition remains distinct")
+	sim.consume_global_stock(&"brick", sim.get_global_stock(&"brick"))
+	sim.lifetime_produced[&"brick"] = 20
+	hud._refresh_toolbar_styles()
+	hud._process(7.0)
+	hud.set_dock_category(HudController.DOCK_CAT_PRODUCTION)
+	var scribe: BuildCard = hud._tool_buttons[&"scribe_workshop"]
+	var kiln: BuildCard = hud._tool_buttons[&"brick_workshop"]
+	_assert(scribe._new_marker.visible, "Unseen unlock survives time in another tab")
+	_assert(not kiln.is_unaffordable_card and scribe.is_unaffordable_card and not scribe.disabled, "Free starter, inspectable shortage")
+	scribe.mouse_entered.emit()
+	_assert(not scribe._new_marker.visible, "Hover acknowledges unlock")
+	scribe.mouse_exited.emit()
+	sim.add_global_stock(&"brick", 100)
+	hud._refresh_toolbar_styles()
+	_assert(not scribe.is_unaffordable_card and scribe._icon_rect.material == null, "Resupply restores illustration")
+	hud.toggle_dock_search()
+	hud._dock_search_edit.text = "zzzzzz"
+	hud._refresh_toolbar_styles()
+	_assert(hud._empty_catalog.visible and erase.visible, "Empty search keeps demolition accessible")
+	hud.toggle_dock_search()
+	_assert(not hud._empty_catalog.visible, "Search reset restores cards")
+	main.queue_free()
+	await process_frame

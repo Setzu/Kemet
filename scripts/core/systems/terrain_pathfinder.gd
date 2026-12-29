@@ -255,13 +255,13 @@ static func find_cell_path(grid: WorldGrid, start_cell: Vector2i, goal_cell: Vec
 static func _is_walkable(grid: WorldGrid, cell: Vector2i) -> bool:
 	if not grid.is_in_bounds(cell):
 		return false
-	if grid.is_water(cell):
+	if grid.is_water(cell) or grid.is_rock(cell):
 		return false
 	if grid.has_building(cell):
 		return false
 	if grid.get_deposit(cell) != &"":
 		return false
-	if grid.has_decor(cell):
+	if grid.is_blocking_decor(cell):
 		return false
 	return true
 

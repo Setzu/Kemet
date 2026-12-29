@@ -16,7 +16,7 @@ cost = {
 &"gold_bar": 80,
 &"ration": 200
 }
-prerequisites = Array[StringName]([&"imperial_admin", &"pharaoh_feasts"])
+prerequisites = Array[StringName]([&"imperial_admin", &"monumental_engineering"])
 unlocks_buildings = Array[StringName]([])
 unlocks_roads = Array[StringName]([])
 unlocks_monuments = Array[StringName]([&"great_pyramid"])

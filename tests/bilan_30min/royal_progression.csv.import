@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://c3rog1ew2wfro"
+
+[deps]
+
+files=["res://tests/bilan_30min/royal_progression.profile.translation", "res://tests/bilan_30min/royal_progression.seed.translation", "res://tests/bilan_30min/royal_progression.first.translation", "res://tests/bilan_30min/royal_progression.first.translation", "res://tests/bilan_30min/royal_progression.commission.translation", "res://tests/bilan_30min/royal_progression.mastaba.translation", "res://tests/bilan_30min/royal_progression.techs.translation", "res://tests/bilan_30min/royal_progression.bricks.translation", "res://tests/bilan_30min/royal_progression.tablets.translation", "res://tests/bilan_30min/royal_progression.next.translation"]
+
+source_file="res://tests/bilan_30min/royal_progression.csv"
+dest_files=["res://tests/bilan_30min/royal_progression.profile.translation", "res://tests/bilan_30min/royal_progression.seed.translation", "res://tests/bilan_30min/royal_progression.first.translation", "res://tests/bilan_30min/royal_progression.first.translation", "res://tests/bilan_30min/royal_progression.commission.translation", "res://tests/bilan_30min/royal_progression.mastaba.translation", "res://tests/bilan_30min/royal_progression.techs.translation", "res://tests/bilan_30min/royal_progression.bricks.translation", "res://tests/bilan_30min/royal_progression.tablets.translation", "res://tests/bilan_30min/royal_progression.next.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

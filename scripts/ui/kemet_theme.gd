@@ -304,6 +304,31 @@ static func make_ornament_divider(color: Color = GOLD_DIM) -> Control:
 	return row
 
 
+# One animation per property group. Reversals start at the current visual state.
+static func motion(ctrl: Control, channel: StringName) -> Tween:
+	if ctrl.has_meta(channel):
+		var previous: Tween = ctrl.get_meta(channel)
+		if previous != null and previous.is_valid():
+			previous.kill()
+	var tw := ctrl.create_tween()
+	ctrl.set_meta(channel, tw)
+	tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	return tw
+
+
+static func animate_progress(bar: ProgressBar, target: float, reset := false) -> void:
+	target = clampf(target, bar.min_value, bar.max_value)
+	if not reset and bar.has_meta(&"_goal") and is_equal_approx(float(bar.get_meta(&"_goal")), target):
+		return
+	bar.set_meta(&"_goal", target)
+	var tw := motion(bar, &"_fill_motion")
+	if reset or not bar.is_visible_in_tree() or target < bar.value:
+		bar.value = target
+		tw.kill()
+		return
+	tw.tween_property(bar, "value", target, 0.18)
+
+
 static func animate_show(ctrl: Control, duration: float = 0.18) -> void:
 	if ctrl == null:
 		return
@@ -312,7 +337,7 @@ static func animate_show(ctrl: Control, duration: float = 0.18) -> void:
 		ctrl.modulate.a = 1.0
 		return
 	ctrl.modulate.a = 0.0
-	var tw := ctrl.create_tween()
+	var tw := motion(ctrl, &"_fade")
 	tw.set_trans(Tween.TRANS_CUBIC)
 	tw.set_ease(Tween.EASE_OUT)
 	tw.tween_property(ctrl, "modulate:a", 1.0, duration)
@@ -324,7 +349,7 @@ static func animate_hide(ctrl: Control, duration: float = 0.12) -> void:
 	if not ctrl.is_inside_tree():
 		ctrl.visible = false
 		return
-	var tw := ctrl.create_tween()
+	var tw := motion(ctrl, &"_fade")
 	tw.set_trans(Tween.TRANS_QUAD)
 	tw.set_ease(Tween.EASE_IN)
 	tw.tween_property(ctrl, "modulate:a", 0.0, duration)
@@ -338,7 +363,7 @@ static func pulse_node(ctrl: Control, peak_scale: float = 1.12, tint: Color = GO
 	if ctrl == null or not ctrl.is_inside_tree():
 		return
 	ctrl.pivot_offset = ctrl.size * 0.5
-	var tw := ctrl.create_tween()
+	var tw := motion(ctrl, &"_pulse")
 	tw.set_parallel(true)
 	tw.tween_property(ctrl, "scale", Vector2(peak_scale, peak_scale), 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(ctrl, "modulate", tint, 0.11)
@@ -352,15 +377,46 @@ static func bind_button_feel(btn: BaseButton) -> void:
 		return
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.mouse_entered.connect(_hover_light.bind(btn, true))
+	btn.mouse_exited.connect(_hover_light.bind(btn, false))
 	btn.button_down.connect(func() -> void:
 		if btn.is_inside_tree() and not btn.disabled:
 			btn.pivot_offset = btn.size * 0.5
-			var tw := btn.create_tween()
+			var tw := motion(btn, &"_press")
 			tw.tween_property(btn, "scale", Vector2(0.95, 0.95), 0.06)
 	)
 	btn.button_up.connect(func() -> void:
 		if btn.is_inside_tree():
 			btn.pivot_offset = btn.size * 0.5
-			var tw := btn.create_tween()
+			var tw := motion(btn, &"_press")
 			tw.tween_property(btn, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	)
+
+
+const FOLD_ICON := preload("res://assets/ui/hud_controls/fold.svg")
+const UNFOLD_ICON := preload("res://assets/ui/hud_controls/unfold.svg")
+
+
+static func style_hud_icon(btn: Button, texture: Texture2D) -> void:
+	btn.text = ""
+	btn.icon = texture
+	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	btn.custom_minimum_size = Vector2(26, 26)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.add_theme_stylebox_override("normal", make_box(LAPIS_DARK, GOLD_DIM, 7, 1, 2, 2, 0))
+	btn.add_theme_stylebox_override("hover", make_box(LAPIS_LIGHT, GOLD_BRIGHT, 7, 1, 2, 2, 0))
+	btn.add_theme_stylebox_override("pressed", make_box(LAPIS_BASE, GOLD_BRIGHT, 7, 1, 2, 2, 0))
+	bind_button_feel(btn)
+
+
+static func style_tracker_bar(bar: ProgressBar) -> void:
+	bar.custom_minimum_size.y = 7
+	bar.show_percentage = false
+	bar.add_theme_stylebox_override("background", make_box(LAPIS_DARK, GOLD_DIM, 3, 1, 0, 0, 0))
+	bar.add_theme_stylebox_override("fill", make_box(GOLD_BASE, GOLD_BRIGHT, 3, 1, 0, 0, 0))
+
+static func _hover_light(btn: BaseButton, hovered: bool) -> void:
+	if not btn.is_inside_tree():
+		return
+	var tint := Color(1.16, 1.09, 0.93) if hovered and not btn.disabled else Color.WHITE
+	motion(btn, &"_hover_light").tween_property(btn, "self_modulate", tint, 0.12)

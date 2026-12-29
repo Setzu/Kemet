@@ -68,6 +68,13 @@ const BUILDING_BARRACKS: StringName = &"barracks"
 const BUILDING_FORTIFIED_WALL: StringName = &"fortified_wall"
 const BUILDING_WORKER_HUT: StringName = &"worker_hut"
 const BUILDING_ARTISAN_HOUSE: StringName = &"artisan_house"
+const BUILDING_NOBLE_VILLA: StringName = &"noble_villa"
+const BUILDING_CITY_WELL: StringName = &"city_well"
+const BUILDING_BAZAAR: StringName = &"bazaar"
+const BUILDING_SHRINE_MAAT: StringName = &"shrine_maat"
+const BUILDING_ROYAL_GARDEN: StringName = &"royal_garden"
+const BUILDING_SPHINX_STATUE: StringName = &"sphinx_statue"
+const BUILDING_ROYAL_BASIN: StringName = &"royal_basin"
 const BUILDING_MASTABA: StringName = &"mastaba"
 const BUILDING_STEP_PYRAMID: StringName = &"step_pyramid"
 const BUILDING_GREAT_PYRAMID: StringName = &"great_pyramid"
@@ -151,6 +158,7 @@ const DEFAULT_BUILDING_PATHS: Array[String] = [
 	"res://data/buildings/warehouse.tres",
 	"res://data/buildings/worker_hut.tres",
 	"res://data/buildings/artisan_house.tres",
+	"res://data/buildings/noble_villa.tres",
 	"res://data/buildings/mastaba.tres",
 	"res://data/buildings/step_pyramid.tres",
 	"res://data/buildings/great_pyramid.tres",
@@ -203,7 +211,7 @@ static func load_default() -> DataRegistry:
 	for path in DEFAULT_TECH_PATHS:
 		var t_res: TechData = load(path)
 		if t_res != null:
-			registry.register_tech(t_res)
+			registry.register_tech(t_res.duplicate(true))
 	IndustrialExpansionScript.register_all(registry)
 	TechExpansionScript.register_all(registry)
 	return registry
@@ -253,12 +261,23 @@ func get_item(id: StringName) -> ItemData:
 
 func get_item_display_name(id: StringName) -> String:
 	var item := get_item(id)
-	return item.display_name if item != null else String(id)
+	var fr := item.display_name if item != null else String(id)
+	return Locale.item_name(id, fr)
 
 
 func get_item_display_name_for_qty(id: StringName, qty: int) -> String:
 	var item := get_item(id)
-	return item.get_name_for_quantity(qty) if item != null else String(id)
+	if item == null:
+		return String(id)
+	if Locale.is_en():
+		return Locale.item_name(id, item.display_name)
+	return item.get_name_for_quantity(qty)
+
+
+func get_building_display_name(id: StringName) -> String:
+	var b := get_building(id)
+	var fr := b.display_name if b != null else String(id)
+	return Locale.building_name(id, fr)
 
 
 func get_all_item_ids() -> Array[StringName]:
@@ -289,6 +308,14 @@ func get_buildable_building_ids() -> Array[StringName]:
 		if b_data.buildable_directly and b_data.category != BuildingData.Category.MONUMENT:
 			result.append(b_id)
 	return result
+
+
+const SCIENCE_PRODUCERS := {
+	&"science_tablet": &"tablet_workshop",
+	&"science_manuscript": &"scriptorium",
+	&"science_instrument": &"instrument_workshop",
+	&"tech_treatise": &"academy",
+}
 
 
 func get_tech(id: StringName) -> TechData:

@@ -2,9 +2,11 @@ shader_type canvas_item;
 render_mode unshaded;
 
 uniform sampler2D sand : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D fertile : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D dune : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D river : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D earth : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D water_mask : repeat_disable, filter_linear;
+uniform sampler2D terrain_mask : repeat_disable, filter_linear;
 uniform vec2 map_origin;
 uniform float tile_size;
 uniform float flow_time;
@@ -20,8 +22,26 @@ vec3 landscape(vec2 p) {
 	vec3 ground = texture(sand, p / 640.0).rgb;
 	vec2 ripple = vec2(sin(p.y * 0.067 + p.x * 0.024), cos(p.x * 0.081 - p.y * 0.03));
 	vec2 cell = (p - map_origin + ripple * 3.2 + 1.4 * sin(p.yx * 0.22)) / tile_size;
-	float depth = texture(water_mask, cell / vec2(textureSize(water_mask, 0))).r;
-	if (cell.x < 0.0) { depth = 1.0; }
+	vec4 tmask = texture(terrain_mask, cell / vec2(textureSize(terrain_mask, 0)));
+	float depth = tmask.r;
+
+	// Blend Kemet fertile black Nile silt (G) and shifting Sahara dunes (B)
+	float fert_w = smoothstep(0.16, 0.72, tmask.g);
+	if (fert_w > 0.001) {
+		vec3 silt = texture(fertile, p / 520.0).rgb;
+		ground = mix(ground, silt, fert_w * 0.90);
+	}
+	float dune_w = smoothstep(0.18, 0.76, tmask.b);
+	if (dune_w > 0.001) {
+		vec3 erg = texture(dune, p / 500.0).rgb;
+		ground = mix(ground, erg, dune_w * 0.92);
+	}
+	float rock_w = smoothstep(0.15, 0.70, tmask.a);
+	if (rock_w > 0.001) {
+		vec3 scree = mix(ground, vec3(0.46, 0.28, 0.17), 0.45);
+		ground = mix(ground, scree, rock_w);
+	}
+
 	if (depth < 0.28) { return ground; }
 	vec2 drift = vec2(sin(flow_time * 0.6 + p.y * 0.045), cos(flow_time * 0.52 + p.x * 0.048));
 	vec2 current = p + drift * 1.7 + vec2(0.0, flow_time * 3.0);

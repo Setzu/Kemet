@@ -51,6 +51,7 @@ const TRADE_OFFERS: Dictionary = {
 		"import_item": &"tin_ore",
 		"import_qty": 12,
 		"cycle_sec": 55.0,
+		"maritime_only": true,
 	},
 	&"kush_gold": {
 		"era": 4,
@@ -60,6 +61,7 @@ const TRADE_OFFERS: Dictionary = {
 		"import_item": &"gold_ore",
 		"import_qty": 10,
 		"cycle_sec": 60.0,
+		"maritime_only": true,
 	},
 }
 
@@ -72,6 +74,15 @@ func reset() -> void:
 	contracts.clear()
 	total_exchanges = 0
 	_next_id = 1
+
+
+static func is_offer_available_for_building(offer_id: StringName, building_id: StringName) -> bool:
+	if not TRADE_OFFERS.has(offer_id):
+		return false
+	var offer: Dictionary = TRADE_OFFERS[offer_id]
+	if bool(offer.get("maritime_only", false)) and building_id != DataRegistry.BUILDING_RIVER_PORT:
+		return false
+	return true
 
 
 func create_contract(
@@ -87,6 +98,8 @@ func create_contract(
 	if post == null:
 		return -1
 	if post.data.id != DataRegistry.BUILDING_TRADING_POST and post.data.id != DataRegistry.BUILDING_RIVER_PORT:
+		return -1
+	if not is_offer_available_for_building(offer_id, post.data.id):
 		return -1
 	var offer: Dictionary = TRADE_OFFERS[offer_id]
 	var cid := _next_id
@@ -152,7 +165,7 @@ func tick(sim: SimulationEngine, dt: float) -> void:
 		if float(c["timer"]) >= float(c["cycle_sec"]):
 			c["timer"] = 0.0
 			if post.take_stored(exp_item, exp_qty):
-				post.add_input(imp_item, imp_qty)
+				post.add_input(imp_item, mini(free_imp, sim.kingdom_focus.trade_quantity(imp_qty)))
 				post.delivery_flash_timer = 0.30
 				total_exchanges += 1
 				sim.prosperity.trade_prosperity_bonus += 2.5

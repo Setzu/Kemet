@@ -6,6 +6,7 @@ const RESOURCE_ICON_DIR: String = "res://assets/icons/resources/"
 const TECH_ICON_DIR: String = "res://assets/icons/techs/"
 const BUILDING_SPRITE_DIR: String = "res://assets/sprites/buildings/"
 const TILE_DIR: String = "res://assets/tiles/"
+const UI_ICON_DIR: String = "res://assets/icons/ui/"
 
 const WORKER_COLS: int = 4
 const WORKER_ROWS: int = 5
@@ -21,6 +22,7 @@ static var _resource_icons: Dictionary = {} # StringName -> Texture2D (or null)
 static var _tech_icons: Dictionary = {} # StringName -> Texture2D (or null)
 static var _building_sprites: Dictionary = {} # StringName -> Texture2D (or null)
 static var _tile_textures: Dictionary = {} # StringName -> Texture2D (or null)
+static var _ui_icons: Dictionary = {} # StringName -> Texture2D (or null)
 
 
 static func get_worker_spritesheet() -> Texture2D:
@@ -103,8 +105,17 @@ static func get_tile_texture(tile_name: StringName) -> Texture2D:
 	if _tile_textures.has(tile_name):
 		return _tile_textures[tile_name]
 	var path := TILE_DIR + String(tile_name) + ".png"
-	var tex: Texture2D = null
-	if ResourceLoader.exists(path):
-		tex = load(path) as Texture2D
+	var tex := _load_texture_with_fallback(path)
 	_tile_textures[tile_name] = tex
+	return tex
+
+
+static func get_ui_icon(icon_name: StringName) -> Texture2D:
+	if icon_name == &"":
+		return null
+	if _ui_icons.has(icon_name):
+		return _ui_icons[icon_name]
+	var path := UI_ICON_DIR + String(icon_name) + ".png"
+	var tex := _load_texture_with_fallback(path)
+	_ui_icons[icon_name] = tex
 	return tex

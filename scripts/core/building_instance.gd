@@ -33,6 +33,9 @@ var occupied_cells: Array[Vector2i] = []
 var input_storage: Dictionary = {} # StringName -> int (also unified storage for STORAGE category)
 var output_storage: Dictionary = {} # StringName -> int
 var incoming_reserved: Dictionary = {} # StringName -> int
+var shared_storage_cap: int = 0 # > 0 for Anno 1800-style shared kingdom warehouses
+var shared_reserve_lookup: Callable = Callable()
+var shared_incoming: Array[Dictionary] = []
 
 var is_working: bool = false
 var work_timer: float = 0.0
@@ -116,6 +119,16 @@ func get_world_rect() -> Rect2:
 
 func get_world_center() -> Vector2:
 	return get_world_rect().get_center()
+
+
+func is_shared_warehouse() -> bool:
+	return data != null and data.id == DataRegistry.BUILDING_WAREHOUSE
+
+
+func get_effective_storage_capacity() -> int:
+	if is_shared_warehouse() and shared_storage_cap > 0:
+		return shared_storage_cap
+	return data.max_input_storage
 
 
 func get_effective_max_input_storage(storage_mult: float = 1.0) -> int:
@@ -271,7 +284,12 @@ func can_accept_delivery(item_id: StringName, storage_mult: float = 1.0) -> bool
 
 func get_exportable_count(item_id: StringName) -> int:
 	if data.category == BuildingData.Category.STORAGE:
-		return logistics.get_warehouse_exportable_amount(item_id, get_stored_count(item_id))
+		var stored := get_stored_count(item_id)
+		var avail := logistics.get_warehouse_exportable_amount(item_id, stored)
+		if is_shared_warehouse() and shared_reserve_lookup.is_valid():
+			var global_res := int(shared_reserve_lookup.call(item_id))
+			avail = mini(avail, maxi(0, stored - global_res))
+		return avail
 	return get_output_count(item_id)
 
 
@@ -312,9 +330,16 @@ func get_free_input_space(item_id: StringName, storage_mult: float = 1.0) -> int
 	if data.category == BuildingData.Category.STORAGE:
 		var wh_free := 0
 		if logistics.can_warehouse_receive(item_id):
-			var wh_cap := logistics.get_warehouse_max_for_item(item_id, data.max_input_storage)
+			var wh_cap := logistics.get_warehouse_max_for_item(item_id, get_effective_storage_capacity())
 			wh_free = maxi(0, wh_cap - get_input_count(item_id))
-		return maxi(0, wh_free + upgrade_rem - get_reserved_count(item_id))
+		# Keep individual deliveries attached to their destination, but never
+		# reserve the same free space through two doors of the shared pool.
+		var reserved := get_reserved_count(item_id)
+		if not shared_incoming.is_empty():
+			reserved = 0
+			for incoming in shared_incoming:
+				reserved += int(incoming.get(item_id, 0))
+		return maxi(0, wh_free + upgrade_rem - reserved)
 	var normal_free := 0
 	if get_active_inputs().has(item_id):
 		var eff_cap := logistics.get_building_input_cap(item_id, get_effective_max_input_storage(storage_mult))
@@ -368,7 +393,7 @@ func take_output(item_id: StringName, amount: int) -> bool:
 
 func refund_dispatched_item(item_id: StringName, amount: int, storage_mult: float = 1.0) -> void:
 	if data.category == BuildingData.Category.STORAGE:
-		var cap := data.max_input_storage
+		var cap := get_effective_storage_capacity()
 		input_storage[item_id] = mini(cap, get_input_count(item_id) + amount)
 		storage_mutation_version += 1
 	else:

@@ -3,12 +3,18 @@ extends Node
 # Per-take gain in dB, based on the measured levels of the original WAVs.
 const GAINS := {
 	"desert": [3, 2],
+	"night": [0],
 	"nile": [-13, -10],
 	"palm": [1],
 	"reeds": [7, 6],
 	"village": [5, 4, 4, 2],
 	"industry": [3, 0],
 	"birds": [9],
+	"wind": [10],
+	"storm": [4],
+	"flood": [-12],
+	"harvest": [4],
+	"caravan": [8],
 }
 const PATH := "res://assets/audio/sfx/ambience/amb_%s_%02d.wav"
 const FADE := 0.65
@@ -17,6 +23,7 @@ var _layers := {}
 var _targets := {"desert": 0.75}
 var _bird: AudioStreamPlayer
 var _bird_delay := 12.0
+var _daylight := 1.0
 var _refresh := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -86,8 +93,8 @@ func _process(delta: float) -> void:
 	for key in _layers:
 		_layers[key].update(delta, _targets.get(key, 0.0), GAINS[key])
 	var river: Layer = _layers["nile"]
-	_bird.volume_db = GAINS["birds"][0] + linear_to_db(maxf(0.0001, river.level))
-	if river.level > 0.35:
+	_bird.volume_db = GAINS["birds"][0] + linear_to_db(maxf(0.0001, river.level * _daylight))
+	if river.level > 0.35 and _daylight > 0.5:
 		_bird_delay -= delta
 		if _bird_delay <= 0.0:
 			_bird.play()
@@ -125,9 +132,47 @@ func update_world(delta: float, sim: SimulationEngine, camera: Camera2D, paused:
 					BuildingData.Category.PRODUCTION, BuildingData.Category.EXTRACTION:
 						_raise("industry", weight)
 	_targets["desert"] -= 0.45 * float(_targets.get("nile", 0.0))
+	_mix_day_night(sim.night_strength())
+	_mix_weather(sim.environment)
 	if paused:
 		for key in _targets:
 			_targets[key] *= 0.25
+
+
+func _mix_day_night(night: float) -> void:
+	# Equal-power crossfade. Keep some dry wind beneath the insects.
+	_daylight = cos(night * PI * 0.5)
+	_targets["night"] = 0.8 * sin(night * PI * 0.5)
+	_targets["desert"] *= lerpf(0.22, 1.0, _daylight)
+	for key in ["village", "industry"]:
+		if _targets.has(key):
+			_targets[key] *= lerpf(0.4, 1.0, _daylight)
+
+
+func _mix_weather(env: EnvironmentSystem) -> void:
+	# River noise follows the camera. Weather uses real-time fades at every game speed.
+	var river := float(_targets.get("nile", 0.0))
+	var flow := 0.0
+	match env.current_season:
+		EnvironmentSystem.Season.RISING: flow = 0.38
+		EnvironmentSystem.Season.FLOOD: flow = 0.95
+		EnvironmentSystem.Season.RECEDING: flow = 0.27
+	if river > 0.0 and flow > 0.0:
+		_targets["flood"] = river * flow
+		_targets["nile"] = river * (1.0 - 0.55 * flow)
+	match env.active_event:
+		EnvironmentSystem.EventKind.FAVORABLE_WINDS:
+			_targets["wind"] = 0.92
+			_targets["desert"] *= 0.45
+		EnvironmentSystem.EventKind.SANDSTORM:
+			for key in ["desert", "night", "palm", "reeds", "nile", "flood"]:
+				if _targets.has(key):
+					_targets[key] *= 0.35
+			_targets["storm"] = 0.9
+		EnvironmentSystem.EventKind.BUMPER_HARVEST:
+			_targets["harvest"] = 0.75
+		EnvironmentSystem.EventKind.MERCHANT_CARAVAN:
+			_targets["caravan"] = 0.72
 
 
 func _raise(key: String, weight: float) -> void:

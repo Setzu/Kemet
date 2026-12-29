@@ -7,7 +7,7 @@ script = ExtResource("1_building")
 id = &"bakery_t2"
 display_name = "Boulangerie & Brasserie II"
 short_label = "Boulangerie II"
-tooltip = "Atelier amélioré (Niv. 2) : transforme 2 Blé + 1 Eau en 1 Ration (5,5 s)."
+tooltip = "Atelier amélioré (Niv. 2) : transforme 2 Blé + 1 Eau en 1 Ration + 2 Pains (5,5 s)."
 category = 1
 placement_mode = 0
 footprint = Vector2i(2, 2)
@@ -24,7 +24,8 @@ input_items = {
 &"water": 1
 }
 output_items = {
-&"ration": 1
+&"ration": 1,
+&"bread": 2
 }
 craft_time = 5.5
 max_input_storage = 18

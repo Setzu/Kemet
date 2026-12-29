@@ -7,12 +7,12 @@ script = ExtResource("1_building")
 id = &"great_pyramid"
 display_name = "La Grande Pyramide"
 short_label = "Grande Pyramide"
-tooltip = "Monument suprême d'Égypte couronné d'un pyramidion d'or. Achève votre dynastie impériale."
+tooltip = "Monument suprême d'Égypte (10×10). Achève votre dynastie impériale et confère +10 % vitesse ouvriers & recherche."
 category = 2
 placement_mode = 0
-footprint = Vector2i(3, 3)
+footprint = Vector2i(10, 10)
 max_count = 1
-buildable_directly = false
+buildable_directly = true
 required_tech_id = &"great_pyramid_tech"
 accepted_items = {
 &"brick": 1,

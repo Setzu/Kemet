@@ -38,16 +38,16 @@ const CATEGORY_LABELS: Dictionary = {
 }
 
 const NATURAL_SOURCES_FR: Dictionary = {
-	&"clay": "Gisement naturel d'argile (récoltable à la main [E] ou via Cabane d'extraction).",
-	&"water": "Fleuve du Nil (puisable à la main [E] ou via Pompe à eau au bord du fleuve).",
-	&"papyrus_reed": "Roseaux sauvages près du Nil (récoltables à la main [E] ou via Récolteur de roseaux).",
-	&"limestone": "Gisement de calcaire (récoltable à la main [E] ou via Carrière de calcaire).",
-	&"copper_ore": "Gisement de minerai de cuivre (Mine de cuivre — Ère II).",
-	&"tin_ore": "Gisement de minerai d'étain (Mine d'étain — Ère III).",
-	&"gold_ore": "Gisement de minerai d'or dans le désert profond (Mine d'or — Ère IV).",
+	&"clay": "Gisement d'argile durable (exploitable dans un rayon de 4 cases via Cabane d'extraction).",
+	&"water": "Fleuve du Nil (puisé via Pompe à eau sur la berge du fleuve).",
+	&"papyrus_reed": "Roseaux durables près du Nil (exploitable dans un rayon de 4 cases via Récolteur de roseaux).",
+	&"limestone": "Gisement de calcaire durable (exploitable dans un rayon de 4 cases via Carrière de calcaire).",
+	&"copper_ore": "Gisement de minerai de cuivre durable (Mine de cuivre — Ère II).",
+	&"tin_ore": "Gisement de minerai d'étain durable (Mine d'étain — Ère III).",
+	&"gold_ore": "Gisement de minerai d'or durable dans le désert profond (Mine d'or — Ère IV).",
 	&"sand": "Sable du désert (Drague à sable sur n'importe quelle case de sable).",
-	&"raw_wood": "Bosquets du Nil et des oasis. Récolte manuelle, camp de bûcherons en lisière ou commerce.",
-	&"fish": "Fleuve du Nil (Pêcherie du Nil au bord de l'eau).",
+	&"raw_wood": "Bosquets durables du Nil et des oasis (Camp de bûcherons dans un rayon de 4 cases ou commerce).",
+	&"fish": "Fleuve du Nil (Pêcherie du Nil sur la berge ; +50 % près des bancs de poissons).",
 	&"dates": "Palmeraies près du Nil (Palmeraie de dattes ou commerce avec les Oasis).",
 	&"wheat": "Berges fertiles du Nil (Champ de blé près de l'eau).",
 	&"barley": "Berges fertiles du Nil (Champ d'orge près de l'eau).",
@@ -567,6 +567,41 @@ func _render_item_wiki(item_id: StringName) -> void:
 		stat_lbl.add_theme_color_override("font_color", KemetTheme.TURQUOISE)
 		_wiki_content_vbox.add_child(stat_lbl)
 
+		# Anno 1800-style theoretical chain balance (Production vs Industrial + Citizen Demand / min)
+		var bal := CitizenNeedsSystem.get_item_balance_summary(_simulation, item_id)
+		var prod_pm := float(bal["prod_per_min"])
+		var ind_pm := float(bal["ind_demand_per_min"])
+		var cit_pm := float(bal["citizen_demand_per_min"])
+		var net_pm := float(bal["net_per_min"])
+		if prod_pm > 0.0 or ind_pm > 0.0 or cit_pm > 0.0:
+			var bal_panel := PanelContainer.new()
+			var bal_border := Color(0.28, 0.82, 0.54, 0.80) if net_pm >= -0.05 else Color(0.92, 0.44, 0.32, 0.85)
+			bal_panel.add_theme_stylebox_override("panel", KemetTheme.make_box(Color(0.055, 0.135, 0.215, 0.94), bal_border, 7, 1, 9, 6, 0))
+			var bv := VBoxContainer.new()
+			bv.add_theme_constant_override("separation", 2)
+			bal_panel.add_child(bv)
+			var b_hdr := Label.new()
+			b_hdr.text = "Équilibre théorique des chaînes (façon Anno)"
+			b_hdr.add_theme_font_size_override("font_size", 11)
+			b_hdr.add_theme_color_override("font_color", KemetTheme.GOLD_BRIGHT)
+			bv.add_child(b_hdr)
+			var b_det := Label.new()
+			var cit_part := ("  •  Citoyens : -%.1f/m" % cit_pm) if cit_pm > 0.0 else ""
+			b_det.text = "Production (%d bât.) : +%.1f/m  •  Ateliers (%d bât.) : -%.1f/m%s" % [
+				int(bal["prod_buildings"]), prod_pm, int(bal["cons_buildings"]), ind_pm, cit_part
+			]
+			b_det.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			b_det.add_theme_font_size_override("font_size", 10)
+			b_det.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS)
+			bv.add_child(b_det)
+			var b_net := Label.new()
+			var sign_s := "+" if net_pm >= 0.0 else ""
+			b_net.text = "Bilan net théorique : %s%.1f / min" % [sign_s, net_pm]
+			b_net.add_theme_font_size_override("font_size", 11)
+			b_net.add_theme_color_override("font_color", Color(0.42, 0.92, 0.62) if net_pm >= -0.05 else Color(0.98, 0.52, 0.40))
+			bv.add_child(b_net)
+			_wiki_content_vbox.add_child(bal_panel)
+
 	# --- SECTION 1: HOW TO OBTAIN ---
 	_add_wiki_section_header("Comment l'obtenir")
 	var found_source := false
@@ -600,7 +635,7 @@ func _render_item_wiki(item_id: StringName) -> void:
 					str(off["partner_fr"]),
 					int(off["export_qty"]),
 					_registry.get_item_display_name(off["export_item"]),
-					int(off["import_qty"]),
+					_simulation.kingdom_focus.trade_quantity(int(off["import_qty"])),
 					item.display_name,
 				])
 
@@ -818,8 +853,12 @@ func _add_recipe_card(bd: BuildingData, inputs: Dictionary, outputs: Dictionary,
 		rn.add_theme_color_override("font_color", KemetTheme.TEXT_ON_LAPIS_MUTED)
 		hdr.add_child(rn)
 	if craft_time > 0.0:
+		var out_sum := 0
+		for ok in outputs:
+			out_sum += int(outputs[ok])
+		var per_min := float(out_sum) * (60.0 / craft_time) if out_sum > 0 else (60.0 / craft_time)
 		var ct := Label.new()
-		ct.text = "⏱ %.1fs" % craft_time
+		ct.text = "%.1fs · %.1f/min" % [craft_time, per_min]
 		ct.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		ct.add_theme_font_size_override("font_size", 10)
